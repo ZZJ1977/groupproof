@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,14 +10,11 @@ import {
   BarChart3,
   Bell,
   BookOpen,
-  Check,
   CheckSquare,
   ChevronDown,
   ClipboardList,
-  Copy,
   Folder,
   Home,
-  KeyRound,
   ListTree,
   MoreHorizontal,
   Settings,
@@ -27,6 +24,7 @@ import {
   Users,
 } from "lucide-react";
 import "@/shared/styles/lux-teacher.css";
+import { InviteCopyButton } from "@/shared/components/lux/CopyInviteToast";
 import { MorphNav, type MorphNavItem, useHubSlideDirection } from "@/shared/components/lux/MorphNav";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -116,20 +114,10 @@ export function TeacherClassLayout({
   const [desktopRosterOpen, setDesktopRosterOpen] = useState(false);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
   const [inviteDialogOpen, setInviteDialogOpen] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
   const [rotateError, setRotateError] = useState<string | null>(null);
   const [quickStudent, setQuickStudent] = useState<RosterStudent | null>(null);
   const [quickDrawerOpen, setQuickDrawerOpen] = useState(false);
   const [quickDrawerError, setQuickDrawerError] = useState<string | undefined>();
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
 
   useEffect(() => {
     try {
@@ -258,19 +246,6 @@ export function TeacherClassLayout({
     }
   };
 
-  const copyHeaderInvite = async (code: string) => {
-    try {
-      await navigator.clipboard.writeText(code);
-      setCopiedCode(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => setCopiedCode(false), 1800);
-    } catch {
-      setInviteDialogOpen(true);
-    }
-  };
-
   const activeHub = resolveActiveHub(activeTab);
   const slideDir = useHubSlideDirection(courseId, activeHub, HUB_IDS);
   const canManage = (detail.data?.can_manage ?? false) && (perms.loading || perms.isTeacher);
@@ -370,38 +345,14 @@ export function TeacherClassLayout({
                 {statusLabels[detail.data.status] ? tr(statusLabels[detail.data.status]) : detail.data.status}
               </span>
               {(detail.data.invite_code || canManage) && (
-                <div className="gp-toolbar-pill gp-rainbow-ring inline-flex shrink-0 items-center rounded-full border border-[var(--gp-border,#dee0e3)] bg-[var(--gp-surface-subtle,#f8f9fa)] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRotateError(null);
-                      setInviteDialogOpen(true);
-                    }}
-                    title={tr("点击打开邀请码管理")}
-                    className="gp-tabular inline-flex h-6 items-center gap-1 rounded-full px-1.5 text-[11px] font-medium text-[var(--gp-ink-soft,#4e5969)] transition-[background-color,color,transform] duration-150 hover:bg-white hover:text-[var(--gp-ink,#1f2329)] active:scale-[0.96] 2xl:px-2"
-                  >
-                    <KeyRound size={11} className="shrink-0 text-[var(--gp-action,#3370ff)]" aria-hidden="true" />
-                    <span className="hidden min-[1720px]:inline">{tr("邀请码")}:</span>
-                    <span className="font-mono font-semibold text-[var(--gp-ink,#1f2329)]">
-                      {detail.data.invite_code ?? "—"}
-                    </span>
-                  </button>
-                  {detail.data.invite_code && (
-                    <button
-                      type="button"
-                      onClick={() => void copyHeaderInvite(detail.data!.invite_code!)}
-                      aria-label={copiedCode ? tr("已复制邀请码") : tr("复制邀请码")}
-                      title={copiedCode ? tr("已复制邀请码") : tr("复制邀请码")}
-                      className="inline-flex h-6 w-6 items-center justify-center rounded-full text-[var(--gp-muted,#646a73)] transition-[background-color,color,transform] duration-150 hover:bg-white hover:text-[var(--gp-action,#3370ff)] active:scale-[0.94] xl:w-5 2xl:w-6"
-                    >
-                      {copiedCode ? (
-                        <Check size={11} className="text-[#008a5c]" aria-hidden="true" />
-                      ) : (
-                        <Copy size={11} aria-hidden="true" />
-                      )}
-                    </button>
-                  )}
-                </div>
+                <InviteCopyButton
+                  inviteCode={detail.data.invite_code ?? null}
+                  canManage={canManage}
+                  onOpenManage={() => {
+                    setRotateError(null);
+                    setInviteDialogOpen(true);
+                  }}
+                />
               )}
             </div>
           )}

@@ -10,6 +10,8 @@ import { LanguageSwitcher } from "@/shared/components/language-switcher";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
 import { ApiError, authClient, type RegistrationProfileDTO } from "@/shared/auth/auth-client";
+import { StepWizard } from "@/shared/components/lux/StepWizard";
+import { useUiText } from "@/shared/i18n/use-ui-text";
 
 function expired(error: unknown) {
   return error instanceof ApiError && [400, 401, 403, 404, 409, 410].includes(error.status);
@@ -23,6 +25,7 @@ const identities = ["student", "teacher"] as const;
 
 export function RegistrationProfilePage({ txId, returnTo }: { txId: string | null; returnTo: string | null }) {
   const t = useTranslations("registrationProfile");
+  const tr = useUiText();
   const loginHref = returnTo ? `/login?returnTo=${encodeURIComponent(returnTo)}` : "/login";
   const profile = useQuery({
     queryKey: ["verified-registration", txId],
@@ -42,6 +45,16 @@ export function RegistrationProfilePage({ txId, returnTo }: { txId: string | nul
         </div>
       </header>
       <main className={`${pageWidth} pb-12 pt-8 sm:pt-12`}>
+        <StepWizard
+          className="mb-6 max-w-xl"
+          ariaLabel={t("title")}
+          activeIndex={1}
+          steps={[
+            { id: "verified", label: t("verified"), status: "done" },
+            { id: "profile", label: t("title"), status: "current" },
+            { id: "workspace", label: tr("进入工作台"), status: "todo" },
+          ]}
+        />
         <div className="mb-7 sm:mb-9">
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t("title")}</h1>
           <p className="mt-3 max-w-prose text-sm leading-6 text-[var(--gp-ink-soft)] sm:text-base">{t("description")}</p>

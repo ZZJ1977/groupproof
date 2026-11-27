@@ -11,6 +11,7 @@ import { Badge, Box, Empty, Header, Metric, Notice, Table, formatDateTime } from
 import styles from "@/admin/components/governance.module.css";
 import { useUrlQuery } from "@/shared/lib/use-url-query";
 import { tr } from "@/shared/i18n/tr";
+import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Schema = components["schemas"];
 const api = createGovernanceClient();
@@ -433,18 +434,19 @@ function SharedLogsPage() {
 }
 
 export function MyAccessRequests({ userId }: { userId: string }) {
+  const tr = useUiText();
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label="我的访问申请" className="overflow-hidden rounded-xl border border-border bg-white shadow-2xs">
+    <section aria-label={tr("我的访问申请")} className="overflow-hidden rounded-xl border border-border bg-white shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="hidden size-8 shrink-0 place-items-center rounded-lg bg-[var(--gp-action-soft)] text-primary sm:grid">
             <KeyRound size={15} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-[var(--gp-ink)]">跨项目只读访问申请</h2>
+            <h2 className="text-sm font-semibold text-[var(--gp-ink)]">{tr("跨项目只读访问申请")}</h2>
             <p className="mt-0.5 text-[11px] leading-4 text-[var(--gp-ink-soft)]">
-              申请临时只读查看其他项目任务或证据，并追踪审批状态。
+              {tr("申请临时只读查看其他项目任务或证据，并追踪审批状态。")}
             </p>
           </div>
         </div>
@@ -454,7 +456,7 @@ export function MyAccessRequests({ userId }: { userId: string }) {
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          我的访问申请
+          {tr("我的访问申请")}
           <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </div>
@@ -468,6 +470,7 @@ export function MyAccessRequests({ userId }: { userId: string }) {
 }
 
 function ApplicantPanel({ userId }: { userId: string }) {
+  const tr = useUiText();
   const [page, setPage] = useState(1);
   const [kind, setKind] = useState<"task" | "evidence" | "project">("task");
   const [denied, setDenied] = useState<CApiError | null>(null);
@@ -483,36 +486,36 @@ function ApplicantPanel({ userId }: { userId: string }) {
     const form = new FormData(target);
     const projectId = inputValue(form, "project"), resourceId = kind === "project" ? projectId : inputValue(form, "resource");
     const expires = isoTime(inputValue(form, "expiry"));
-    if (!expires || Date.parse(expires) <= Date.now()) { setFeedback("请选择未来的截止时间。"); return; }
+    if (!expires || Date.parse(expires) <= Date.now()) { setFeedback(tr("请选择未来的截止时间。")); return; }
     const body: Schema["CreateAccessRequest"] = {
       scope: { project_id: projectId, resource_type: kind, resource_id: resourceId, operation: "read" },
       reason: inputValue(form, "reason"), expires_at: expires,
     };
     setFeedback("");
     void command.run(body, (key) => api.requestAccess(body, key), () => {
-      target.reset(); setKind("task"); setPage(1); setFeedback("申请已提交，等待管理员审批。");
+      target.reset(); setKind("task"); setPage(1); setFeedback(tr("申请已提交，等待管理员审批。"));
       void cache.invalidateQueries({ queryKey: ["c-own-access", userId] });
     });
   }
   if (denied) return <ErrorBox error={denied} retry={() => { setDenied(null); void list.refetch(); }} />;
   const idPattern = "[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}";
-  return <Box title="申请只读访问"><div className={styles.panelBody}>
+  return <Box title={tr("申请只读访问")}><div className={styles.panelBody}>
     <form onSubmit={submit}><fieldset disabled={command.busy} className={styles.filters}>
-      <Field label="申请范围"><select className={styles.select} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="task">任务</option><option value="evidence">证据</option><option value="project">整个项目</option></select></Field>
-      <Field label="所属项目 ID"><input className={styles.input} name="project" required pattern={idPattern} /></Field>
-      {kind !== "project" && <Field label={kind === "task" ? "任务 ID" : "证据 ID"}><input className={styles.input} name="resource" required pattern={idPattern} /></Field>}
-      <Field label="截止时间"><input className={styles.input} type="datetime-local" name="expiry" required /></Field>
-      <Field label="申请理由"><textarea className={styles.input} name="reason" maxLength={2000} required /></Field>
-      <button className={styles.primaryButton} type="submit">提交只读申请</button>
+      <Field label={tr("申请范围")}><select className={styles.select} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="task">{tr("任务")}</option><option value="evidence">{tr("证据")}</option><option value="project">{tr("整个项目")}</option></select></Field>
+      <Field label={tr("所属项目 ID")}><input className={styles.input} name="project" required pattern={idPattern} /></Field>
+      {kind !== "project" && <Field label={kind === "task" ? tr("任务 ID") : tr("证据 ID")}><input className={styles.input} name="resource" required pattern={idPattern} /></Field>}
+      <Field label={tr("截止时间")}><input className={styles.input} type="datetime-local" name="expiry" required /></Field>
+      <Field label={tr("申请理由")}><textarea className={styles.input} name="reason" maxLength={2000} required /></Field>
+      <button className={styles.primaryButton} type="submit">{tr("提交只读申请")}</button>
     </fieldset></form>
     {feedback && <p role="status">{feedback}</p>}<ErrorBox error={command.error ?? list.error} />
-    <button className={styles.button} type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>刷新我的申请</button>
+    <button className={styles.button} type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>{tr("刷新我的申请")}</button>
     {data && <><ul>{data.items.map((row) => {
       const scope = row.scope, base = `/projects/${scope.project_id}`;
       const href = scope.resource_type === "task" ? `${base}/tasks/${scope.resource_id}` : scope.resource_type === "evidence" ? `${base}/evidence?evidence=${scope.resource_id}` : `${base}/evidence`;
-      return <li key={row.id} className="my-2">{targetTypes[scope.resource_type]} {scope.resource_id} · {requestStatuses[row.status]} · {row.reason}
-        {row.status === "approved" && <> · {row.approval_expired ? "已到期" : <a className="gp-link" href={href}>查看获批范围</a>}</>}</li>;
-    })}</ul>{!data.items.length && <Empty>暂无访问申请</Empty>}<Pager page={page} total={data.total} change={setPage}/></>}
+      return <li key={row.id} className="my-2">{tr(targetTypes[scope.resource_type])} {scope.resource_id} · {tr(requestStatuses[row.status])} · {row.reason}
+        {row.status === "approved" && <> · {row.approval_expired ? tr("已到期") : <a className="gp-link" href={href}>{tr("查看获批范围")}</a>}</>}</li>;
+    })}</ul>{!data.items.length && <Empty>{tr("暂无访问申请")}</Empty>}<Pager page={page} total={data.total} change={setPage}/></>}
   </div></Box>;
 }
 

@@ -64,7 +64,7 @@ export function StateBlock({ tone = "empty", title, description, action }: { ton
 const toneByStatus: Record<string, "blue" | "green" | "amber" | "red" | "gray"> = {
   completed: "green", passed: "green", formal: "green", active: "green", approved: "green", verified: "green", confirmed: "green", generated: "green", current: "green",
   in_progress: "blue", pending_verification: "blue", draft: "blue", candidate: "blue", pending_confirmation: "amber", pending_submission: "amber", pending: "amber", partially_passed: "amber", at_risk: "amber", uncertain: "amber",
-  failed: "red", rejected: "red", disputed: "red", high: "red", disabled: "red", void: "red", withdrawn: "gray", not_started: "gray", archived: "gray", expired: "gray",
+  failed: "red", rejected: "red", disputed: "red", high: "red", disabled: "red", void: "red", withdrawn: "gray", not_started: "gray", archived: "gray", expired: "gray", ended: "gray",
 };
 
 const KNOWN_STATUS = new Set(Object.keys(toneByStatus));

@@ -1,10 +1,16 @@
 "use client";
 
-import { type DragEvent, useState } from "react";
+import { type DragEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ChevronDown, ChevronUp, Clock, Plus, Users } from "lucide-react";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/shared/components/ui/dropdown-menu";
 import {
   Sheet,
   SheetContent,
@@ -15,27 +21,187 @@ import {
 } from "@/shared/components/ui/sheet";
 import { errorText } from "@/shared/lib/b-ui";
 import { cn } from "@/shared/lib/utils";
-import {
-  type AssignOption,
-  type DragStudentPayload,
-  StudentEntity,
-} from "@/teacher/components/StudentEntity";
+import type { AssignOption, DragStudentPayload } from "@/teacher/components/StudentEntity";
 import { TeamCard } from "@/teacher/components/TeamCard";
 import {
   TeacherFeedbackPill,
   type TeacherFeedbackTone,
 } from "@/teacher/components/TeacherFeedbackPill";
 import { BApiError } from "@/student/api/b-client";
-import { teacherClassesApi, teacherKeys } from "@/teacher/api/teacher-client";
+import {
+  type PlazaMember,
+  teacherClassesApi,
+  teacherKeys,
+} from "@/teacher/api/teacher-client";
 import { useTeacherPermissions } from "@/teacher/hooks/use-teacher-permissions";
 import { tr } from "@/shared/i18n/tr";
 import { useWorkspace } from "@/shared/lib/workspace";
+import "@/teacher/components/lux/TeamMatrixCard.css";
 
 const feishuCard =
   "min-w-0 rounded-[12px] border border-[var(--gp-border,#dee0e3)] bg-[var(--gp-surface,#ffffff)] p-5 shadow-[var(--gp-shadow-card)]";
 const feishuInput =
   "w-full rounded-[8px] border border-[var(--gp-border,#dee0e3)] bg-white px-3 py-2 text-sm text-[var(--gp-ink,#1f2329)] outline-none transition-colors focus:border-[var(--gp-action,#3370ff)] focus:ring-2 focus:ring-[#3370ff]/15";
 const feishuLabel = "mb-1.5 block text-xs font-semibold text-[var(--gp-ink-soft,#4e5969)]";
+
+const POOL_AVATAR_GRADIENTS = [
+  "bg-gradient-to-br from-[#dbeafe] via-[#e0f2fe] to-[#eff6ff] text-[#1d4ed8] border border-[#bfdbfe]/80",
+  "bg-gradient-to-br from-[#e0f2fe] via-[#ecfeff] to-[#f0f9ff] text-[#0369a1] border border-[#bae6fd]/80",
+  "bg-gradient-to-br from-[#e0e7ff] via-[#eef2ff] to-[#f5f3ff] text-[#4338ca] border border-[#c7d2fe]/80",
+  "bg-gradient-to-br from-[#ccfbf1] via-[#e0f2fe] to-[#f0fdfa] text-[#0f766e] border border-[#99f6e4]/80",
+] as const;
+
+function avatarGradientFor(studentId: string): string {
+  let hash = 0;
+  for (let i = 0; i < studentId.length; i += 1) {
+    hash = (hash * 31 + studentId.charCodeAt(i)) | 0;
+  }
+  return POOL_AVATAR_GRADIENTS[Math.abs(hash) % POOL_AVATAR_GRADIENTS.length];
+}
+
+function PoolStudentCard({
+  student,
+  canManage,
+  busy,
+  assignOptions,
+  onAssignSelect,
+  onDragStartStudent,
+  onDragEndStudent,
+}: {
+  student: PlazaMember;
+  canManage: boolean;
+  busy: boolean;
+  assignOptions: AssignOption[];
+  onAssignSelect: (option: AssignOption) => void;
+  onDragStartStudent: (payload: DragStudentPayload) => void;
+  onDragEndStudent: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const buttonId = `pool-student-btn-${student.id}`;
+
+  const displayName = student.name || tr("未命名学生");
+  const canDrag = canManage && !busy;
+  const canClickAssign = canManage && !busy && assignOptions.length > 0;
+  const avatarTone = avatarGradientFor(student.id);
+
+  const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
+    if (!canDrag) {
+      event.preventDefault();
+      return;
+    }
+    setMenuOpen(false);
+    const payload: DragStudentPayload = {
+      studentId: student.id,
+      studentName: displayName,
+      fromGroupId: null,
+      fromGroupVersion: null,
+      inProjectGroup: false,
+    };
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/x-gp-student", JSON.stringify(payload));
+    onDragStartStudent(payload);
+  };
+
+  const cardBody = (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-[11px] text-[14px] font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]",
+          avatarTone,
+        )}
+      >
+        {student.initial}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span
+          title={displayName}
+          className="block truncate text-[14px] font-semibold leading-tight text-[var(--ux-ink,#0f172a)]"
+        >
+          {displayName}
+        </span>
+        <span className="gp-tabular mt-0.5 block truncate text-[12px] text-[var(--gp-muted,#64748b)]">
+          {student.student_number || tr("无学号")}
+        </span>
+      </span>
+    </>
+  );
+
+  return (
+    <div
+      data-testid={`student-entity-${student.id}`}
+      draggable={canDrag}
+      onDragStart={handleDragStart}
+      onDragEnd={() => onDragEndStudent()}
+      aria-busy={busy || undefined}
+      className={cn(
+        "gp-pool-student gp-rainbow-ring min-w-0",
+        canDrag && "cursor-grab active:cursor-grabbing",
+        busy && "pointer-events-none opacity-60",
+      )}
+    >
+      {canClickAssign ? (
+        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              tabIndex={-1}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full rounded-[14px] opacity-0"
+            />
+          </DropdownMenuTrigger>
+          <button
+            ref={buttonRef}
+            id={buttonId}
+            type="button"
+            aria-label={tr("将 {0} 分配到", { 0: displayName })}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            disabled={busy}
+            onClick={() => setMenuOpen((prev) => !prev)}
+            onKeyDown={(event) => {
+              if (event.key === "ArrowDown") {
+                event.preventDefault();
+                setMenuOpen(true);
+              }
+            }}
+            className="relative z-[1] flex w-full min-w-0 items-center gap-3 rounded-[14px] px-3 py-2.5 text-left outline-none"
+          >
+            {cardBody}
+          </button>
+          <DropdownMenuContent
+            align="start"
+            sideOffset={6}
+            aria-labelledby={buttonId}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              buttonRef.current?.focus();
+            }}
+            className="w-60 rounded-[12px] border-[#dce6f7] p-1.5 shadow-[0_16px_36px_-12px_rgba(36,107,250,0.22)]"
+          >
+            <div className="px-2.5 py-1.5 text-[11px] font-semibold text-[var(--gp-muted,#64748b)]">
+              {tr("将 {0} 分配到", { 0: displayName })}
+            </div>
+            {assignOptions.map((option) => (
+              <DropdownMenuItem
+                key={option.groupId ?? option.label}
+                onSelect={() => onAssignSelect(option)}
+                className="justify-between gap-2 rounded-[8px] px-2.5 py-2 text-[12.5px] font-medium text-[var(--ux-ink,#0f172a)]"
+              >
+                <span className="truncate">{option.label}</span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <div className="flex w-full min-w-0 items-center gap-3 rounded-[14px] px-3 py-2.5">
+          {cardBody}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
   const qc = useQueryClient();
@@ -46,7 +212,6 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
   const [groupDirection, setGroupDirection] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [draggingStudent, setDraggingStudent] = useState<DragStudentPayload | null>(null);
-  const [poolDragOver, setPoolDragOver] = useState(false);
   const [poolExpandedMobile, setPoolExpandedMobile] = useState(true);
   const [busyStudentId, setBusyStudentId] = useState<string | null>(null);
   const [busyGroupId, setBusyGroupId] = useState<string | null>(null);
@@ -130,12 +295,17 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
       toGroupId: string | null;
       toGroupVersion: number | null;
     }) => {
+      if (vars.toGroupId === null || vars.payload.fromGroupId !== null) {
+        return Promise.reject(
+          new Error(tr("该队伍已立项，不能直接拖出或换组，请通过成员变动流程处理。")),
+        );
+      }
       setBusyStudentId(vars.payload.studentId);
-      setBusyGroupId(vars.toGroupId ?? vars.payload.fromGroupId);
+      setBusyGroupId(vars.toGroupId);
       return teacherClassesApi.assign(courseId, {
         student_id: vars.payload.studentId,
         to_group_id: vars.toGroupId,
-        from_group_version: vars.payload.fromGroupVersion,
+        from_group_version: null,
         to_group_version: vars.toGroupVersion,
       });
     },
@@ -150,14 +320,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
           tone: "success",
           message: tr("已将 {0} 分配到 {1}", {
             0: vars.payload.studentName,
-            1: targetGroup.name,
-          }),
-        });
-      } else {
-        setFeedback({
-          tone: "success",
-          message: tr("已将 {0} 移回未组队池", {
-            0: vars.payload.studentName,
+            1: targetGroup.project?.name || targetGroup.name,
           }),
         });
       }
@@ -208,9 +371,9 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
         <div className={cn(feishuCard, "h-24 animate-pulse")} />
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-[280px_minmax(0,1fr)]">
           <div className={cn(feishuCard, "h-64 animate-pulse")} />
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className={cn(feishuCard, "h-56 animate-pulse")} />
-            <div className={cn(feishuCard, "h-56 animate-pulse")} />
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+            <div className={cn(feishuCard, "h-24 animate-pulse")} />
+            <div className={cn(feishuCard, "h-24 animate-pulse")} />
           </div>
         </div>
       </div>
@@ -242,40 +405,18 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
         .filter((g) => g.accepts_drop && !g.roster_frozen && g.member_count < g.max_group_size)
         .map((g) => ({
           groupId: g.id,
-          label: g.name,
+          label: g.project?.name || g.name,
           toGroupVersion: g.lock_version,
         }))
     : [];
 
-  const handlePoolDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!canManage) return;
+  const handlePoolDragOver = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
-    const cannotDropToPool =
-      draggingStudent !== null &&
-      (draggingStudent.fromGroupId === null || draggingStudent.inProjectGroup);
-    event.dataTransfer.dropEffect = cannotDropToPool ? "none" : "move";
-    if (!poolDragOver) setPoolDragOver(true);
+    event.dataTransfer.dropEffect = "none";
   };
 
-  const handlePoolDrop = (event: DragEvent<HTMLDivElement>) => {
+  const handlePoolDrop = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
-    setPoolDragOver(false);
-    if (!canManage) return;
-    let payload: DragStudentPayload | null = draggingStudent;
-    const raw = event.dataTransfer.getData("application/x-gp-student");
-    if (raw) {
-      try {
-        payload = JSON.parse(raw) as DragStudentPayload;
-      } catch {
-        payload = draggingStudent;
-      }
-    }
-    if (!payload || payload.fromGroupId === null) return;
-    assignStudent.mutate({
-      payload,
-      toGroupId: null,
-      toGroupVersion: null,
-    });
   };
 
   return (
@@ -296,7 +437,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--gp-muted,#646a73)]">
-              可将左侧未组队学生（或班级侧边栏中的学生）直接拖拽至右侧队伍卡片，或使用卡片上的「分配到…」下拉菜单。
+              {tr("可将左侧未组队学生拖拽至右侧队伍卡片，或点击学生卡片选择队伍加入。")}
             </p>
           </div>
 
@@ -369,7 +510,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
                   新建队伍
                 </SheetTitle>
                 <SheetDescription className="text-xs text-[var(--gp-muted,#646a73)]">
-                  可将左侧未组队学生（或班级侧边栏中的学生）直接拖拽至右侧队伍卡片，或使用卡片上的「分配到…」下拉菜单。
+                  {tr("可将左侧未组队学生拖拽至右侧队伍卡片，或点击学生卡片选择队伍加入。")}
                 </SheetDescription>
               </SheetHeader>
 
@@ -474,14 +615,8 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
           aria-label="未组队学生池"
           data-testid="ungrouped-pool-dropzone"
           onDragOver={handlePoolDragOver}
-          onDragLeave={() => setPoolDragOver(false)}
           onDrop={handlePoolDrop}
-          className={cn(
-            "min-w-0 rounded-[12px] border bg-[var(--gp-surface,#ffffff)] p-4 shadow-[var(--gp-shadow-card)] transition-colors",
-            poolDragOver
-              ? "border-[var(--gp-action,#3370ff)] bg-[#e8f0fe]/35 ring-2 ring-[#c7dafc]"
-              : "border-[var(--gp-border,#dee0e3)]",
-          )}
+          className="min-w-0 rounded-[14px] border border-[var(--gp-border,#dee0e3)] bg-[var(--gp-surface,#ffffff)] p-4 shadow-[var(--gp-shadow-card)]"
         >
           <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-2 border-b border-[var(--gp-border-subtle,#ebedf0)] pb-3">
             <div className="flex min-w-0 max-w-full items-center gap-2">
@@ -518,30 +653,25 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
           </div>
 
           <div className={cn(poolExpandedMobile ? "mt-2 block" : "mt-2 hidden xl:block")}>
-            <p className="text-xs text-[var(--gp-muted,#646a73)]">
-              将未立项队伍中的学生拖回此处可解除其当前分组。
+            <p className="text-xs leading-relaxed text-[var(--gp-muted,#646a73)]">
+              {tr("将未组队学生拖拽至右侧队伍卡片，或点击卡片分配加入小组。")}
             </p>
 
-            <div className="mt-3 max-h-[360px] space-y-2 overflow-y-auto pr-1 xl:max-h-[620px]">
+            <div className="mt-3 space-y-2.5">
               {data.ungrouped.length === 0 ? (
                 <div className="rounded-[10px] border border-dashed border-[var(--gp-border,#dee0e3)] py-8 text-center text-xs text-[var(--gp-muted,#646a73)]">
                   所有入班学生均已分配队伍
                 </div>
               ) : (
                 data.ungrouped.map((student) => (
-                  <StudentEntity
+                  <PoolStudentCard
                     key={student.id}
-                    studentId={student.id}
-                    name={student.name}
-                    studentNumber={student.student_number}
-                    initial={student.initial}
-                    grouped={false}
-                    fromGroupId={null}
-                    fromGroupVersion={null}
+                    student={student}
                     canManage={canManage}
                     busy={busyStudentId === student.id}
                     assignOptions={availableGroupOptions}
-                    onAssignSelect={(option) =>
+                    onAssignSelect={(option) => {
+                      if (!option.groupId) return;
                       assignStudent.mutate({
                         payload: {
                           studentId: student.id,
@@ -552,8 +682,8 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
                         },
                         toGroupId: option.groupId,
                         toGroupVersion: option.toGroupVersion,
-                      })
-                    }
+                      });
+                    }}
                     onDragStartStudent={(payload) => setDraggingStudent(payload)}
                     onDragEndStudent={() => setDraggingStudent(null)}
                   />
@@ -563,7 +693,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
           </div>
         </section>
 
-        <section aria-label="班级队伍列表" className="@container min-w-0 space-y-4">
+        <section aria-label="班级队伍列表" className="min-w-0 space-y-4">
           {data.groups.length === 0 ? (
             <div className={cn(feishuCard, "py-12 text-center")}>
               <p className="text-sm font-medium text-[var(--gp-ink-soft,#4e5969)]">
@@ -574,27 +704,28 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4 @[560px]:grid-cols-2">
+            <div
+              data-team-matrix
+              className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 2xl:grid-cols-3"
+            >
               {data.groups.map((group) => (
                 <TeamCard
                   key={group.id}
                   courseId={courseId}
                   group={group}
-                  allGroups={data.groups}
                   canManage={canManage}
                   busyStudentId={busyStudentId}
                   busyGroupId={busyGroupId}
                   settingLeaderStudentId={settingLeaderId}
                   draggingStudent={draggingStudent}
-                  onDragStartStudent={(payload) => setDraggingStudent(payload)}
-                  onDragEndStudent={() => setDraggingStudent(null)}
-                  onDropStudent={(payload, toGroupId, toGroupVersion) =>
+                  onDropStudent={(payload, toGroupId, toGroupVersion) => {
+                    if (!toGroupId || payload.fromGroupId !== null) return;
                     assignStudent.mutate({
                       payload,
                       toGroupId,
                       toGroupVersion,
-                    })
-                  }
+                    });
+                  }}
                   onSetLeader={(groupId, leaderUserId, version) =>
                     setLeader.mutate({ groupId, leaderUserId, version })
                   }

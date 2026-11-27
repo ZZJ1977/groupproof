@@ -6,9 +6,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Activity, ArrowRight, Bell, BookOpen, Check, CheckSquare, ChevronDown, ClipboardList, FileCheck, FileClock, FileText, Folder, FolderKanban, GitBranch, Home, ListTree, LogOut, MessageSquare, Plus, Search, Settings, ShieldCheck, UserCog, UserRound, Users, X } from "lucide-react";
-import { Avatar } from "@/shared/components/common";
+import { Activity, ArrowRight, Bell, BookOpen, Check, CheckSquare, ChevronDown, ClipboardList, FileCheck, FileClock, FileText, Folder, FolderKanban, GitBranch, Home, ListTree, MessageSquare, Plus, Search, Settings, ShieldCheck, UserCog, UserRound, Users, X } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/components/ui/dropdown-menu";
+import { AccountMenu408 } from "@/shared/components/lux/AccountMenu408";
 import { GpThemeScopeProvider } from "@/shared/components/ui/theme-scope";
 import { LanguageSwitcher } from "@/shared/components/language-switcher";
 import { useApp } from "@/shared/components/app-providers";
@@ -1007,7 +1007,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
       if (teacherSwitcherOpen || switcherOpen || searchOpen) return;
       if (
         document.querySelector(
-          '[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper], .u448-portal.is-open',
+          '[role="dialog"], [role="alertdialog"], [data-radix-popper-content-wrapper], .u448-portal.is-open, .u408.is-open',
         )
       ) {
         return;
@@ -1768,24 +1768,17 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
             ) : (
               <NotificationCenterPopover userId={userId} realInbox={realInbox} unreadCount={unreadCount} pathname={pathname} />
             )}
-            <DropdownMenu>
-              <DropdownMenuTrigger aria-label={ts("accountCenter")} title={ts("accountCenter")} className="flex shrink-0 items-center gap-2 rounded-[8px] px-1.5 py-1 text-[12px] text-[#42526e] transition-colors hover:bg-[#f4f8fc] active:scale-[0.97]">
-                <Avatar name={displayName} color={user?.avatarColor} size={28} />
-                <span className="hidden lg:inline">{displayName}</span>
-                <ChevronDown size={13} />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className={cn(isTeacher && "gp-teacher-portal")}>
-                <DropdownMenuItem onSelect={() => router.push("/account")}>
-                  <UserRound size={14} />{ts("accountCenter")}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => router.push("/activity")}>
-                  <Activity size={14} />{t("activity")}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void logout()}>
-                  <LogOut size={14} />{ts("logout")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <AccountMenu408
+              displayName={displayName}
+              subtitle={mockWorkspace && user?.email ? `${ts(`roles.${role}`)} · ${user.email}` : ts(`roles.${role}`)}
+              accountCenterLabel={ts("accountCenter")}
+              activityLabel={t("activity")}
+              securityLabel={tr("账号安全")}
+              logoutLabel={ts("logout")}
+              menuLabel={tr("打开个人中心菜单")}
+              onNavigate={(href) => router.push(href)}
+              onLogout={logout}
+            />
             {demoMode && (
               <select className="hidden max-w-[86px] rounded-[5px] border border-[#e0e6ef] bg-white px-1.5 py-1.5 text-[11px] text-[#53637d] lg:inline" aria-label={ts("switchDemoRole")} title={ts("switchDemoRole")} value={role} onChange={(event) => setRole(event.target.value as Role)}>
                 {(["student", "leader", "teacher", "ta", "admin"] as Role[]).map((value) => <option key={value} value={value}>{ts(`roles.${value}`)}</option>)}

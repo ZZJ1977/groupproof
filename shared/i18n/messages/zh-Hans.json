@@ -77,7 +77,8 @@
       "withdrawn": "已撤回",
       "not_started": "待开始",
       "archived": "已归档",
-      "expired": "已过期"
+      "expired": "已过期",
+      "ended": "已结束"
     },
     "saveState": {
       "dirty": "未保存",

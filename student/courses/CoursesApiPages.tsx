@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { ArrowRight, BookOpen, Calendar, CheckCircle2, Clock, Plus, Search, Users } from "lucide-react";
+import { ArrowRight, BookOpen, Calendar, Clock, Plus, Search, Users } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, StatusBadge } from "@/shared/components/common";
+import { StepPane, StepSuccessBadge, StepWizard } from "@/shared/components/lux/StepWizard";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import { useGpThemeScope } from "@/shared/components/ui/theme-scope";
 import { BApiError, newIdempotencyKey } from "@/student/api/b-client";
@@ -555,136 +556,136 @@ export function JoinCourseApiPage() {
     <div className="space-y-3.5 [&_.gp-page-header]:!mb-0">
       <PageHeader title={t("joinTitle")} />
       <div className="mx-auto max-w-2xl space-y-3.5">
-        <ol aria-label={t("steps")} className="flex flex-wrap justify-center gap-3 text-xs">
-          {[t("stepCode"), t("stepConfirm"), t("stepDone")].map((item, index) => (
-            <li
-              key={item}
-              aria-current={index === step ? "step" : undefined}
-              className={`rounded-full px-3 py-1 transition ${
-                index === step
-                  ? "bg-sky-50 font-semibold text-[var(--gp-action)] ring-1 ring-sky-200"
-                  : index < step
-                    ? "bg-emerald-50 font-medium text-emerald-700"
-                    : "bg-slate-100 text-slate-400"
-              }`}
-            >
-              {index + 1}. {item}
-            </li>
-          ))}
-        </ol>
+        <StepWizard
+          ariaLabel={t("steps")}
+          activeIndex={step}
+          steps={[
+            { id: "code", label: t("stepCode"), status: step > 0 ? "done" : "current", clickable: step === 1 && !join.isPending },
+            { id: "confirm", label: t("stepConfirm"), status: step > 1 ? "done" : step === 1 ? "current" : "todo", clickable: false },
+            { id: "done", label: t("stepDone"), status: step === 2 ? "current" : "todo", clickable: false },
+          ]}
+          onStepSelect={(index) => {
+            if (index === 0 && step === 1 && !join.isPending) {
+              setPreview(undefined);
+              setError(undefined);
+            }
+          }}
+        />
 
-        {step === 0 && (
-          <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
-            <h2 className="mb-3 text-sm font-bold text-slate-900">{t("codePanel")}</h2>
-            <label className={label} htmlFor="b-invite-code">{t("codeLabel")}</label>
-            <input
-              id="b-invite-code"
-              className={`${input} h-9`}
-              value={code}
-              disabled={lookup.isPending}
-              autoComplete="off"
-              onChange={(event) => {
-                setCode(event.target.value);
-                setError(undefined);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") submitCode();
-              }}
-            />
-            {error !== undefined && (
-              <p role="alert" className="mt-2.5 text-xs text-rose-600">
-                {errorText(error)}
-                {blockedByEmail && <Link className="ml-1 underline" href="/account">{t("goVerify")}</Link>}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                className={`${button} !min-h-9 !text-xs`}
-                disabled={lookup.isPending || blockedByEmail}
-                onClick={submitCode}
-              >
-                {lookup.isPending ? t("looking") : t("nextStep")} <ArrowRight size={14} />
-              </button>
-            </div>
-          </section>
-        )}
-
-        {step === 1 && preview && (
-          <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
-            <h2 className="mb-2.5 text-sm font-bold text-slate-900">{t("confirmPanel")}</h2>
-            <div>
-              <Row name={t("rowCourse")} value={preview.name} />
-              <Row name={t("rowCode")} value={`${preview.code} · ${preview.semester}`} />
-              <Row name={t("rowTeacher")} value={preview.teacher?.name ?? t("toBeAssigned")} />
-              <Row
-                name={t("rowGrouping")}
-                value={t("groupSize", {
-                  mode: preview.grouping_mode === "free" ? t("groupingFree") : t("groupingApproval"),
-                  min: preview.min_group_size,
-                  max: preview.max_group_size,
-                })}
-              />
-              <Row name={t("rowFormation")} value={day(preview.formation_deadline)} />
-              <Row name={t("rowProject")} value={day(preview.project_deadline)} />
-              <Row name={t("rowJoinMode")} value={preview.join_mode === "direct" ? t("joinDirect") : t("joinApproval")} />
-            </div>
-            {preview.already_member && <div className="mt-3"><Feedback tone="info">{t("alreadyMember")}</Feedback></div>}
-            {preview.pending_request_id && <div className="mt-3"><Feedback tone="warning">{t("requestPending")}</Feedback></div>}
-            {error !== undefined && <p role="alert" className="mt-2.5 text-xs text-rose-600">{errorText(error)}</p>}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                className={`${secondary} !min-h-9 !text-xs`}
-                onClick={() => {
-                  setPreview(undefined);
+        <StepPane step={step}>
+          {step === 0 && (
+            <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
+              <h2 className="mb-3 text-sm font-bold text-slate-900">{t("codePanel")}</h2>
+              <label className={label} htmlFor="b-invite-code">{t("codeLabel")}</label>
+              <input
+                id="b-invite-code"
+                className={`${input} h-9`}
+                value={code}
+                disabled={lookup.isPending}
+                autoComplete="off"
+                onChange={(event) => {
+                  setCode(event.target.value);
                   setError(undefined);
                 }}
-              >
-                {t("prevStep")}
-              </button>
-              {preview.already_member ? (
-                <Link href="/courses" className={`${button} !min-h-9 !text-xs`}>{t("viewMyCourses")}</Link>
-              ) : (
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") submitCode();
+                }}
+              />
+              {error !== undefined && (
+                <p role="alert" className="mt-2.5 text-xs text-rose-600">
+                  {errorText(error)}
+                  {blockedByEmail && <Link className="ml-1 underline" href="/account">{t("goVerify")}</Link>}
+                </p>
+              )}
+              <div className="mt-4 flex justify-end">
                 <button
                   type="button"
                   className={`${button} !min-h-9 !text-xs`}
-                  disabled={join.isPending || Boolean(preview.pending_request_id)}
-                  onClick={() => join.mutate()}
+                  disabled={lookup.isPending || blockedByEmail}
+                  onClick={submitCode}
                 >
-                  {join.isPending ? t("submitting") : preview.join_mode === "direct" ? t("confirmJoin") : t("submitRequest")}
+                  {lookup.isPending ? t("looking") : t("nextStep")} <ArrowRight size={14} />
                 </button>
-              )}
-            </div>
-          </section>
-        )}
+              </div>
+            </section>
+          )}
 
-        {step === 2 && result && preview && (
-          <section className="rounded-2xl border border-slate-200/85 bg-white p-6 text-center shadow-xs">
-            {result.status === "joined" ? (
-              <>
-                <CheckCircle2 size={36} className="mx-auto text-emerald-600" aria-hidden />
-                <h2 className="mt-3 text-lg font-semibold text-slate-900">{t("joined", { name: preview.name })}</h2>
-                <p className="mt-1.5 text-xs text-slate-500">{t("joinedNext")}</p>
-                <div className="mt-4 flex justify-center gap-2">
-                  <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("myCourses")}</Link>
-                  <Link href={`/courses/${result.course_id}/groups`} className={`${button} !min-h-9 !text-xs`}>
-                    {t("startGrouping")} <ArrowRight size={14} />
-                  </Link>
-                </div>
-              </>
-            ) : (
-              <>
-                <Clock size={36} className="mx-auto text-amber-500" aria-hidden />
-                <h2 className="mt-3 text-lg font-semibold text-slate-900">{t("requestSent")}</h2>
-                <p className="mt-1.5 text-xs text-slate-500">{t("requestSentDesc")}</p>
-                <div className="mt-4 flex justify-center">
-                  <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("backToMyCourses")}</Link>
-                </div>
-              </>
-            )}
-          </section>
-        )}
+          {step === 1 && preview && (
+            <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
+              <h2 className="mb-2.5 text-sm font-bold text-slate-900">{t("confirmPanel")}</h2>
+              <div>
+                <Row name={t("rowCourse")} value={preview.name} />
+                <Row name={t("rowCode")} value={`${preview.code} · ${preview.semester}`} />
+                <Row name={t("rowTeacher")} value={preview.teacher?.name ?? t("toBeAssigned")} />
+                <Row
+                  name={t("rowGrouping")}
+                  value={t("groupSize", {
+                    mode: preview.grouping_mode === "free" ? t("groupingFree") : t("groupingApproval"),
+                    min: preview.min_group_size,
+                    max: preview.max_group_size,
+                  })}
+                />
+                <Row name={t("rowFormation")} value={day(preview.formation_deadline)} />
+                <Row name={t("rowProject")} value={day(preview.project_deadline)} />
+                <Row name={t("rowJoinMode")} value={preview.join_mode === "direct" ? t("joinDirect") : t("joinApproval")} />
+              </div>
+              {preview.already_member && <div className="mt-3"><Feedback tone="info">{t("alreadyMember")}</Feedback></div>}
+              {preview.pending_request_id && <div className="mt-3"><Feedback tone="warning">{t("requestPending")}</Feedback></div>}
+              {error !== undefined && <p role="alert" className="mt-2.5 text-xs text-rose-600">{errorText(error)}</p>}
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  className={`${secondary} !min-h-9 !text-xs`}
+                  onClick={() => {
+                    setPreview(undefined);
+                    setError(undefined);
+                  }}
+                >
+                  {t("prevStep")}
+                </button>
+                {preview.already_member ? (
+                  <Link href="/courses" className={`${button} !min-h-9 !text-xs`}>{t("viewMyCourses")}</Link>
+                ) : (
+                  <button
+                    type="button"
+                    className={`${button} !min-h-9 !text-xs`}
+                    disabled={join.isPending || Boolean(preview.pending_request_id)}
+                    onClick={() => join.mutate()}
+                  >
+                    {join.isPending ? t("submitting") : preview.join_mode === "direct" ? t("confirmJoin") : t("submitRequest")}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {step === 2 && result && preview && (
+            <section className="rounded-2xl border border-slate-200/85 bg-white p-6 text-center shadow-xs">
+              {result.status === "joined" ? (
+                <>
+                  <StepSuccessBadge />
+                  <h2 className="mt-4 text-lg font-semibold text-slate-900">{t("joined", { name: preview.name })}</h2>
+                  <p className="mt-1.5 text-xs text-slate-500">{t("joinedNext")}</p>
+                  <div className="mt-4 flex justify-center gap-2">
+                    <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("myCourses")}</Link>
+                    <Link href={`/courses/${result.course_id}/groups`} className={`${button} !min-h-9 !text-xs`}>
+                      {t("startGrouping")} <ArrowRight size={14} />
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Clock size={36} className="mx-auto text-amber-500" aria-hidden />
+                  <h2 className="mt-3 text-lg font-semibold text-slate-900">{t("requestSent")}</h2>
+                  <p className="mt-1.5 text-xs text-slate-500">{t("requestSentDesc")}</p>
+                  <div className="mt-4 flex justify-center">
+                    <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("backToMyCourses")}</Link>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+        </StepPane>
       </div>
     </div>
   );
