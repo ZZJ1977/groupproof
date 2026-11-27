@@ -764,6 +764,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
   }, [locale]);
   const teacherPersonalLinks: NavItem[] = useMemo(
     () => [
+      { label: t("myProjects"), href: "/projects", icon: FolderKanban, matchPrefixes: ["/projects/new"] },
       { label: t("myCourses"), href: "/courses", icon: BookOpen, matchPrefixes: ["/courses/join"] },
       { label: t("actionItems"), href: "/action-items", icon: CheckSquare },
       { label: t("notifications"), href: "/notifications", icon: Bell, badge: unreadCount },

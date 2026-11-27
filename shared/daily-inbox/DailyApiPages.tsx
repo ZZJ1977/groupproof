@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { Activity, ArrowRight, Bell, BookOpen, CheckSquare, Folder, Home, Plus, RefreshCw } from "lucide-react";
 import "@/shared/styles/lux-teacher.css";
 import { JellyActionRow } from "@/shared/components/lux/JellyActionRow";
-import { EmptyState, PageHeader, ProgressBar, Stat, StatusBadge } from "@/shared/components/common";
+import { EmptyState, PageHeader, ProgressBar, StatusBadge } from "@/shared/components/common";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import { useGpThemeScope } from "@/shared/components/ui/theme-scope";
 import { projectRequest } from "@/shared/lib/integration-request";
@@ -16,6 +16,9 @@ import { CreateProjectModal } from "@/student/projects/CreateProjectModal";
 import { TeacherFeedbackPill } from "@/teacher/components/TeacherFeedbackPill";
 import { TeacherSegmentedTabs } from "@/teacher/components/TeacherSegmentedTabs";
 import { CApiError, createCClient, type DailyActivityQuery } from "@/shared/daily-inbox/c-client";
+import { inboxApi, inboxTargetHref } from "@/shared/daily-inbox/c-inbox-client";
+import { type TeacherActionItem } from "@/teacher/api/teacher-actions-client";
+import { teacherDashboardApi, teacherDashboardKeys } from "@/teacher/api/teacher-dashboard-client";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
 import { tr } from "@/shared/i18n/tr";
 import { useWorkspace } from "@/shared/lib/workspace";
@@ -138,6 +141,36 @@ function ProjectIntegrationStatus({ projectId, userId }: { projectId: string; us
   );
 }
 
+function isSafeTeacherCoursePath(href: string | null | undefined): href is string {
+  return Boolean(href && href.startsWith("/teacher/courses/") && !/[\\\u0000-\u001f]/.test(href));
+}
+
+function resolveTeacherActionTarget(item: TeacherActionItem): { href: string; courseId: string | null } {
+  const courseId = item.course_id || null;
+  if (!courseId) {
+    return {
+      href: isSafeTeacherCoursePath(item.href) ? item.href : "/action-items",
+      courseId: null,
+    };
+  }
+  const encodedCourseId = encodeURIComponent(courseId);
+  const actionType: string = item.type;
+  const rawHref = item.href ?? "";
+  if (actionType === "appeal" || rawHref.includes("/appeals")) {
+    return { href: `/teacher/courses/${encodedCourseId}/appeals`, courseId };
+  }
+  if (
+    ["member_change", "join_request", "group_invitation", "post_deadline_invite", "member_leave", "member_remove"].includes(actionType) ||
+    rawHref.includes("/member-changes")
+  ) {
+    return { href: `/teacher/courses/${encodedCourseId}/member-changes`, courseId };
+  }
+  if (isSafeTeacherCoursePath(rawHref)) {
+    return { href: rawHref, courseId };
+  }
+  return { href: `/teacher/courses/${encodedCourseId}/actions`, courseId };
+}
+
 /** Canonical queries only; workspace data and demo roles are never a data source. */
 export function HomeApiPage() {
   const { userId, role } = useWorkspace();
@@ -149,6 +182,23 @@ export function HomeApiPage() {
   const [refreshPulse, setRefreshPulse] = useState(false);
   const result = useQuery({ queryKey: ["c-home-summary", userId], queryFn: () => client.homeSummary(), staleTime: 0, gcTime: 0, retry: false });
   const data = result.isSuccess && !result.isFetching ? result.data : undefined;
+
+  const teacherActionsQuery = useQuery({
+    queryKey: teacherDashboardKeys.actions(userId),
+    queryFn: () => teacherDashboardApi.actions(),
+    enabled: scope === "teacher" && Boolean(userId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const inboxActionsQuery = useQuery({
+    queryKey: ["c-teacher-home-pending-actions", userId],
+    queryFn: () => inboxApi.actionItems({ status: "pending", page: 1, page_size: 5 }),
+    enabled: scope === "teacher" && Boolean(userId),
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
 
   useEffect(() => {
     if (result.isFetching || !refreshPulse) return;
@@ -162,6 +212,10 @@ export function HomeApiPage() {
     setRefreshSeq((prev) => prev + 1);
     setRefreshPulse(true);
     void result.refetch();
+    if (scope === "teacher") {
+      void teacherActionsQuery.refetch();
+      void inboxActionsQuery.refetch();
+    }
   };
   const recentActivity = useQuery({
     queryKey: ["c-home-recent-activity", userId],
@@ -173,6 +227,77 @@ export function HomeApiPage() {
   });
 
   if (scope === "teacher") {
+    const firstTeacherAction = teacherActionsQuery.data?.items?.[0];
+    const firstInboxAction = inboxActionsQuery.data?.items?.[0];
+    let pendingHref = "/action-items";
+    let pendingCourseId: string | null = null;
+
+    if (firstTeacherAction) {
+      const resolved = resolveTeacherActionTarget(firstTeacherAction);
+      pendingHref = resolved.href;
+      pendingCourseId = resolved.courseId;
+    } else if (firstInboxAction) {
+      const targetHref = inboxTargetHref(firstInboxAction.target);
+      if (targetHref) {
+        pendingHref = targetHref;
+        pendingCourseId = firstInboxAction.target.course_id ?? null;
+      } else if (firstInboxAction.target?.course_id) {
+        pendingCourseId = firstInboxAction.target.course_id;
+        pendingHref = `/teacher/courses/${encodeURIComponent(pendingCourseId)}/actions`;
+      }
+    } else if (data && data.courses.length === 1 && isSafeTeacherCoursePath(data.courses[0].href)) {
+      pendingHref = `${data.courses[0].href.replace(/\/$/, "")}/actions`;
+      pendingCourseId = data.courses[0].id;
+    }
+
+    const targetedCourseName = pendingCourseId
+      ? data?.courses.find((course) => course.id === pendingCourseId)?.name ?? null
+      : null;
+    const pendingSubLabel = targetedCourseName
+      ? tr("前往「{0}」审批与申诉", { 0: targetedCourseName })
+      : tr("查看待审批与申诉");
+
+    const statCards = data
+      ? [
+          {
+            key: "courses",
+            href: "/teacher/courses",
+            label: t("myCourses"),
+            value: data.course_count,
+            sub: tr("管理我的班级"),
+            icon: BookOpen,
+            accent: undefined as string | undefined,
+          },
+          {
+            key: "projects",
+            href: "/projects",
+            label: t("myProjects"),
+            value: data.project_count,
+            sub: tr("查看全部项目"),
+            icon: Folder,
+            accent: undefined as string | undefined,
+          },
+          {
+            key: "completed-tasks",
+            href: "/activity",
+            label: tr("我的已完成任务"),
+            value: data.my_completed_tasks,
+            sub: tr("查看个人动态"),
+            icon: CheckSquare,
+            accent: "var(--gp-success,#008a5c)",
+          },
+          {
+            key: "pending",
+            href: pendingHref,
+            label: t("pending"),
+            value: data.pending_action_items ?? "—",
+            sub: pendingSubLabel,
+            icon: Bell,
+            accent: "var(--gp-warning,#d97706)",
+          },
+        ]
+      : [];
+
     const quickCards = [
       {
         href: "/teacher/dashboard",
@@ -356,20 +481,39 @@ export function HomeApiPage() {
                 data-refresh-dir={refreshDir}
                 className="gp-jelly-stat-grid grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"
               >
-                <Stat label={t("myCourses")} value={data.course_count} icon={BookOpen} />
-                <Stat label={t("myProjects")} value={data.project_count} icon={Folder} />
-                <Stat
-                  label={tr("我的已完成任务")}
-                  value={data.my_completed_tasks}
-                  icon={CheckSquare}
-                  accent="var(--gp-success,#008a5c)"
-                />
-                <Stat
-                  label={t("pending")}
-                  value={data.pending_action_items ?? "—"}
-                  icon={Bell}
-                  accent="var(--gp-warning,#d97706)"
-                />
+                {statCards.map((card) => {
+                  const StatIcon = card.icon;
+                  return (
+                    <Link
+                      key={card.key}
+                      href={card.href}
+                      className="gp-stat gp-card-interactive group block min-w-0 cursor-pointer border border-[var(--gp-border,#dee0e3)] hover:border-[var(--gp-action,#3370ff)]/50"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="gp-stat-label truncate">{card.label}</div>
+                        <StatIcon
+                          size={17}
+                          style={{ color: card.accent ?? "var(--gp-action)" }}
+                          aria-hidden="true"
+                        />
+                      </div>
+                      <div
+                        className="gp-stat-value"
+                        style={card.accent ? { color: card.accent } : undefined}
+                      >
+                        {card.value}
+                      </div>
+                      <div className="gp-stat-sub mt-1.5 flex items-center justify-between gap-1.5 text-[var(--gp-muted,#646a73)] transition-colors group-hover:text-[var(--gp-action,#3370ff)]">
+                        <span className="truncate">{card.sub}</span>
+                        <ArrowRight
+                          size={12}
+                          className="shrink-0 transition-transform group-hover:translate-x-0.5"
+                          aria-hidden="true"
+                        />
+                      </div>
+                    </Link>
+                  );
+                })}
               </div>
               <p className="text-xs text-[var(--gp-muted,#646a73)]">
                 {tr("包含仍可访问的已结束课程及归档项目；已完成任务按验收后的任务状态统计。")}
@@ -478,7 +622,7 @@ export function HomeApiPage() {
                         <Link
                           data-variant="tonal"
                           className={buttonVariants({ variant: "tonal", size: "sm", pill: true })}
-                          href={course.href}
+                          href={`/teacher/courses/${encodeURIComponent(course.id)}`}
                         >
                           {tr("查看课程")}
                           <ArrowRight size={13} aria-hidden="true" />

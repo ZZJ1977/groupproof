@@ -38,6 +38,8 @@ export type TeacherClassDetail = TeacherClassSummary & {
   max_group_size: number;
   lock_version: number;
   can_manage: boolean;
+  whitelist_enabled?: boolean;
+  whitelist_count?: number;
 };
 
 export type RosterStudent = {
@@ -57,6 +59,38 @@ export type RosterData = {
   items: RosterStudent[];
   counts: Record<string, number>;
   pending_join_count: number;
+  whitelist_enabled?: boolean;
+  whitelist?: WhitelistEntry[];
+};
+
+export type WhitelistEntryInput = {
+  name?: string | null;
+  student_number?: string | null;
+  email?: string | null;
+};
+
+export type WhitelistEntry = {
+  id: string;
+  course_id: string;
+  name: string | null;
+  student_number: string | null;
+  email: string | null;
+  user_id: string | null;
+  joined: boolean;
+  created_at: string;
+};
+
+export type WhitelistData = {
+  whitelist_enabled: boolean;
+  items: WhitelistEntry[];
+};
+
+export type WhitelistImportResult = {
+  added: number;
+  skipped: number;
+  total: number;
+  whitelist_enabled: boolean;
+  items: WhitelistEntry[];
 };
 
 export type MilestoneRef = {
@@ -145,6 +179,8 @@ export type CreateClassInput = {
   min_group_size: number;
   max_group_size: number;
   join_mode: JoinMode;
+  whitelist_enabled?: boolean;
+  whitelist_entries?: WhitelistEntryInput[];
 };
 
 export type AssignInput = {
@@ -182,6 +218,7 @@ export const teacherKeys = {
   classDetail: (userId: string, courseId: string) => ["b-teacher-class", userId, courseId] as const,
   settings: (userId: string, courseId: string) => ["b-teacher-settings", userId, courseId] as const,
   roster: (userId: string, courseId: string, status: RosterFilter, q: string) => ["b-teacher-roster", userId, courseId, status, q] as const,
+  whitelist: (userId: string, courseId: string) => ["b-teacher-whitelist", userId, courseId] as const,
   plaza: (userId: string, courseId: string) => ["b-teacher-plaza", userId, courseId] as const,
   group: (userId: string, courseId: string, groupId: string) => ["b-teacher-group", userId, courseId, groupId] as const,
 };
@@ -268,6 +305,36 @@ export const teacherClassesApi = {
     bRequest<{ deleted: boolean; course_id: string }>({
       method: "DELETE",
       path: `/api/v1/teacher/classes/${id(courseId)}`,
+      idempotencyKey,
+    }),
+  whitelist: (courseId: string) =>
+    bRequest<WhitelistData>({ path: `/api/v1/teacher/classes/${id(courseId)}/whitelist` }),
+  importWhitelist: (
+    courseId: string,
+    body: { entries: WhitelistEntryInput[]; enable_whitelist?: boolean | null },
+    idempotencyKey?: string,
+  ) =>
+    bRequest<WhitelistImportResult>({
+      method: "POST",
+      path: `/api/v1/teacher/classes/${id(courseId)}/whitelist/import`,
+      body,
+      idempotencyKey,
+    }),
+  removeWhitelistEntry: (courseId: string, entryId: string, idempotencyKey?: string) =>
+    bRequest<{ deleted: boolean; entry_id: string }>({
+      method: "DELETE",
+      path: `/api/v1/teacher/classes/${id(courseId)}/whitelist/${id(entryId)}`,
+      idempotencyKey,
+    }),
+  updateWhitelistSettings: (
+    courseId: string,
+    body: { whitelist_enabled: boolean },
+    idempotencyKey?: string,
+  ) =>
+    bRequest<WhitelistData>({
+      method: "PATCH",
+      path: `/api/v1/teacher/classes/${id(courseId)}/whitelist/settings`,
+      body,
       idempotencyKey,
     }),
 };

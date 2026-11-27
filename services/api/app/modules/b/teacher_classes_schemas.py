@@ -17,6 +17,59 @@ ProgressState = Literal["no_project", "no_milestones", "tracking"]
 RiskLevel = Literal["low", "medium", "high"]
 
 
+class WhitelistEntryInput(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+    student_number: str | None = Field(default=None, max_length=64)
+    email: str | None = Field(default=None, max_length=255)
+
+    @model_validator(mode="after")
+    def normalize_and_validate(self) -> Self:
+        self.name = (self.name or "").strip() or None
+        self.student_number = (self.student_number or "").strip() or None
+        self.email = (self.email or "").strip().lower() or None
+        if not self.student_number and not self.email:
+            raise ValueError("student_number or email is required")
+        return self
+
+
+class WhitelistEntryDTO(BaseModel):
+    id: UUID
+    course_id: UUID
+    name: str | None
+    student_number: str | None
+    email: str | None
+    user_id: UUID | None
+    joined: bool
+    created_at: datetime
+
+
+class WhitelistResponseDTO(BaseModel):
+    whitelist_enabled: bool
+    items: list[WhitelistEntryDTO]
+
+
+class WhitelistImportRequest(BaseModel):
+    entries: list[WhitelistEntryInput] = Field(max_length=500)
+    enable_whitelist: bool | None = None
+
+
+class WhitelistImportResultDTO(BaseModel):
+    added: int
+    skipped: int
+    total: int
+    whitelist_enabled: bool
+    items: list[WhitelistEntryDTO]
+
+
+class WhitelistSettingsRequest(BaseModel):
+    whitelist_enabled: bool
+
+
+class DeleteWhitelistEntryResultDTO(BaseModel):
+    deleted: bool = True
+    entry_id: str
+
+
 class CreateClass(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     semester: str = Field(min_length=1, max_length=64)
@@ -27,6 +80,8 @@ class CreateClass(BaseModel):
     min_group_size: int = Field(default=1, ge=1, le=50)
     max_group_size: int = Field(default=6, ge=1, le=50)
     join_mode: JoinMode = "direct"
+    whitelist_enabled: bool = False
+    whitelist_entries: list[WhitelistEntryInput] = Field(default_factory=list, max_length=500)
 
     @model_validator(mode="after")
     def validate_bounds(self) -> Self:
@@ -103,6 +158,8 @@ class ClassDetailDTO(TeacherClassSummaryDTO):
     max_group_size: int
     lock_version: int
     can_manage: bool
+    whitelist_enabled: bool = False
+    whitelist_count: int = 0
 
 
 class RosterStudentDTO(BaseModel):
@@ -122,6 +179,8 @@ class RosterDTO(BaseModel):
     items: list[RosterStudentDTO]
     counts: dict[str, int]
     pending_join_count: int
+    whitelist_enabled: bool = False
+    whitelist: list[WhitelistEntryDTO] = Field(default_factory=list)
 
 
 class MilestoneRefDTO(BaseModel):

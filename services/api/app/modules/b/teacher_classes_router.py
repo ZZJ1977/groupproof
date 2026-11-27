@@ -30,6 +30,8 @@ from app.modules.b.teacher_classes_schemas import (
     SetLeader,
     TeacherCreateGroup,
     UpdateSettings,
+    WhitelistImportRequest,
+    WhitelistSettingsRequest,
 )
 
 router = APIRouter(
@@ -132,6 +134,71 @@ def roster(
     status: RosterFilter = Query(default="all"),
 ):
     return envelope(service.roster(session, user, course_id, q, status), request)
+
+
+@router.get("/teacher/classes/{course_id}/whitelist")
+def get_whitelist(course_id: UUID, request: Request, session: Database, user: CurrentUser):
+    return envelope(service.get_whitelist(session, user, course_id), request)
+
+
+@router.post("/teacher/classes/{course_id}/whitelist/import")
+def import_whitelist(
+    course_id: UUID,
+    command: WhitelistImportRequest,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: IdempotencyKey,
+):
+    return _write(
+        session,
+        request,
+        user,
+        key,
+        f"teacher.class.whitelist.import:{course_id}",
+        command.model_dump(mode="json"),
+        lambda: service.import_whitelist(session, user, course_id, command, request),
+    )
+
+
+@router.delete("/teacher/classes/{course_id}/whitelist/{entry_id}")
+def remove_whitelist_entry(
+    course_id: UUID,
+    entry_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: IdempotencyKey,
+):
+    return _write(
+        session,
+        request,
+        user,
+        key,
+        f"teacher.class.whitelist.remove:{course_id}:{entry_id}",
+        {"course_id": str(course_id), "entry_id": str(entry_id)},
+        lambda: service.remove_whitelist_entry(session, user, course_id, entry_id, request),
+    )
+
+
+@router.patch("/teacher/classes/{course_id}/whitelist/settings")
+def update_whitelist_settings(
+    course_id: UUID,
+    command: WhitelistSettingsRequest,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: IdempotencyKey,
+):
+    return _write(
+        session,
+        request,
+        user,
+        key,
+        f"teacher.class.whitelist.settings:{course_id}",
+        command.model_dump(mode="json"),
+        lambda: service.update_whitelist_settings(session, user, course_id, command, request),
+    )
 
 
 @router.post("/teacher/classes/{course_id}/students/{student_id}/remove")

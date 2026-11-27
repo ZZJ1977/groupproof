@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import json
 from statistics import median
+from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
@@ -46,6 +48,11 @@ from app.modules.b.teacher_reports_schemas import (
     ReportsRisksDTO,
     RiskEntryDTO,
     StudentActivityRankDTO,
+    WeeklyProgressBriefDTO,
+)
+from app.modules.b.weekly_progress_pdf import (
+    build_weekly_progress_brief,
+    render_weekly_progress_pdf,
 )
 from app.modules.d.models import ContributionItem, ContributionSnapshot, Risk
 
@@ -525,9 +532,37 @@ def get_contribution(session: Session, user: User, course_id: UUID) -> ReportsCo
     return ReportsContributionDTO(course_id=course_id, projects=result_projects)
 
 
-def _render_export(
+def _build_weekly_brief(session: Session, course_id: UUID) -> WeeklyProgressBriefDTO:
+    course = _load_course(session, course_id)
+    progress_items, _ = _compute_group_progress(session, course_id)
+    risks = _compute_risks(session, course_id)
+    risk_by_group = {r.group_id: r.risk_level for r in risks}
+    return build_weekly_progress_brief(
+        session,
+        course,
+        group_progress_items=progress_items,
+        risk_by_group=risk_by_group,
+    )
+
+
+def get_weekly_brief(session: Session, user: User, course_id: UUID) -> WeeklyProgressBriefDTO:
+    effective_permissions(session, user, course_id)
+    return _build_weekly_brief(session, course_id)
+
+
+def _render_export_bytes(
     session: Session, user: User, course_id: UUID, fmt: ExportFormat
-) -> tuple[str, str, str]:
+) -> tuple[str, str, bytes, Literal["utf-8", "base64"]]:
+    if fmt == "pdf":
+        brief = _build_weekly_brief(session, course_id)
+        safe_code = (brief.course_name or "class").replace("/", "-")
+        return (
+            f"{safe_code}-weekly-progress-report.pdf",
+            "application/pdf",
+            render_weekly_progress_pdf(brief),
+            "base64",
+        )
+
     overview = get_overview(session, user, course_id)
     progress = get_progress(session, user, course_id)
     activity = get_activity(session, user, course_id)
@@ -544,7 +579,8 @@ def _render_export(
         return (
             f"{safe_code}-report.json",
             "application/json; charset=utf-8",
-            json.dumps(payload, ensure_ascii=False, indent=2),
+            json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8"),
+            "utf-8",
         )
 
     if fmt == "markdown":
@@ -585,7 +621,8 @@ def _render_export(
         return (
             f"{safe_code}-report.md",
             "text/markdown; charset=utf-8",
-            "\n".join(lines),
+            "\n".join(lines).encode("utf-8"),
+            "utf-8",
         )
 
     buf = io.StringIO()
@@ -616,14 +653,24 @@ def _render_export(
                 "低活跃预警" if a.low_activity else "正常",
             ]
         )
-    return f"{safe_code}-report.csv", "text/csv; charset=utf-8", buf.getvalue()
+    return (
+        f"{safe_code}-report.csv",
+        "text/csv; charset=utf-8",
+        buf.getvalue().encode("utf-8"),
+        "utf-8",
+    )
 
 
 def export_report(
     session: Session, user: User, course_id: UUID, fmt: ExportFormat, request=None
 ) -> ReportExportDTO:
     require_staff_permission(session, user, course_id, "export_reports")
-    filename, mime_type, content = _render_export(session, user, course_id, fmt)
+    filename, mime_type, raw_bytes, encoding = _render_export_bytes(session, user, course_id, fmt)
+    content = (
+        base64.b64encode(raw_bytes).decode("ascii")
+        if encoding == "base64"
+        else raw_bytes.decode("utf-8")
+    )
     record_audit(
         session,
         actor=user,
@@ -637,6 +684,7 @@ def export_report(
         format=fmt,
         filename=filename,
         mime_type=mime_type,
+        encoding=encoding,
         content=content,
         download_href=f"/api/v1/teacher/classes/{course_id}/reports/export/download?format={fmt}",
     )
@@ -646,9 +694,11 @@ def download_report_bytes(
     session: Session, user: User, course_id: UUID, fmt: ExportFormat
 ) -> tuple[str, str, bytes]:
     require_staff_permission(session, user, course_id, "export_reports")
-    filename, mime_type, content = _render_export(session, user, course_id, fmt)
-    return filename, mime_type, content.encode()
+    filename, mime_type, raw_bytes, _encoding = _render_export_bytes(session, user, course_id, fmt)
+    return filename, mime_type, raw_bytes
 
 
 def export_content_disposition(filename: str) -> str:
-    return f"attachment; filename=\"report\"; filename*=UTF-8''{quote(filename)}"
+    ext = filename.rsplit(".", 1)[-1] if "." in filename else ""
+    ascii_name = f"report.{ext}" if ext and ext.isascii() and ext.isalnum() else "report"
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}"
