@@ -14,6 +14,9 @@ import { authClient, ApiError, type CapabilitiesDTO, type RegistrationTxDTO, typ
 import { sanitizeReturnTo } from "@/shared/auth/return-to";
 import { ParticleWordmark } from "@/shared/auth/lux/ParticleWordmark";
 import { LoginForm403 } from "@/shared/auth/lux/LoginForm403";
+import { EmailHelper264 } from "@/shared/auth/lux/EmailHelper264";
+import { OtpCodeInput026 } from "@/shared/auth/lux/OtpCodeInput026";
+import { EnvelopeStage064, ResendRingButton064, type EnvelopeAnimPhase } from "@/shared/auth/lux/EnvelopeSignup064";
 import { StepPane, StepWizard } from "@/shared/components/lux/StepWizard";
 
 const FEATURES = [
@@ -317,13 +320,32 @@ function RegisterDialog({ open, onOpenChange, onTestEntry, onVerified, locale }:
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [tx, setTx] = useState<RegistrationTxDTO | null>(null);
+  const [envPhase, setEnvPhase] = useState<EnvelopeAnimPhase>("idle");
+  const [emailShakeNonce, setEmailShakeNonce] = useState(0);
+  const [otpStatus, setOtpStatus] = useState<"idle" | "checking" | "ok" | "bad">("idle");
+  const [otpBadNonce, setOtpBadNonce] = useState(0);
   const [resendAt, setResendAt] = useState<number | null>(null);
+  const [resendTotalSeconds, setResendTotalSeconds] = useState(30);
   const [seconds, setSeconds] = useState(0);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{ message: string; requestId: string | null; retryAfter: number | null } | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const animTimersRef = useRef<number[]>([]);
   const emailInput = useRef<HTMLInputElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
+
+  const clearAnimTimers = () => {
+    animTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+    animTimersRef.current = [];
+  };
+
+  const scheduleAnim = (fn: () => void, ms: number) => {
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const id = window.setTimeout(fn, reduced ? 0 : ms);
+    animTimersRef.current.push(id);
+  };
 
   useEffect(() => {
     if (!resendAt) return;
@@ -336,21 +358,39 @@ function RegisterDialog({ open, onOpenChange, onTestEntry, onVerified, locale }:
   }, [resendAt]);
 
   useEffect(() => {
-    if (open) (tx ? codeInput : emailInput).current?.focus();
+    if (open) {
+      const id = window.setTimeout(() => {
+        (tx ? codeInput : emailInput).current?.focus({ preventScroll: true });
+      }, 40);
+      return () => window.clearTimeout(id);
+    }
   }, [open, tx]);
 
-  useEffect(() => () => activeRequest.current?.abort(), []);
+  useEffect(
+    () => () => {
+      activeRequest.current?.abort();
+      clearAnimTimers();
+    },
+    [],
+  );
 
   const updateCountdown = (next: number | null) => {
     setResendAt(next);
-    setSeconds(next ? Math.max(0, Math.ceil((next - Date.now()) / 1000)) : 0);
+    const nextSeconds = next ? Math.max(0, Math.ceil((next - Date.now()) / 1000)) : 0;
+    setSeconds(nextSeconds);
+    if (nextSeconds > 0) {
+      setResendTotalSeconds(Math.max(nextSeconds, 30));
+    }
   };
 
   const resetVerification = () => {
     activeRequest.current?.abort();
     activeRequest.current = null;
+    clearAnimTimers();
     setPending(false);
     setTx(null);
+    setEnvPhase("idle");
+    setOtpStatus("idle");
     setCode("");
     updateCountdown(null);
     setError(null);
@@ -364,7 +404,11 @@ function RegisterDialog({ open, onOpenChange, onTestEntry, onVerified, locale }:
     onOpenChange(next);
   };
 
-  const runRequest = async <T,>(send: (signal: AbortSignal) => Promise<T>, receive: (data: T) => void, isResend = false) => {
+  const runRequest = async <T,>(
+    send: (signal: AbortSignal) => Promise<T>,
+    receive: (data: T) => void,
+    options?: { isResend?: boolean; onFailure?: () => void },
+  ) => {
     if (activeRequest.current) return;
     const controller = new AbortController();
     activeRequest.current = controller;
@@ -376,8 +420,11 @@ function RegisterDialog({ open, onOpenChange, onTestEntry, onVerified, locale }:
     } catch (err) {
       if (!controller.signal.aborted) {
         const feedback = errorText(err);
-        if (isResend && feedback.retryAfter) updateCountdown(Date.now() + feedback.retryAfter * 1000);
+        if (options?.isResend && feedback.retryAfter) {
+          updateCountdown(Date.now() + feedback.retryAfter * 1000);
+        }
         setError(feedback);
+        options?.onFailure?.();
       }
     } finally {
       if (activeRequest.current === controller) {
@@ -390,104 +437,220 @@ function RegisterDialog({ open, onOpenChange, onTestEntry, onVerified, locale }:
   const receiveTransaction = (next: RegistrationTxDTO) => {
     setTx(next);
     setCode("");
+    setOtpStatus("idle");
     updateCountdown(next.resendAvailableAt ? Date.parse(next.resendAvailableAt) : null);
   };
 
-  const sendCode = () => runRequest(
-    (signal) => authClient.startEmailRegistration(email.trim(), locale, signal),
-    (result) => {
-      if ("testEntry" in result) {
-        changeOpen(false);
-        onTestEntry(result);
-        return;
-      }
-      receiveTransaction(result);
-    },
-  );
+  const sendCode = () => {
+    const trimmed = email.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(trimmed)) {
+      setEmailShakeNonce((n) => n + 1);
+      setError({ message: errorText(new ApiError(400, { code: "VALIDATION_ERROR", fieldErrors: { email: "invalid_email" } })).message, requestId: null, retryAfter: null });
+      return;
+    }
+    clearAnimTimers();
+    setEnvPhase("sealed");
+    const sentAt = Date.now();
+    void runRequest(
+      (signal) => authClient.startEmailRegistration(trimmed, locale, signal),
+      (result) => {
+        if ("testEntry" in result) {
+          changeOpen(false);
+          onTestEntry(result);
+          return;
+        }
+        const elapsed = Date.now() - sentAt;
+        const flyDelay = Math.max(120, 460 - elapsed);
+        scheduleAnim(() => setEnvPhase("fly"), flyDelay);
+        scheduleAnim(() => {
+          setEnvPhase("sent");
+          receiveTransaction(result);
+        }, flyDelay + 420);
+      },
+      {
+        onFailure: () => {
+          clearAnimTimers();
+          setEnvPhase("idle");
+          setEmailShakeNonce((n) => n + 1);
+        },
+      },
+    );
+  };
+
+  const submitVerifyCode = (targetCode: string) => {
+    if (!tx || targetCode.length !== 6 || pending || otpStatus === "checking" || otpStatus === "ok") {
+      return;
+    }
+    setOtpStatus("checking");
+    void runRequest(
+      (signal) => authClient.verifyEmailRegistration(tx.id, targetCode, signal),
+      (result) => {
+        if (!result.verified) throw new ApiError(400, { code: "CHALLENGE_INVALID" });
+        setOtpStatus("ok");
+        scheduleAnim(() => {
+          changeOpen(false);
+          onVerified(tx.id);
+        }, 460);
+      },
+      {
+        onFailure: () => {
+          setOtpStatus("bad");
+          setOtpBadNonce((n) => n + 1);
+        },
+      },
+    );
+  };
+
+  const handleResend = () => {
+    if (!tx || seconds > 0 || pending) return;
+    clearAnimTimers();
+    setEnvPhase("sealed");
+    void runRequest(
+      (signal) => authClient.resendEmailRegistration(tx.id, locale, signal),
+      (result) => {
+        scheduleAnim(() => setEnvPhase("fly"), 180);
+        scheduleAnim(() => {
+          setEnvPhase("sent");
+          receiveTransaction(result);
+        }, 560);
+      },
+      {
+        isResend: true,
+        onFailure: () => {
+          setEnvPhase("sent");
+        },
+      },
+    );
+  };
+
+  const isBusyTransition =
+    pending ||
+    (!tx && (envPhase === "sealed" || envPhase === "fly")) ||
+    otpStatus === "checking" ||
+    otpStatus === "ok";
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent className="gp-rainbow-ring max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[24px] border-[#dce6f7] bg-white sm:max-w-[440px]">
         <DialogHeader>
-          <DialogTitle>{tr("title")} · {tr("stepOf", { step: tx ? 2 : 1, total: 2 })}</DialogTitle>
-          <DialogDescription>{tr(tx ? "step2Desc" : "step1Desc")}</DialogDescription>
+          <DialogTitle className="text-[20px] font-extrabold tracking-tight text-[#14213b]">
+            {tr("title")} · {tr("stepOf", { step: tx ? 2 : 1, total: 2 })}
+          </DialogTitle>
+          <DialogDescription className="text-[13px] text-[#64748b]">
+            {tr(tx ? "step2Desc" : "step1Desc")}
+          </DialogDescription>
         </DialogHeader>
 
         <StepWizard
           ariaLabel={tr("title")}
           activeIndex={tx ? 1 : 0}
           steps={[
-            { id: "email", label: tr("email"), status: tx ? "done" : "current", clickable: Boolean(tx) && !pending },
+            { id: "email", label: tr("email"), status: tx ? "done" : "current", clickable: Boolean(tx) && !isBusyTransition },
             { id: "code", label: tr("code"), status: tx ? "current" : "todo", clickable: false },
           ]}
           onStepSelect={(index) => {
-            if (index === 0 && tx && !pending) resetVerification();
+            if (index === 0 && tx && !isBusyTransition) resetVerification();
           }}
         />
 
-        <StepPane step={tx ? 1 : 0}>
-          {!tx && (
-            <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); if (email.trim()) void sendCode(); }}>
-              <label className="gp-field">
-                {tr("email")}
-                <Input ref={emailInput} value={email} onChange={(event) => { setEmail(event.target.value); setError(null); }} inputMode="email" autoComplete="email" placeholder={tr("emailPlaceholder")} readOnly={pending} />
-              </label>
-              {error && <ErrorNote {...error} />}
-              <Button type="submit" className="w-full" loading={pending} disabled={!email.trim()}>
-                {tr("sendCode")}
-              </Button>
-            </form>
-          )}
-
-          {tx && (
-            <form className="space-y-3" onSubmit={(event) => {
-              event.preventDefault();
-              if (code.length !== 6) return;
-              void runRequest(
-                (signal) => authClient.verifyEmailRegistration(tx.id, code, signal),
-                (result) => {
-                  if (!result.verified) throw new ApiError(400, { code: "CHALLENGE_INVALID" });
-                  changeOpen(false);
-                  onVerified(tx.id);
-                },
-              );
-            }}>
-              {tx.status === "captured" ?
-                <Feedback tone="warning">{tr("captured")}</Feedback> :
-                <p className="text-[12px] text-[#52627b]" role="status">{tr("sentTo", { email: tx.email })}</p>}
-              <label className="gp-field">
-                <span className="sr-only">{tr("code")}</span>
-                <Input
-                  ref={codeInput}
-                  className="h-12 text-center text-[22px] tracking-[0.35em]"
-                  value={code}
-                  onChange={(event) => { setCode(event.target.value.replace(/\D/g, "").slice(0, 6)); setError(null); }}
-                  inputMode="numeric"
-                  maxLength={6}
-                  autoComplete="one-time-code"
-                  readOnly={pending}
-                  placeholder="000000"
+        <EnvelopeStage064 phase={tx && envPhase === "idle" ? "sent" : envPhase}>
+          <StepPane step={tx ? 1 : 0}>
+            {!tx && (
+              <form
+                className="space-y-3.5"
+                noValidate
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (email.trim() && !isBusyTransition) sendCode();
+                }}
+              >
+                <EmailHelper264
+                  ref={emailInput}
+                  id="register-school-email"
+                  label={tr("email")}
+                  placeholder={tr("emailPlaceholder")}
+                  value={email}
+                  onChange={(next) => {
+                    setEmail(next);
+                    setError(null);
+                  }}
+                  readOnly={isBusyTransition}
+                  hasError={Boolean(error)}
+                  shakeNonce={emailShakeNonce}
                 />
-              </label>
-              {error && <ErrorNote {...error} />}
-              <Button type="submit" className="w-full" loading={pending} disabled={code.length !== 6}>
-                {tr("verifyCode")}
-              </Button>
-              <div className="flex items-center justify-between text-[12px]">
-                <button type="button" className="gp-link" onClick={resetVerification}>
-                  {tr("changeEmail")}
+                {error && <ErrorNote {...error} />}
+                <button
+                  type="submit"
+                  className="u064-b gp-rainbow-ring"
+                  disabled={!email.trim() || isBusyTransition}
+                >
+                  {tr("sendCode")}
                 </button>
-                <button type="button" className="gp-link disabled:text-[#98a4b5]" disabled={seconds > 0 || pending} onClick={() => void runRequest(
-                  (signal) => authClient.resendEmailRegistration(tx.id, locale, signal),
-                  receiveTransaction,
-                  true,
-                )}>
-                  {seconds > 0 ? tr("resendWait", { seconds }) : tr("resend")}
+              </form>
+            )}
+
+            {tx && (
+              <form
+                className="space-y-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitVerifyCode(code);
+                }}
+              >
+                {tx.status === "captured" ? (
+                  <Feedback tone="warning">{tr("captured")}</Feedback>
+                ) : (
+                  <p className="text-center text-[13px] text-[#52627b]" role="status">
+                    {tr("sentTo", { email: tx.email })}
+                  </p>
+                )}
+
+                <OtpCodeInput026
+                  ref={codeInput}
+                  value={code}
+                  onChange={(next) => {
+                    setCode(next);
+                    if (otpStatus === "bad") setOtpStatus("idle");
+                    setError(null);
+                  }}
+                  onComplete={(completed) => submitVerifyCode(completed)}
+                  ariaLabel={tr("code")}
+                  readOnly={isBusyTransition}
+                  status={otpStatus}
+                  badNonce={otpBadNonce}
+                />
+
+                {error && <ErrorNote {...error} />}
+
+                <button
+                  type="submit"
+                  className="u064-b gp-rainbow-ring"
+                  disabled={code.length !== 6 || isBusyTransition}
+                >
+                  {tr("verifyCode")}
                 </button>
-              </div>
-            </form>
-          )}
-        </StepPane>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <button
+                    type="button"
+                    className="u064-link"
+                    disabled={isBusyTransition}
+                    onClick={resetVerification}
+                  >
+                    {tr("changeEmail")}
+                  </button>
+                  <ResendRingButton064
+                    secondsLeft={seconds}
+                    totalSeconds={resendTotalSeconds}
+                    disabled={isBusyTransition}
+                    label={seconds > 0 ? tr("resendWait", { seconds }) : tr("resend")}
+                    onClick={handleResend}
+                  />
+                </div>
+              </form>
+            )}
+          </StepPane>
+        </EnvelopeStage064>
       </DialogContent>
     </Dialog>
   );

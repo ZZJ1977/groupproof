@@ -1,0 +1,171 @@
+/* Lucian UX/UI Prompt #026 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#026 */
+
+.u026-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.u026-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.u026-row i.sep {
+  width: 10px;
+  flex: none;
+  align-self: center;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ux-line-2, #cbd5e1);
+}
+
+.u026-c {
+  position: relative;
+  width: clamp(38px, 11.2vw, 46px);
+  height: clamp(50px, 14vw, 58px);
+  border-radius: 14px;
+  background: var(--ux-surface, #ffffff);
+  box-shadow: inset 0 0 0 1.5px var(--ux-line-2, #cbd5e1);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  color: var(--ux-ink, #0f172a);
+  font-size: clamp(22px, 6vw, 26px);
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+  transition:
+    box-shadow 0.25s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    background-color 0.4s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    color 0.4s,
+    transform 0.45s var(--ux-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+}
+
+.u026-c span {
+  display: block;
+  animation: u026-in 0.4s var(--ux-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+}
+
+@keyframes u026-in {
+  from {
+    transform: translateY(70%);
+    opacity: 0;
+  }
+}
+
+.u026-c.cur {
+  background: #f8fbff;
+  box-shadow:
+    inset 0 0 0 2px var(--ux-accent, #246bfa),
+    0 0 0 4px var(--ux-accent-soft, rgba(36, 107, 250, 0.14));
+}
+
+.u026-c.cur::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 15px;
+  bottom: 15px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--ux-accent, #246bfa);
+  animation: u026-blink 1s steps(1) infinite;
+}
+
+.u026-c.cur.has::after {
+  display: none;
+}
+
+@keyframes u026-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.u026-box.is-check .u026-c {
+  animation: u026-wave 0.5s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) infinite;
+  animation-delay: calc(var(--i) * 60ms);
+}
+
+@keyframes u026-wave {
+  40% {
+    transform: translateY(-8px);
+  }
+}
+
+.u026-box.is-ok .u026-c {
+  background: color-mix(in srgb, var(--ux-mint, #10b981) 14%, var(--ux-surface, #ffffff));
+  box-shadow: inset 0 0 0 2px var(--ux-mint, #10b981);
+  color: var(--ux-mint, #10b981);
+  transition-delay: calc(var(--i) * 50ms);
+}
+
+.u026-box.is-bad .u026-row {
+  animation: u026-shake 0.45s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.u026-box.is-bad .u026-c {
+  box-shadow: inset 0 0 0 2px var(--ux-danger, #e5484d);
+  color: var(--ux-danger, #e5484d);
+}
+
+@keyframes u026-shake {
+  20% {
+    transform: translateX(-8px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+.u026-real {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  font-size: 16px;
+  cursor: text;
+  caret-color: transparent;
+  color: transparent;
+  background: transparent;
+}
+
+.u026-real:focus-visible {
+  outline: none;
+}
+
+@media (max-width: 390px) {
+  .u026-row {
+    gap: 5px;
+  }
+
+  .u026-row i.sep {
+    width: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u026-c,
+  .u026-c span,
+  .u026-box.is-check .u026-c,
+  .u026-box.is-bad .u026-row {
+    animation: none !important;
+    transition: none !important;
+  }
+}

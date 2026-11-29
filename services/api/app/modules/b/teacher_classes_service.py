@@ -51,6 +51,7 @@ from app.modules.b.teacher_classes_schemas import (
     ClassTab,
     CreateClass,
     DeleteClassResultDTO,
+    DeleteGroupResultDTO,
     DeleteWhitelistEntryResultDTO,
     EndClass,
     GroupProgressDTO,
@@ -1199,6 +1200,37 @@ def create_group(
         request=request,
     )
     return _plaza_group_dto(session, course, group, project=None, project_loaded=True)[0]
+
+
+def delete_group(
+    session: Session, user: User, course_id: UUID, group_id: UUID, request=None
+) -> DeleteGroupResultDTO:
+    course = _course(session, course_id, lock=True)
+    require_staff_permission(session, user, course_id, "manage_groups")
+    _require_active_course(course)
+    group = groups_service._group(session, group_id, lock=True)
+    if group.course_id != course_id:
+        raise ApiError(404, "GROUP_NOT_FOUND", "队伍不存在。")
+    if group.roster_frozen:
+        raise ApiError(409, "ROSTER_FROZEN", "该队伍名单已冻结，无法删除。")
+    if groups_service._member_count(session, group.id) > 0:
+        raise ApiError(409, "GROUP_NOT_EMPTY", "该队伍中仍有成员，无法删除。")
+    has_project = session.scalar(select(Project.id).where(Project.group_id == group.id))
+    if has_project is not None:
+        raise ApiError(409, "GROUP_HAS_PROJECT", "该队伍已关联立项项目，无法删除。")
+    group_name = group.name
+    session.delete(group)
+    session.flush()
+    record_audit(
+        session,
+        actor=user,
+        action="group.teacher_deleted",
+        target=("group", group_id),
+        course_id=course_id,
+        before={"name": group_name},
+        request=request,
+    )
+    return DeleteGroupResultDTO(deleted=True, course_id=course_id, group_id=group_id)
 
 
 def assign(

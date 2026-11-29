@@ -1,0 +1,248 @@
+/* Lucian UX/UI Prompt #264 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#264 */
+
+.u264-wrap {
+  position: relative;
+  width: 100%;
+  text-align: left;
+  color: var(--ux-ink, #0f172a);
+}
+
+.u264-lb {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ux-ink-2, #475569);
+}
+
+.u264-fd {
+  position: relative;
+}
+
+.u264-in {
+  width: 100%;
+  height: 48px;
+  padding: 0 42px 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ux-surface-2, #f4f8fc);
+  box-shadow: inset 0 0 0 1.5px var(--ux-line, #dce6f5);
+  color: var(--ux-ink, #0f172a);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  outline: none;
+  box-sizing: border-box;
+  transition:
+    box-shadow 0.22s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    background-color 0.22s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.u264-in::placeholder {
+  color: var(--ux-ink-3, #94a3b8);
+  font-weight: 500;
+}
+
+.u264-in:focus {
+  background: var(--ux-surface, #ffffff);
+  box-shadow:
+    inset 0 0 0 2px var(--ux-accent, #246bfa),
+    0 0 0 4px var(--ux-accent-soft, rgba(36, 107, 250, 0.14));
+}
+
+.u264-wrap.is-ok .u264-in {
+  background: var(--ux-surface, #ffffff);
+  box-shadow: inset 0 0 0 2px #10b981;
+}
+
+.u264-wrap.is-bad .u264-in {
+  box-shadow: inset 0 0 0 1.5px var(--ux-danger, #e5484d);
+}
+
+.u264-ck {
+  position: absolute;
+  right: 13px;
+  top: 14px;
+  width: 20px;
+  height: 20px;
+  pointer-events: none;
+}
+
+.u264-ck circle {
+  fill: #10b981;
+  transform: scale(0);
+  transform-origin: center;
+  transform-box: fill-box;
+  transition: transform 0.35s cubic-bezier(0.3, 1.7, 0.5, 1);
+}
+
+.u264-ck path {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 14;
+  stroke-dashoffset: 14;
+  transition: stroke-dashoffset 0.3s ease 0.2s;
+}
+
+.u264-wrap.is-ok .u264-ck circle {
+  transform: none;
+}
+
+.u264-wrap.is-ok .u264-ck path {
+  stroke-dashoffset: 0;
+}
+
+.u264-dms {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.3s cubic-bezier(0.3, 1, 0.4, 1),
+    opacity 0.2s,
+    margin 0.3s;
+}
+
+.u264-dms > div {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.u264-wrap.is-at .u264-dms {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  margin-top: 8px;
+}
+
+.u264-dm {
+  height: 29px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: #f1f6ff;
+  box-shadow: inset 0 0 0 1px rgba(36, 107, 250, 0.2);
+  color: var(--ux-accent, #246bfa);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 750;
+  cursor: pointer;
+  transform: translateY(-6px);
+  opacity: 0;
+  transition:
+    transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1),
+    opacity 0.2s,
+    background-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.u264-wrap.is-at .u264-dm {
+  transform: none;
+  opacity: 1;
+}
+
+.u264-dm:hover {
+  background: #e1edff;
+  box-shadow: inset 0 0 0 1px rgba(36, 107, 250, 0.42);
+}
+
+.u264-fx-shell {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.3s cubic-bezier(0.3, 1, 0.4, 1);
+}
+
+.u264-wrap.is-typo .u264-fx-shell {
+  grid-template-rows: 1fr;
+}
+
+.u264-fx-shell > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.u264-fx {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: color-mix(in srgb, #f59e0b 13%, #ffffff);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.3);
+  color: var(--ux-ink, #0f172a);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transform-origin: 50% 0;
+  transform: translateY(-8px) scaleY(0.6);
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1),
+    opacity 0.2s;
+}
+
+.u264-wrap.is-typo .u264-fx {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.u264-fx svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: #d97706;
+}
+
+.u264-fx b {
+  font-weight: 850;
+  word-break: break-all;
+}
+
+.u264-fx mark {
+  background: none;
+  color: #d97706;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.u264-in.is-fix {
+  animation: u264-fx-flash 0.5s ease;
+}
+
+@keyframes u264-fx-flash {
+  30% {
+    background: color-mix(in srgb, #10b981 16%, #ffffff);
+  }
+}
+
+.u264-wrap button:focus-visible {
+  outline: 2px solid var(--ux-accent, #246bfa);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u264-dms,
+  .u264-dm,
+  .u264-fx-shell,
+  .u264-fx,
+  .u264-ck circle,
+  .u264-ck path {
+    transition: none !important;
+  }
+
+  .u264-in.is-fix {
+    animation: none !important;
+  }
+}

@@ -30,6 +30,7 @@ import { AdminEnvironmentSwitcher } from "@/admin/components/admin-environment-s
 import { TeacherWorkbenchProvider } from "@/teacher/components/TeacherWorkbenchContext";
 import { TeacherQuickSwitcher } from "@/teacher/components/TeacherQuickSwitcher";
 import "@/shared/styles/lux-shell.css";
+import "@/shared/components/lux/CollapsibleRail417.css";
 import "@/shared/components/lux/search-autocomplete.css";
 
 type NavItem = {
@@ -44,6 +45,38 @@ type ProjectNavSectionGroup = Omit<ProjectNavGroup, "items"> & { items: NavItem[
 type AdminNavGroup = { label: string; items: NavItem[] };
 
 const TEACHER_RAIL_STORAGE_KEY = "gp:teacher-rail-collapsed";
+let railCollapsedMemory: boolean | null = null;
+const railCollapsedListeners = new Set<() => void>();
+
+function readRailCollapsedSnapshot(): boolean {
+  if (railCollapsedMemory !== null) return railCollapsedMemory;
+  if (typeof window === "undefined") return false;
+  try {
+    railCollapsedMemory = window.localStorage.getItem(TEACHER_RAIL_STORAGE_KEY) === "1";
+    return railCollapsedMemory;
+  } catch {
+    return false;
+  }
+}
+
+function subscribeRailCollapsed(listener: () => void): () => void {
+  railCollapsedListeners.add(listener);
+  return () => {
+    railCollapsedListeners.delete(listener);
+  };
+}
+
+function setRailCollapsedGlobal(next: boolean): void {
+  railCollapsedMemory = next;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(TEACHER_RAIL_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // Ignore storage access failures.
+    }
+  }
+  railCollapsedListeners.forEach((listener) => listener());
+}
 
 const iconByKey: Record<string, typeof Home> = {
   folder: Folder, fileClock: FileClock, fileText: FileText, clipboardList: ClipboardList,
@@ -183,24 +216,20 @@ function NavLink({
   return (
     <Link
       href={item.href}
-      title={collapsed ? label : undefined}
+      title={label}
       aria-label={collapsed ? label : undefined}
       aria-current={active ? "page" : undefined}
       className={cn("gp-nav-link", active && "active")}
     >
       <span className="gp-nav-link-icon relative inline-flex shrink-0">
-        <Icon size={15} strokeWidth={1.9} className="shrink-0" />
-        {hasBadge && (
-          <span
-            aria-hidden="true"
-            className={cn(
-              "gp-nav-collapsed-dot hidden md:block absolute -right-1 -top-1 h-[7px] w-[7px] rounded-full bg-[#d93025] ring-2 ring-white",
-              collapsed && "is-visible",
-            )}
-          />
+        <Icon size={16} strokeWidth={1.9} className="shrink-0" />
+        {badgeText && (
+          <span aria-hidden="true" className="gp-tabular u417-rail-badge">
+            {badgeText}
+          </span>
         )}
       </span>
-      <span aria-hidden={collapsed || undefined} className="gp-nav-link-label gp-nav-label min-w-0 truncate">
+      <span aria-hidden={collapsed || undefined} className="gp-nav-link-label gp-nav-label u417-lb min-w-0 truncate">
         {label}
       </span>
       {badgeText && (
@@ -617,7 +646,13 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
     : data.notifications.filter((item) => item.userId === data.currentUserId && !item.read).length;
   const { session } = useApp();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [railCollapsed, setRailCollapsed] = useState(false);
+  const storedRailCollapsed = useSyncExternalStore(
+    subscribeRailCollapsed,
+    readRailCollapsedSnapshot,
+    () => false,
+  );
+  const [railAnimating, setRailAnimating] = useState(false);
+  const railAnimTimerRef = useRef<number | null>(null);
   const [teacherSwitcherOpen, setTeacherSwitcherOpen] = useState(false);
   const [openProjectGroups, setOpenProjectGroups] = useState<Record<string, boolean>>({ plan: true, collaborate: true, review: true });
   const [search, setSearch] = useState("");
@@ -671,15 +706,16 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
   const navCourseId = context.courseId ?? defaultCourse?.id;
   const projectMode = kind === "student" && pathname.startsWith("/projects/") && Boolean(context.projectId);
   const isGlobalStudentTopNav = kind === "student" && !projectMode && role !== "teacher" && role !== "ta";
+  const supportsCollapsibleRail = kind !== "admin" && !isGlobalStudentTopNav;
+  const railCollapsed = supportsCollapsibleRail ? storedRailCollapsed : false;
 
   useEffect(() => {
-    if (!isTeacher) return;
-    try {
-      setRailCollapsed(window.localStorage.getItem(TEACHER_RAIL_STORAGE_KEY) === "1");
-    } catch {
-      // Ignore storage access failures.
-    }
-  }, [isTeacher]);
+    return () => {
+      if (railAnimTimerRef.current !== null) {
+        window.clearTimeout(railAnimTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof navigator === "undefined") return;
@@ -735,15 +771,16 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
   }, [isTeacher, teacherSwitcherOpen]);
 
   const toggleRail = () => {
-    setRailCollapsed((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage.setItem(TEACHER_RAIL_STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        // Ignore storage access failures.
-      }
-      return next;
-    });
+    if (!supportsCollapsibleRail) return;
+    setRailAnimating(true);
+    if (railAnimTimerRef.current !== null) {
+      window.clearTimeout(railAnimTimerRef.current);
+    }
+    railAnimTimerRef.current = window.setTimeout(() => {
+      setRailAnimating(false);
+      railAnimTimerRef.current = null;
+    }, 640);
+    setRailCollapsedGlobal(!storedRailCollapsed);
   };
 
   const teacherTopLinks: NavItem[] = useMemo(
@@ -782,9 +819,8 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
   );
   const sidebarScopeKey = projectMode && context.projectId
     ? `project:${context.projectId}`
-    : kind === "teacher" && navCourseId
-      ? `teacher:${navCourseId}`
-      : `global:${kind}`;
+    : `global:${kind}`;
+  const pillMemoryKey = `${sidebarScopeKey}:${railCollapsed ? "rail" : "full"}`;
 
   const [shouldAnimateNavEnter, setShouldAnimateNavEnter] = useState<boolean>(() => {
     if (!recentSidebarNav) return true;
@@ -852,7 +888,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
       const width = activeLink.offsetWidth;
       const height = activeLink.offsetHeight;
       if (width <= 0 || height <= 0) return;
-      lastPillRectMemory.set(sidebarScopeKey, { top, left, width, height });
+      lastPillRectMemory.set(pillMemoryKey, { top, left, width, height });
       setNavPill((prev) => {
         if (
           prev.ready &&
@@ -868,7 +904,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
         return { top, left, width, height, visible: true, animate, ready: true };
       });
     },
-    [sidebarScopeKey],
+    [pillMemoryKey],
   );
 
   useIsomorphicLayoutEffect(() => {
@@ -876,10 +912,10 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
     const navEl = navRef.current;
     if (!navEl) return;
     let rafId = 0;
-    const isScopeInit = hasMeasuredPillRef.current !== sidebarScopeKey;
+    const isScopeInit = hasMeasuredPillRef.current !== pillMemoryKey;
     if (isScopeInit) {
-      hasMeasuredPillRef.current = sidebarScopeKey;
-      const prev = lastPillRectMemory.get(sidebarScopeKey);
+      hasMeasuredPillRef.current = pillMemoryKey;
+      const prev = lastPillRectMemory.get(pillMemoryKey);
       if (prev) {
         setNavPill({ ...prev, visible: true, animate: false, ready: true });
         rafId = window.requestAnimationFrame(() => measureNavPill(true));
@@ -892,7 +928,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
     return () => {
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [isGlobalStudentTopNav, measureNavPill, pathname, searchString, sidebarScopeKey, railCollapsed, openProjectGroups, mobileOpen, locale]);
+  }, [isGlobalStudentTopNav, measureNavPill, pathname, searchString, pillMemoryKey, railCollapsed, openProjectGroups, mobileOpen, locale]);
 
   useEffect(() => {
     if (isGlobalStudentTopNav || typeof ResizeObserver === "undefined") return;
@@ -1444,40 +1480,45 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
     {!isGlobalStudentTopNav && <aside
       id="gp-workspace-sidebar"
       ref={sidebarRef}
+      data-collapsible={supportsCollapsibleRail ? "true" : undefined}
+      data-rail-animating={railAnimating ? "true" : undefined}
       data-nav-enter={shouldAnimateNavEnter ? "true" : undefined}
-      className={cn("gp-sidebar", kind === "admin" && "admin", mobileOpen && "open", isTeacher && railCollapsed && "is-collapsed")}
+      className={cn(
+        "gp-sidebar",
+        kind === "admin" && "admin",
+        mobileOpen && "open",
+        supportsCollapsibleRail && railCollapsed && "is-collapsed",
+      )}
     >
+      {supportsCollapsibleRail && (
+        <button
+          type="button"
+          onClick={toggleRail}
+          aria-expanded={!railCollapsed}
+          aria-controls="gp-workspace-sidebar"
+          aria-label={railCollapsed ? tr("展开导航栏") : tr("收起导航栏")}
+          title={railCollapsed ? tr("展开导航栏") : tr("收起导航栏")}
+          className="u417-tg"
+        >
+          <svg viewBox="0 0 12 12" aria-hidden="true">
+            <path d="M7.5 2.5 4 6l3.5 3.5" />
+          </svg>
+        </button>
+      )}
       <div className="gp-sidebar-header">
-        {isTeacher ? (
-          <div className="gp-teacher-rail-head flex items-center justify-between gap-1 pr-2">
-            <Link
-              href="/home"
-              className="gp-brand min-w-0 flex-1"
-              onClick={() => setMobileOpen(false)}
-              title={tc("appName")}
-            >
-              <span className="gp-brand-mark shrink-0" />
-              <span aria-hidden={railCollapsed || undefined} className="gp-brand-label truncate">{tc("appName")}</span>
-            </Link>
-            <button
-              type="button"
-              onClick={toggleRail}
-              aria-expanded={!railCollapsed}
-              aria-label={railCollapsed ? tr("展开导航栏") : tr("收起导航栏")}
-              title={railCollapsed ? tr("展开导航栏") : tr("收起导航栏")}
-              className={cn(
-                "lux-burger-btn hidden h-8 w-8 shrink-0 items-center justify-center rounded-[10px] text-[var(--gp-muted,#646a73)] md:inline-flex",
-                !railCollapsed && "is-open",
-              )}
-            >
-              <TwoBarToggleGlyph />
-            </button>
-          </div>
-        ) : (
-          <Link href={kind === "admin" ? "/admin" : "/home"} className="gp-brand" onClick={() => setMobileOpen(false)}><span className="gp-brand-mark" />{tc("appName")}</Link>
-        )}
+        <Link
+          href={kind === "admin" ? "/admin" : "/home"}
+          className="gp-brand min-w-0"
+          onClick={() => setMobileOpen(false)}
+          title={tc("appName")}
+        >
+          <span className="gp-brand-mark shrink-0" />
+          <span aria-hidden={railCollapsed || undefined} className="gp-brand-label u417-lb truncate">
+            {tc("appName")}
+          </span>
+        </Link>
         {kind === "admin" && <div className="px-[20px] pb-2 text-[11px] text-[#8fa4bf]">{t("admin")}</div>}
-        {projectMode && <DropdownMenu open={switcherOpen} onOpenChange={setSwitcherOpen}>
+        {projectMode && <div className="gp-project-switcher-wrap"><DropdownMenu open={switcherOpen} onOpenChange={setSwitcherOpen}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
@@ -1519,7 +1560,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
               </Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
-        </DropdownMenu>}
+        </DropdownMenu></div>}
       </div>
       <nav
         ref={navRef}
@@ -1527,6 +1568,22 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
         data-pill-ready={navPill.ready ? "true" : undefined}
         onScroll={handleNavScroll}
         onPointerDown={persistCurrentNavScroll}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          const navEl = navRef.current;
+          if (!navEl) return;
+          const current = (event.target as HTMLElement | null)?.closest<HTMLAnchorElement>("a.gp-nav-link");
+          if (!current) return;
+          const links = Array.from(navEl.querySelectorAll<HTMLAnchorElement>("a.gp-nav-link")).filter(
+            (el) => el.offsetParent !== null && !el.closest('[inert]'),
+          );
+          const idx = links.indexOf(current);
+          if (idx === -1) return;
+          const nextIdx = event.key === "ArrowDown" ? idx + 1 : idx - 1;
+          if (!links[nextIdx]) return;
+          event.preventDefault();
+          links[nextIdx].focus();
+        }}
         onClick={(event) => {
           persistCurrentNavScroll();
           if ((event.target as HTMLElement | null)?.closest("a.gp-nav-link")) {
@@ -1596,13 +1653,13 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
         </div>) : projectMode ? <>
           <div className="gp-nav-section gp-nav-drop" style={nextNavStyle()}>{t("global")}</div>
           <div className="gp-nav-drop" style={nextNavStyle()}>
-            <NavLink item={globalNav[0]} label={globalNav[0].label} pathname={pathname} search="" />
+            <NavLink item={globalNav[0]} label={globalNav[0].label} pathname={pathname} search="" collapsed={railCollapsed} />
           </div>
           <div className="gp-nav-drop" style={nextNavStyle()}>
-            <NavLink item={globalNav[1]} label={globalNav[1].label} pathname={pathname} search="" />
+            <NavLink item={globalNav[1]} label={globalNav[1].label} pathname={pathname} search="" collapsed={railCollapsed} />
           </div>
           <div className="gp-nav-drop" style={nextNavStyle()}>
-            <NavLink item={globalNav[2]} label={globalNav[2].label} pathname={pathname} search="" />
+            <NavLink item={globalNav[2]} label={globalNav[2].label} pathname={pathname} search="" collapsed={railCollapsed} />
           </div>
           <div className="gp-nav-section gp-nav-drop" style={nextNavStyle()}>{t("currentProject")}</div>
           {projectGroups.map((group) => {
@@ -1610,7 +1667,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
             const open = openProjectGroups[group.id] !== false;
             if (!collapsible) return group.items.map((item) => (
               <div key={item.href} className="gp-nav-drop" style={nextNavStyle()}>
-                <NavLink item={item} label={item.label} pathname={pathname} search={searchString} />
+                <NavLink item={item} label={item.label} pathname={pathname} search={searchString} collapsed={railCollapsed} />
               </div>
             ));
             const panelId = `project-nav-${group.id}`;
@@ -1630,7 +1687,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
                 <span>{t(`projectGroups.${group.label}`)}</span>
                 <ChevronDown size={13} aria-hidden="true" className={cn("gp-nav-group-chevron", open && "open")} />
               </button>
-              <div id={panelId} className="gp-nav-group-shell" inert={!open} aria-hidden={!open}>
+              <div id={panelId} className="gp-nav-group-shell" inert={!open && !railCollapsed} aria-hidden={!open && !railCollapsed}>
                 <div className="gp-nav-group-items">
                   {group.items.map((item, itemIdx) => (
                     <div
@@ -1639,7 +1696,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
                       style={{ "--group-i": itemIdx } as CSSProperties}
                     >
                       <div className="gp-nav-drop" style={nextNavStyle()}>
-                        <NavLink item={item} label={item.label} pathname={pathname} search={searchString} />
+                        <NavLink item={item} label={item.label} pathname={pathname} search={searchString} collapsed={railCollapsed} />
                       </div>
                     </div>
                   ))}
@@ -1649,7 +1706,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
           })}
         </> : nav.map((item) => (
           <div key={item.href} className="gp-nav-drop" style={nextNavStyle()}>
-            <NavLink item={item} label={item.label} pathname={pathname} search={searchString} />
+            <NavLink item={item} label={item.label} pathname={pathname} search={searchString} collapsed={railCollapsed} />
           </div>
         ))}
         <span

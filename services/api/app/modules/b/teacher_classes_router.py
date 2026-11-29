@@ -303,6 +303,26 @@ def group_detail(
     return envelope(service.group_detail(session, user, course_id, group_id), request)
 
 
+@router.delete("/teacher/classes/{course_id}/groups/{group_id}")
+def delete_group(
+    course_id: UUID,
+    group_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: IdempotencyKey,
+):
+    return _write(
+        session,
+        request,
+        user,
+        key,
+        f"teacher.group.delete:{course_id}:{group_id}",
+        {"course_id": str(course_id), "group_id": str(group_id)},
+        lambda: service.delete_group(session, user, course_id, group_id, request),
+    )
+
+
 @router.get("/teacher/classes/{course_id}/settings")
 def get_settings(course_id: UUID, request: Request, session: Database, user: CurrentUser):
     return envelope(service.get_settings(session, user, course_id), request)

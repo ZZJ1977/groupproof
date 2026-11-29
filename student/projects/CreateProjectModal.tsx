@@ -3,15 +3,17 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderPlus } from "lucide-react";
 import { Feedback } from "@/shared/components/common";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
 import { newIdempotencyKey } from "@/student/api/b-client";
+import { bCoursesApi } from "@/student/api/b-courses";
 import { bProjectsApi } from "@/student/api/b-projects";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, secondary } from "@/shared/lib/b-ui";
 import { useUiText } from "@/shared/i18n/use-ui-text";
+import { useWorkspace } from "@/shared/lib/workspace";
 
 export function CreateProjectModal({
   open,
@@ -23,18 +25,46 @@ export function CreateProjectModal({
   const tr = useUiText();
   const router = useRouter();
   const cache = useQueryClient();
+  const { role, userId } = useWorkspace();
   const errorText = useBErrorMessage();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState("");
+  const [selectedTarget, setSelectedTarget] = useState("");
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
 
+  const isStudentRole = role !== "teacher" && role !== "admin";
+  const myCoursesQuery = useQuery({
+    queryKey: ["b-my-courses-modal", userId],
+    queryFn: () => bCoursesApi.myCourses({ tab: "active", q: "", page: 1, page_size: 20 }),
+    enabled: open && isStudentRole,
+    staleTime: 15_000,
+  });
+  const unlinkedGroups = (myCoursesQuery.data?.items ?? []).filter(
+    (course) => course.status === "active" && course.group && !course.project,
+  );
+
   const create = useMutation({
-    mutationFn: () => bProjectsApi.createPersonal({ name: name.trim() }, idempotencyKey),
+    mutationFn: async () => {
+      const created = await bProjectsApi.createPersonal({ name: name.trim() }, idempotencyKey);
+      if (selectedTarget) {
+        const [courseId, groupId] = selectedTarget.split("::");
+        if (courseId && groupId) {
+          await bProjectsApi.attachCourse(created.project_id, {
+            course_id: courseId,
+            group_id: groupId,
+          });
+        }
+      }
+      return created;
+    },
     onSuccess: async (created) => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: ["c-home-summary"] }),
         cache.invalidateQueries({ queryKey: ["b-my-courses"] }),
+        cache.invalidateQueries({ queryKey: ["b-my-courses-modal"] }),
         cache.invalidateQueries({ queryKey: ["b-project-overview"] }),
+        cache.invalidateQueries({ queryKey: ["b-teacher-plaza"] }),
+        cache.invalidateQueries({ queryKey: ["b-teacher-group"] }),
       ]);
       onOpenChange(false);
       router.push(`/projects/${encodeURIComponent(created.project_id)}`);
@@ -47,6 +77,7 @@ export function CreateProjectModal({
   useEffect(() => {
     if (!open) {
       setName("");
+      setSelectedTarget("");
       create.reset();
       setIdempotencyKey(newIdempotencyKey());
       return;
@@ -104,6 +135,31 @@ export function CreateProjectModal({
               onChange={(event) => setName(event.target.value)}
             />
           </div>
+
+          {unlinkedGroups.length > 0 && (
+            <div>
+              <label className={label} htmlFor="create-project-modal-group">
+                {tr("同步关联课程小组（选填）")}
+              </label>
+              <select
+                id="create-project-modal-group"
+                className={input}
+                value={selectedTarget}
+                disabled={create.isPending}
+                onChange={(event) => setSelectedTarget(event.target.value)}
+              >
+                <option value="">{tr("独立项目（暂不关联课程小组）")}</option>
+                {unlinkedGroups.map((course) => (
+                  <option
+                    key={`${course.id}::${course.group!.id}`}
+                    value={`${course.id}::${course.group!.id}`}
+                  >
+                    {`${course.name} · ${course.group!.name}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <p className="text-xs leading-relaxed text-slate-500">
             {tr("创建后自动成为项目组长，简介、成员与仓库集成可在项目总览中继续设置。")}

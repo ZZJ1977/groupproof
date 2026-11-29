@@ -271,6 +271,12 @@ export const teacherClassesApi = {
     }),
   groupDetail: (courseId: string, groupId: string) =>
     bRequest<TeacherGroupDetail>({ path: `/api/v1/teacher/classes/${id(courseId)}/groups/${id(groupId)}` }),
+  deleteGroup: (courseId: string, groupId: string, idempotencyKey?: string) =>
+    bRequest<{ deleted: boolean; course_id: string; group_id: string }>({
+      method: "DELETE",
+      path: `/api/v1/teacher/classes/${id(courseId)}/groups/${id(groupId)}`,
+      idempotencyKey,
+    }),
   settings: (courseId: string) =>
     bRequest<ClassSettings>({ path: `/api/v1/teacher/classes/${id(courseId)}/settings` }),
   updateSettings: (courseId: string, body: UpdateSettingsInput, idempotencyKey?: string) =>

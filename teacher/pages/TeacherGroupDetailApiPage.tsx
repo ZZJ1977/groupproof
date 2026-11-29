@@ -7,14 +7,31 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Award,
+  BarChart3,
+  Calculator,
+  CheckCircle2,
   Crown,
+  FileCheck,
   FolderKanban,
+  GitCommitHorizontal,
+  ListTree,
   Lock,
+  MessageSquare,
+  RefreshCw,
   ShieldCheck,
+  Users,
 } from "lucide-react";
+import { ProgressBar } from "@/shared/components/common";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
+import { apiErrorText } from "@/shared/i18n/api-error-text";
 import { dateTime, errorText } from "@/shared/lib/b-ui";
 import { cn } from "@/shared/lib/utils";
+import { ContributionDistributionBar } from "@/student/review/ContributionCharts";
+import {
+  contributionRequest,
+  fetchContributionAnalytics,
+} from "@/student/review/contribution-analytics";
 import { GroupProgressBar } from "@/teacher/components/GroupProgressBar";
 import {
   TeacherFeedbackPill,
@@ -57,6 +74,11 @@ export function TeacherGroupDetailApiPage({
     message: string;
   } | null>(null);
 
+  const [contributionNotice, setContributionNotice] = useState<{
+    tone: TeacherFeedbackTone;
+    message: string;
+  } | null>(null);
+
   const courseDetail = useQuery({
     queryKey: teacherKeys.classDetail(userId, courseId),
     queryFn: () => teacherClassesApi.detail(courseId),
@@ -67,6 +89,36 @@ export function TeacherGroupDetailApiPage({
     queryKey: teacherKeys.group(userId, courseId, groupId),
     queryFn: () => teacherClassesApi.groupDetail(courseId, groupId),
     enabled: Boolean(courseId && groupId),
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const linkedProjectId = detail.data?.group.project?.id ?? null;
+
+  const contributionQuery = useQuery({
+    queryKey: ["teacher-group-contribution", userId, linkedProjectId],
+    queryFn: () => fetchContributionAnalytics(linkedProjectId!),
+    enabled: Boolean(linkedProjectId),
+    refetchInterval: 15_000,
+    refetchOnWindowFocus: true,
+  });
+
+  const recalcContribution = useMutation({
+    mutationFn: () =>
+      contributionRequest(
+        `/api/v1/projects/${encodeURIComponent(linkedProjectId!)}/contribution/calculate`,
+        "POST",
+      ),
+    onMutate: () => {
+      setContributionNotice({ tone: "loading", message: tr("正在重算贡献数据…") });
+    },
+    onSuccess: async () => {
+      await Promise.all([contributionQuery.refetch(), detail.refetch()]);
+      setContributionNotice({ tone: "success", message: tr("已同步最新成员贡献快照") });
+    },
+    onError: (err) => {
+      setContributionNotice({ tone: "error", message: apiErrorText(err) });
+    },
   });
 
   const setLeader = useMutation({
@@ -126,10 +178,29 @@ export function TeacherGroupDetailApiPage({
   const data = detail.data;
   const group = data.group;
   const canManage = perms.loading ? (courseDetail.data?.can_manage ?? false) : perms.manageGroups;
+  const analytics = contributionQuery.data ?? null;
+  const snapshot = analytics?.snapshot ?? null;
+  const hasFormalSnapshot = Boolean(snapshot && snapshot.members.length > 0);
+  const snapshotLabel = !snapshot
+    ? tr("未生成正式快照")
+    : snapshot.stale
+      ? tr("待重算 (v{0})", { 0: snapshot.version })
+      : snapshot.status === "frozen"
+        ? tr("已冻结 (v{0})", { 0: snapshot.version })
+        : tr("草稿 (v{0})", { 0: snapshot.version });
+  const analyticsByUserId = new Map((analytics?.members ?? []).map((m) => [m.userId, m]));
+  const isRefreshingSync = detail.isFetching || contributionQuery.isFetching;
+
+  const handleManualSync = async () => {
+    await Promise.all([
+      detail.refetch(),
+      linkedProjectId ? contributionQuery.refetch() : Promise.resolve(),
+    ]);
+  };
 
   return (
     <div className="min-w-0 max-w-full space-y-5">
-      <div className={cn(feishuCard, "space-y-4")}>
+      <div className={cn(feishuCard, "gp-rainbow-ring space-y-4")}>
         <div className="flex min-w-0 max-w-full flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 flex-1 space-y-1.5">
             <Link
@@ -164,22 +235,39 @@ export function TeacherGroupDetailApiPage({
             )}
           </div>
 
-          {group.project && (
-            <Link
-              href={group.project.href}
-              data-variant="tonal"
-              title={tr("进入项目：{0}", { 0: group.project.name })}
-              className={cn(
-                buttonVariants({ variant: "tonal", size: "sm", pill: true }),
-                "min-w-0 max-w-full",
-              )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => void handleManualSync()}
+              disabled={isRefreshingSync}
             >
-              <FolderKanban size={15} className="shrink-0" />
-              <span className="min-w-0 truncate">
-                {tr("进入项目：{0}", { 0: group.project.name })}
-              </span>
-            </Link>
-          )}
+              <RefreshCw
+                size={14}
+                className={cn("shrink-0", isRefreshingSync && "animate-spin")}
+                aria-hidden="true"
+              />
+              {tr("实时同步")}
+            </Button>
+            {group.project && (
+              <Link
+                href={group.project.href}
+                data-variant="tonal"
+                title={tr("进入项目：{0}", { 0: group.project.name })}
+                className={cn(
+                  buttonVariants({ variant: "tonal", size: "sm", pill: true }),
+                  "min-w-0 max-w-full",
+                )}
+              >
+                <FolderKanban size={15} className="shrink-0" />
+                <span className="min-w-0 truncate">
+                  {tr("进入项目：{0}", { 0: group.project.name })}
+                </span>
+              </Link>
+            )}
+          </div>
         </div>
 
         <GroupProgressBar progress={group.progress} large />
@@ -197,6 +285,384 @@ export function TeacherGroupDetailApiPage({
             </Link>
           </div>
         )}
+      </div>
+
+      {/* 小组实时贡献与工作情况（与学生端贡献与协作数据实时同步） */}
+      <div
+        data-testid="teacher-group-contribution-panel"
+        className={cn(feishuCard, "gp-rainbow-ring space-y-4")}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--gp-border-subtle,#ebedf0)] pb-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-[var(--gp-ink,#1f2329)]">
+                <BarChart3 size={18} className="shrink-0 text-[var(--gp-action,#3370ff)]" aria-hidden="true" />
+                <span>{tr("小组实时贡献与工作情况")}</span>
+              </h2>
+              {group.project && (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e8f0fe] px-2.5 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#246bfa]" aria-hidden="true" />
+                  {tr("双端实时同步")}
+                </span>
+              )}
+              {group.project && analytics && (
+                <span
+                  className={cn(
+                    "rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+                    snapshot?.status === "frozen" && !snapshot.stale
+                      ? "bg-[#ecfdf5] text-[#059669]"
+                      : snapshot?.stale
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-slate-100 text-slate-600",
+                  )}
+                >
+                  {snapshotLabel}
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-[var(--gp-muted,#646a73)]">
+              {tr("实时汇总学生端任务推进、正式成果验收权重、GitHub 代码提交与协作讨论数据（每 15 秒自动同步）。")}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {contributionNotice && (
+              <TeacherFeedbackPill
+                tone={contributionNotice.tone}
+                message={contributionNotice.message}
+                autoHideMs={3500}
+                onDismiss={() => setContributionNotice(null)}
+              />
+            )}
+            {group.project && analytics?.canCalculate && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                pill
+                loading={recalcContribution.isPending}
+                disabled={recalcContribution.isPending}
+                onClick={() => recalcContribution.mutate()}
+              >
+                <Calculator size={13} aria-hidden="true" />
+                {tr("重算正式贡献")}
+              </Button>
+            )}
+            {group.project && (
+              <Link
+                href={`/projects/${encodeURIComponent(group.project.id)}/contribution`}
+                data-variant="default"
+                className={buttonVariants({ variant: "default", size: "sm", pill: true })}
+              >
+                {tr("完整贡献与结项报告")}
+                <ArrowRight size={13} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {!group.project ? (
+          <div className="rounded-[12px] border border-dashed border-[#cfe0fc] bg-[#f8fbff] px-4 py-8 text-center text-xs text-[var(--gp-muted,#646a73)]">
+            <p className="font-medium text-[var(--gp-ink,#1f2329)]">
+              {tr("该小组尚未关联课程项目")}
+            </p>
+            <p className="mt-1">
+              {tr("待组长在课程内创建立项项目，或将已有独立项目「移入课程」关联至本小组后，此处将实时同步展示全组贡献占比、任务进度、代码提交与讨论情况。")}
+            </p>
+          </div>
+        ) : contributionQuery.isPending && !analytics ? (
+          <div role="status" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+            <span className="sr-only">{tr("正在同步小组贡献数据…")}</span>
+            {[0, 1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="h-20 animate-pulse rounded-[12px] border border-[#e6eefc] bg-[#f8faff]"
+              />
+            ))}
+          </div>
+        ) : contributionQuery.isError && !analytics ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-rose-200 bg-rose-50/60 px-4 py-3 text-xs text-rose-700"
+          >
+            <span>{apiErrorText(contributionQuery.error)}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => void contributionQuery.refetch()}
+            >
+              {tr("重试")}
+            </Button>
+          </div>
+        ) : analytics ? (
+          <div className="space-y-4">
+            {/* 快捷工作台入口条 */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/projects/${encodeURIComponent(group.project.id)}/tasks`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+              >
+                <ListTree size={13} aria-hidden="true" />
+                {tr("任务看板与列表")}
+              </Link>
+              <Link
+                href={`/projects/${encodeURIComponent(group.project.id)}/discussions`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+              >
+                <MessageSquare size={13} aria-hidden="true" />
+                {tr("小组讨论与协作记录")}
+              </Link>
+              <Link
+                href={`/projects/${encodeURIComponent(group.project.id)}/evidence`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+              >
+                <FileCheck size={13} aria-hidden="true" />
+                {tr("正式证据中心")}
+              </Link>
+            </div>
+
+            {/* 5 维实时核心指标卡 */}
+            <div className="gp-tabular grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <div className="rounded-[12px] border border-[#e6eefc] bg-[#f8fbff] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-muted,#646a73)]">
+                  <Award size={14} className="text-[#246bfa]" aria-hidden="true" />
+                  <span>{tr("正式成果积分")}</span>
+                </div>
+                <div className="mt-1.5 text-lg font-bold text-[var(--gp-ink,#1f2329)]">
+                  {analytics.totalFormalCredit}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
+                  {tr("{0}/{1} 人获正式权重", {
+                    0: analytics.formalParticipantCount,
+                    1: analytics.members.length,
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-[12px] border border-[#e6eefc] bg-[#f8fbff] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-muted,#646a73)]">
+                  <CheckCircle2 size={14} className="text-[#059669]" aria-hidden="true" />
+                  <span>{tr("任务完成进度")}</span>
+                </div>
+                <div className="mt-1.5 text-lg font-bold text-[var(--gp-ink,#1f2329)]">
+                  {analytics.taskStatusCounts.completed} / {analytics.taskStatusCounts.total}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
+                  {tr("进行中 {0} · 待验收 {1}", {
+                    0: analytics.taskStatusCounts.inProgress,
+                    1: analytics.taskStatusCounts.pendingVerification,
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-[12px] border border-[#e6eefc] bg-[#f8fbff] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-muted,#646a73)]">
+                  <GitCommitHorizontal size={14} className="text-[#4f46e5]" aria-hidden="true" />
+                  <span>{tr("代码仓库贡献")}</span>
+                </div>
+                <div className="mt-1.5 text-lg font-bold text-[var(--gp-ink,#1f2329)]">
+                  {tr("{0} 次提交", { 0: analytics.totalCommits })}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
+                  <span className="font-semibold text-[#059669]">+{analytics.totalAdditions}</span>
+                  {" / "}
+                  <span className="font-semibold text-rose-500">-{analytics.totalDeletions}</span>
+                  {` · PR ${analytics.totalPullRequests}`}
+                </div>
+              </div>
+
+              <div className="rounded-[12px] border border-[#e6eefc] bg-[#f8fbff] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-muted,#646a73)]">
+                  <MessageSquare size={14} className="text-[#0284c7]" aria-hidden="true" />
+                  <span>{tr("协作讨论记录")}</span>
+                </div>
+                <div className="mt-1.5 text-lg font-bold text-[var(--gp-ink,#1f2329)]">
+                  {tr("{0} 条消息", { 0: analytics.feishuTotalMessages })}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
+                  {tr("共 {0} 项 AI 协作结论", {
+                    0: analytics.feishuInsights?.items?.length ?? 0,
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-[12px] border border-[#e6eefc] bg-[#f8fbff] p-3.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-muted,#646a73)]">
+                  <Users size={14} className="text-[#246bfa]" aria-hidden="true" />
+                  <span>{tr("活跃贡献人数")}</span>
+                </div>
+                <div className="mt-1.5 text-lg font-bold text-[var(--gp-ink,#1f2329)]">
+                  {analytics.activeContributorCount} / {analytics.members.length}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
+                  {tr("已有任务、提交或协作记录")}
+                </div>
+              </div>
+            </div>
+
+            {/* 团队全员贡献占比分布条 */}
+            {analytics.members.length > 0 && (
+              <ContributionDistributionBar
+                members={analytics.members}
+                hasFormalSnapshot={hasFormalSnapshot}
+              />
+            )}
+
+            {/* 成员 5 维实时贡献与工作明细 */}
+            {analytics.members.length > 0 && (
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-semibold text-[var(--gp-ink,#1f2329)]">
+                  {tr("成员实时贡献与工作明细")}
+                </h3>
+
+                {/* 移动端卡片视图 */}
+                <div className="space-y-2.5 md:hidden">
+                  {analytics.members.map((m) => {
+                    const groupMember = data.members.find((gm) => gm.id === m.userId);
+                    const isLeaderRow = groupMember?.role === "leader" || group.leader_id === m.userId;
+                    return (
+                      <div
+                        key={m.userId}
+                        className="space-y-2 rounded-[10px] border border-[#e6eefc] bg-white p-3"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className="h-2.5 w-2.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: m.color }}
+                              aria-hidden="true"
+                            />
+                            <span className="truncate text-sm font-semibold text-[var(--gp-ink,#1f2329)]">
+                              {m.name}
+                            </span>
+                            {isLeaderRow && (
+                              <Crown size={13} className="shrink-0 text-amber-500" aria-hidden="true" />
+                            )}
+                          </div>
+                          <Link
+                            href={`/projects/${encodeURIComponent(group.project!.id)}/contribution/${encodeURIComponent(m.userId)}`}
+                            className="gp-link shrink-0 text-xs font-medium"
+                          >
+                            {tr("贡献详情 →")}
+                          </Link>
+                        </div>
+                        <ProgressBar
+                          value={hasFormalSnapshot ? m.formalShare : m.activityShare}
+                          color={m.color}
+                        />
+                        <div className="gp-tabular grid grid-cols-2 gap-2 text-xs text-[var(--gp-ink-soft,#4e5969)]">
+                          <span>
+                            {tr("正式权重")} <strong className="text-[#1d4ed8]">{m.formalShare.toFixed(1)}%</strong>
+                          </span>
+                          <span>
+                            {tr("综合活跃")} <strong>{m.activityShare.toFixed(1)}%</strong>
+                          </span>
+                          <span>
+                            {tr("任务完成")} <strong>{m.completedCount}/{m.assignedCount}</strong> ({m.weightedTaskProgress}%)
+                          </span>
+                          <span>
+                            GitHub <strong>{m.commits}</strong> (+{m.additions}/-{m.deletions})
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* 桌面端对比表 */}
+                <div className="hidden overflow-x-auto rounded-[12px] border border-[#e6eefc] md:block">
+                  <table className="w-full border-collapse text-left text-xs">
+                    <caption className="sr-only">{tr("成员实时贡献与工作明细")}</caption>
+                    <thead>
+                      <tr className="border-b border-[#e6eefc] bg-[#f8fbff] font-semibold text-[var(--gp-muted,#646a73)]">
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("小组成员")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("正式验收权重")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("综合活跃参考")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("负责任务进度")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("代码提交 (GitHub)")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("协作讨论")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5 text-right">{tr("详情")}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#eef3fb] bg-white">
+                      {analytics.members.map((m) => {
+                        const groupMember = data.members.find((gm) => gm.id === m.userId);
+                        const isLeaderRow = groupMember?.role === "leader" || group.leader_id === m.userId;
+                        return (
+                          <tr key={m.userId} className="transition-colors hover:bg-[#f8fbff]/80">
+                            <td className="px-3.5 py-2.5 font-semibold text-[var(--gp-ink,#1f2329)]">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                  style={{ backgroundColor: m.color }}
+                                  aria-hidden="true"
+                                />
+                                <span>{m.name}</span>
+                                {isLeaderRow && (
+                                  <span title={tr("队长")} className="inline-flex items-center">
+                                    <Crown
+                                      size={13}
+                                      className="shrink-0 fill-amber-400/30 text-amber-500"
+                                      aria-hidden="true"
+                                    />
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="gp-tabular px-3.5 py-2.5">
+                              <div className="flex items-center gap-2">
+                                <span className="w-12 font-bold text-[#1d4ed8]">
+                                  {m.formalShare.toFixed(1)}%
+                                </span>
+                                <div className="w-20">
+                                  <ProgressBar value={m.formalShare} color={m.color} />
+                                </div>
+                              </div>
+                            </td>
+                            <td className="gp-tabular px-3.5 py-2.5 font-semibold text-[var(--gp-ink,#1f2329)]">
+                              {m.activityShare.toFixed(1)}%
+                            </td>
+                            <td className="gp-tabular px-3.5 py-2.5 text-[var(--gp-ink-soft,#4e5969)]">
+                              <span className="font-semibold text-[#059669]">
+                                {m.completedCount}/{m.assignedCount}
+                              </span>
+                              {` · ${m.weightedTaskProgress}%`}
+                            </td>
+                            <td className="gp-tabular px-3.5 py-2.5 text-[var(--gp-ink-soft,#4e5969)]">
+                              <span className="font-semibold text-[var(--gp-ink,#1f2329)]">
+                                {tr("{0} 次", { 0: m.commits })}
+                              </span>
+                              {" · "}
+                              <span className="text-[#059669]">+{m.additions}</span>
+                              {" / "}
+                              <span className="text-rose-500">-{m.deletions}</span>
+                            </td>
+                            <td className="gp-tabular px-3.5 py-2.5 text-[var(--gp-ink-soft,#4e5969)]">
+                              {tr("{0} 条 · {1} 结论", {
+                                0: m.collabRecords,
+                                1: m.collabTopics,
+                              })}
+                            </td>
+                            <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
+                              <Link
+                                href={`/projects/${encodeURIComponent(group.project!.id)}/contribution/${encodeURIComponent(m.userId)}`}
+                                className="gp-link font-medium"
+                              >
+                                {tr("查看明细 →")}
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
       </div>
 
       <div className={cn(feishuCard, "space-y-4")}>
@@ -296,6 +762,7 @@ export function TeacherGroupDetailApiPage({
                     <th className="whitespace-nowrap px-4 py-2.5">学号</th>
                     <th className="whitespace-nowrap px-4 py-2.5">邮箱</th>
                     <th className="whitespace-nowrap px-4 py-2.5">队内角色</th>
+                    <th className="whitespace-nowrap px-4 py-2.5">{tr("实时贡献占比")}</th>
                     <th className="whitespace-nowrap px-4 py-2.5">未完任务数</th>
                     <th className="whitespace-nowrap px-4 py-2.5">入队时间</th>
                     {canManage && !group.roster_frozen && (
@@ -307,6 +774,10 @@ export function TeacherGroupDetailApiPage({
                   {data.members.map((member) => {
                     const initial = (member.name || member.student_number || "生").slice(0, 1);
                     const isRowLoading = setLeader.isPending && setLeader.variables === member.id;
+                    const memberAnalytics = analyticsByUserId.get(member.id);
+                    const displayShare = memberAnalytics
+                      ? `${(hasFormalSnapshot ? memberAnalytics.formalShare : memberAnalytics.activityShare).toFixed(1)}%`
+                      : "—";
                     return (
                       <tr
                         key={member.id}
@@ -337,6 +808,9 @@ export function TeacherGroupDetailApiPage({
                               队员
                             </span>
                           )}
+                        </td>
+                        <td className="gp-tabular whitespace-nowrap px-4 py-3 text-xs font-semibold text-[#1d4ed8]">
+                          {displayShare}
                         </td>
                         <td className="gp-tabular whitespace-nowrap px-4 py-3 text-xs text-[var(--gp-ink-soft,#4e5969)]">
                           {member.open_task_count}

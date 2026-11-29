@@ -1,9 +1,10 @@
 "use client";
 
-import { type DragEvent, useRef, useState } from "react";
+import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ChevronDown, ChevronUp, Clock, Plus, Users } from "lucide-react";
+import { useConfirmDialog } from "@/shared/components/ConfirmDialog";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -24,11 +25,16 @@ import { cn } from "@/shared/lib/utils";
 import type { AssignOption, DragStudentPayload } from "@/teacher/components/StudentEntity";
 import { TeamCard } from "@/teacher/components/TeamCard";
 import {
+  TeamUndoPill470,
+  TeamUndoRow470,
+} from "@/teacher/components/lux/TeamUndoDelete470";
+import {
   TeacherFeedbackPill,
   type TeacherFeedbackTone,
 } from "@/teacher/components/TeacherFeedbackPill";
 import { BApiError } from "@/student/api/b-client";
 import {
+  type PlazaGroup,
   type PlazaMember,
   teacherClassesApi,
   teacherKeys,
@@ -223,6 +229,28 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
     message: string;
     memberChangesHref?: string;
   } | null>(null);
+  const [confirm, confirmDialog] = useConfirmDialog();
+  const [isTwoColumn, setIsTwoColumn] = useState(true);
+  const [pendingDelete, setPendingDelete] = useState<{
+    groupId: string;
+    groupName: string;
+    keyboard: boolean;
+  } | null>(null);
+  const [restoredGroupId, setRestoredGroupId] = useState<string | null>(null);
+  const [committedDeletedIds, setCommittedDeletedIds] = useState<string[]>([]);
+  const [undoAnnouncement, setUndoAnnouncement] = useState("");
+  const pendingDeleteRef = useRef<typeof pendingDelete>(null);
+  const restoreTimerRef = useRef<number | null>(null);
+  pendingDeleteRef.current = pendingDelete;
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(min-width: 640px)");
+    const sync = () => setIsTwoColumn(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const plaza = useQuery({
     queryKey: teacherKeys.plaza(userId, courseId),
@@ -230,14 +258,52 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
     enabled: Boolean(courseId),
   });
 
-  const refreshAll = async () => {
+  const refreshAll = useCallback(async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: teacherKeys.plaza(userId, courseId) }),
       qc.invalidateQueries({ queryKey: ["b-teacher-roster", userId, courseId] }),
       qc.invalidateQueries({ queryKey: teacherKeys.classDetail(userId, courseId) }),
       qc.invalidateQueries({ queryKey: ["b-teacher-classes", userId] }),
+      qc.invalidateQueries({ queryKey: ["b-my-courses", userId] }),
     ]);
-  };
+  }, [courseId, qc, userId]);
+
+  const commitGroupDeletion = useCallback(
+    async (targetGroupId: string, targetGroupName: string) => {
+      setCommittedDeletedIds((prev) => (prev.includes(targetGroupId) ? prev : [...prev, targetGroupId]));
+      try {
+        await teacherClassesApi.deleteGroup(courseId, targetGroupId);
+        setFeedback({ tone: "success", message: tr("已删除队伍 {0}", { 0: targetGroupName }) });
+        await refreshAll();
+      } catch (err) {
+        setCommittedDeletedIds((prev) => prev.filter((id) => id !== targetGroupId));
+        setFeedback(null);
+        setActionError({ message: errorText(err) });
+      }
+    },
+    [courseId, refreshAll],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (restoreTimerRef.current !== null) {
+        window.clearTimeout(restoreTimerRef.current);
+      }
+      const unmountedPending = pendingDeleteRef.current;
+      if (unmountedPending) {
+        pendingDeleteRef.current = null;
+        void teacherClassesApi
+          .deleteGroup(courseId, unmountedPending.groupId)
+          .catch(() => undefined);
+      }
+    };
+  }, [courseId]);
+
+  useEffect(() => {
+    if (!plaza.data) return;
+    const serverIds = new Set(plaza.data.groups.map((g) => g.id));
+    setCommittedDeletedIds((prev) => prev.filter((id) => serverIds.has(id)));
+  }, [plaza.data]);
 
   const handleMutationError = async (err: unknown) => {
     setFeedback(null);
@@ -396,12 +462,14 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
 
   const data = plaza.data;
   const canManage = data.can_manage && (perms.loading || perms.manageGroups);
-  const groupedCount = data.groups.reduce((acc, g) => acc + g.member_count, 0);
+  const visibleGroups = data.groups.filter((g) => !committedDeletedIds.includes(g.id));
+  const activeCountGroups = visibleGroups.filter((g) => g.id !== pendingDelete?.groupId);
+  const groupedCount = activeCountGroups.reduce((acc, g) => acc + g.member_count, 0);
   const ungroupedCount = data.ungrouped.length;
   const deadlinePassed = !data.formation_open && Boolean(data.formation_deadline);
 
   const availableGroupOptions: AssignOption[] = canManage
-    ? data.groups
+    ? activeCountGroups
         .filter((g) => g.accepts_drop && !g.roster_frozen && g.member_count < g.max_group_size)
         .map((g) => ({
           groupId: g.id,
@@ -409,6 +477,101 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
           toGroupVersion: g.lock_version,
         }))
     : [];
+
+  const handleRequestDeleteGroup = async (group: PlazaGroup, keyboard: boolean) => {
+    if (group.member_count > 0 || group.has_project || group.roster_frozen) return;
+    const displayName = group.project?.name || group.name;
+    const ok = await confirm({
+      title: tr("确认删除队伍「{0}」？", { 0: displayName }),
+      description: tr("确认后该空队伍将被移除，删除后 5 秒内可点击底部「撤回」按钮恢复。"),
+      confirmLabel: tr("确认删除"),
+      cancelLabel: tr("取消"),
+      tone: "danger",
+    });
+    if (!ok) return;
+
+    if (pendingDeleteRef.current && pendingDeleteRef.current.groupId !== group.id) {
+      const prev = pendingDeleteRef.current;
+      pendingDeleteRef.current = null;
+      void commitGroupDeletion(prev.groupId, prev.groupName);
+    }
+
+    if (restoreTimerRef.current !== null) {
+      window.clearTimeout(restoreTimerRef.current);
+      restoreTimerRef.current = null;
+    }
+    setRestoredGroupId(null);
+    setActionError(null);
+    setPendingDelete({ groupId: group.id, groupName: displayName, keyboard });
+    setUndoAnnouncement(tr("已删除队伍 {0}，5 秒内可撤回", { 0: displayName }));
+  };
+
+  const handleUndoDelete = (keyboard: boolean) => {
+    const current = pendingDeleteRef.current;
+    if (!current) return;
+    pendingDeleteRef.current = null;
+    setPendingDelete(null);
+    setRestoredGroupId(current.groupId);
+    setUndoAnnouncement(tr("已恢复队伍 {0}", { 0: current.groupName }));
+    setFeedback({ tone: "success", message: tr("已撤回删除，队伍 {0} 已恢复", { 0: current.groupName }) });
+    if (keyboard) {
+      window.requestAnimationFrame(() => {
+        const card = document.querySelector<HTMLElement>(
+          `[data-testid="team-card-${current.groupId}"] .u470-del`,
+        );
+        card?.focus();
+      });
+    }
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (restoreTimerRef.current !== null) window.clearTimeout(restoreTimerRef.current);
+    restoreTimerRef.current = window.setTimeout(
+      () => setRestoredGroupId(null),
+      reduced ? 0 : 800,
+    );
+  };
+
+  const handleExpireDelete = (expiredGroupId: string) => {
+    const current = pendingDeleteRef.current;
+    if (!current || current.groupId !== expiredGroupId) return;
+    pendingDeleteRef.current = null;
+    setPendingDelete(null);
+    void commitGroupDeletion(current.groupId, current.groupName);
+  };
+
+  const renderGroupCard = (group: PlazaGroup) => (
+    <TeamUndoRow470
+      key={group.id}
+      isGone={pendingDelete?.groupId === group.id}
+      isBack={restoredGroupId === group.id}
+    >
+      <TeamCard
+        courseId={courseId}
+        group={group}
+        canManage={canManage}
+        busyStudentId={busyStudentId}
+        busyGroupId={busyGroupId}
+        settingLeaderStudentId={settingLeaderId}
+        draggingStudent={draggingStudent}
+        onDropStudent={(payload, toGroupId, toGroupVersion) => {
+          if (!toGroupId || payload.fromGroupId !== null) return;
+          assignStudent.mutate({
+            payload,
+            toGroupId,
+            toGroupVersion,
+          });
+        }}
+        onSetLeader={(groupId, leaderUserId, version) =>
+          setLeader.mutate({ groupId, leaderUserId, version })
+        }
+        onRequestDelete={(target, kb) => void handleRequestDeleteGroup(target, kb)}
+      />
+    </TeamUndoRow470>
+  );
+
+  const leftColumnGroups = visibleGroups.filter((_, idx) => idx % 2 === 0);
+  const rightColumnGroups = visibleGroups.filter((_, idx) => idx % 2 === 1);
 
   const handlePoolDragOver = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
@@ -433,7 +596,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
                 {tr("未组队 {0} 人", { 0: ungroupedCount })}
               </span>
               <span className="gp-tabular rounded-full bg-[var(--gp-surface-hover,#eff0f1)] px-2.5 py-0.5 text-xs font-medium text-[var(--gp-ink-soft,#4e5969)]">
-                {tr("共 {0} 支队伍", { 0: data.groups.length })}
+                {tr("共 {0} 支队伍", { 0: activeCountGroups.length })}
               </span>
             </div>
             <p className="mt-1 text-xs text-[var(--gp-muted,#646a73)]">
@@ -694,7 +857,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
         </section>
 
         <section aria-label="班级队伍列表" className="min-w-0 space-y-4">
-          {data.groups.length === 0 ? (
+          {activeCountGroups.length === 0 && !pendingDelete ? (
             <div className={cn(feishuCard, "py-12 text-center")}>
               <p className="text-sm font-medium text-[var(--gp-ink-soft,#4e5969)]">
                 当前班级暂无队伍
@@ -703,38 +866,40 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
                 点击右上角「新建队伍」即可创建空队伍，并将未组队学生拖拽进组。
               </p>
             </div>
-          ) : (
+          ) : isTwoColumn ? (
             <div
               data-team-matrix
-              className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2 2xl:grid-cols-3"
+              className="grid min-w-0 grid-cols-2 items-start gap-4"
             >
-              {data.groups.map((group) => (
-                <TeamCard
-                  key={group.id}
-                  courseId={courseId}
-                  group={group}
-                  canManage={canManage}
-                  busyStudentId={busyStudentId}
-                  busyGroupId={busyGroupId}
-                  settingLeaderStudentId={settingLeaderId}
-                  draggingStudent={draggingStudent}
-                  onDropStudent={(payload, toGroupId, toGroupVersion) => {
-                    if (!toGroupId || payload.fromGroupId !== null) return;
-                    assignStudent.mutate({
-                      payload,
-                      toGroupId,
-                      toGroupVersion,
-                    });
-                  }}
-                  onSetLeader={(groupId, leaderUserId, version) =>
-                    setLeader.mutate({ groupId, leaderUserId, version })
-                  }
-                />
-              ))}
+              <div data-team-col="left" className="flex min-w-0 flex-col gap-4">
+                {leftColumnGroups.map((group) => renderGroupCard(group))}
+              </div>
+              <div data-team-col="right" className="flex min-w-0 flex-col gap-4">
+                {rightColumnGroups.map((group) => renderGroupCard(group))}
+              </div>
+            </div>
+          ) : (
+            <div data-team-matrix className="flex min-w-0 flex-col gap-3.5">
+              {visibleGroups.map((group) => renderGroupCard(group))}
             </div>
           )}
         </section>
       </div>
+
+      {confirmDialog}
+      <TeamUndoPill470
+        activeKey={pendingDelete?.groupId ?? null}
+        message={
+          pendingDelete
+            ? tr("已删除「{0}」", { 0: pendingDelete.groupName })
+            : ""
+        }
+        undoLabel={tr("撤回")}
+        liveAnnouncement={undoAnnouncement}
+        focusOnOpen={pendingDelete?.keyboard ?? false}
+        onUndo={handleUndoDelete}
+        onExpire={handleExpireDelete}
+      />
     </div>
   );
 }

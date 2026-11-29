@@ -8,6 +8,7 @@ import { Button, buttonVariants } from "@/shared/components/ui/button";
 import { cn } from "@/shared/lib/utils";
 import type { DragStudentPayload } from "@/teacher/components/StudentEntity";
 import type { PlazaGroup } from "@/teacher/api/teacher-client";
+import { TeamTrashButton470 } from "@/teacher/components/lux/TeamUndoDelete470";
 import { tr } from "@/shared/i18n/tr";
 import "@/teacher/components/lux/TeamMatrixCard.css";
 
@@ -21,6 +22,7 @@ export function TeamCard({
   draggingStudent,
   onDropStudent,
   onSetLeader,
+  onRequestDelete,
 }: {
   courseId: string;
   group: PlazaGroup;
@@ -38,6 +40,7 @@ export function TeamCard({
     toGroupVersion: number | null,
   ) => void;
   onSetLeader: (groupId: string, leaderUserId: string, version: number) => void;
+  onRequestDelete?: (group: PlazaGroup, keyboard: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -111,6 +114,22 @@ export function TeamCard({
     return aLeader - bLeader;
   });
 
+  const canDeleteEmptyTeam =
+    canManage &&
+    group.member_count === 0 &&
+    !group.has_project &&
+    !group.roster_frozen &&
+    busyGroupId !== group.id;
+
+  const deleteDisabledReason =
+    group.member_count > 0
+      ? tr("队伍中有成员，无法删除")
+      : group.has_project
+        ? tr("队伍已关联项目，无法删除")
+        : group.roster_frozen
+          ? tr("队伍名单已冻结，无法删除")
+          : tr("删除队伍 {0}", { 0: displayTitle });
+
   return (
     <div
       data-testid={`team-card-${group.id}`}
@@ -123,27 +142,37 @@ export function TeamCard({
         dragOver && (cannotAcceptDrop ? "is-drop-no" : "is-drop-ok"),
       )}
     >
-      <button
-        id={headerId}
-        type="button"
-        className="u424-q"
-        aria-expanded={open}
-        aria-controls={panelId}
-        title={tooltipTitle}
-        onClick={() => setOpen((prev) => !prev)}
-        onKeyDown={handleHeaderKeyDown}
-      >
-        <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--ux-ink,#0f172a)]">
-          {displayTitle}
-        </span>
-        <span className="gp-tabular shrink-0 rounded-full bg-[#e8f0fe] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#1d4ed8]">
-          {tr("{0}/{1} 人", { 0: group.member_count, 1: group.max_group_size })}
-        </span>
-        <span className="sr-only">
-          {open ? tr("收起队伍成员") : tr("展开队伍成员")}
-        </span>
-        <i className="u424-pm" aria-hidden="true" />
-      </button>
+      <div className="u424-hd">
+        <button
+          id={headerId}
+          type="button"
+          className="u424-q"
+          aria-expanded={open}
+          aria-controls={panelId}
+          title={tooltipTitle}
+          onClick={() => setOpen((prev) => !prev)}
+          onKeyDown={handleHeaderKeyDown}
+        >
+          <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-[var(--ux-ink,#0f172a)]">
+            {displayTitle}
+          </span>
+          <span className="gp-tabular shrink-0 rounded-full bg-[#e8f0fe] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#1d4ed8]">
+            {tr("{0}/{1} 人", { 0: group.member_count, 1: group.max_group_size })}
+          </span>
+          <span className="sr-only">
+            {open ? tr("收起队伍成员") : tr("展开队伍成员")}
+          </span>
+          <i className="u424-pm" aria-hidden="true" />
+        </button>
+        {canManage && onRequestDelete && (
+          <TeamTrashButton470
+            label={tr("删除队伍 {0}", { 0: displayTitle })}
+            title={deleteDisabledReason}
+            disabled={!canDeleteEmptyTeam}
+            onClick={(keyboard) => onRequestDelete(group, keyboard)}
+          />
+        )}
+      </div>
 
       <div
         id={panelId}

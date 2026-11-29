@@ -142,7 +142,11 @@ export function TeacherClassesApiPage() {
       setRosterPasteText("");
       setRosterNotice(null);
       setFormError(null);
-      await qc.invalidateQueries({ queryKey: ["b-teacher-classes", userId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["b-teacher-classes", userId] }),
+        qc.invalidateQueries({ queryKey: ["b-my-courses", userId] }),
+        qc.invalidateQueries({ queryKey: ["c-home-summary"] }),
+      ]);
     },
   });
 

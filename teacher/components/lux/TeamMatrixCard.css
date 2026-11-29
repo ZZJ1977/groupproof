@@ -78,10 +78,19 @@
   box-shadow: 0 0 0 2px #d93025;
 }
 
+.u424-hd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .u424-q {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1;
+  min-width: 0;
   width: 100%;
   min-height: 52px;
   padding: 8px 10px 8px 14px;

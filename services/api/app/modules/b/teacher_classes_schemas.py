@@ -296,3 +296,9 @@ class ReopenClass(BaseModel):
 class DeleteClassResultDTO(BaseModel):
     deleted: bool = True
     course_id: UUID
+
+
+class DeleteGroupResultDTO(BaseModel):
+    deleted: bool = True
+    course_id: UUID
+    group_id: UUID
