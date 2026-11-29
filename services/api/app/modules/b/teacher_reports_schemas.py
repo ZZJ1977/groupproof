@@ -8,8 +8,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.modules.b.weekly_progress_pdf import WeeklyProgressBriefDTO
+
 ProgressTone = Literal["green", "yellow", "red", "gray"]
-ExportFormat = Literal["csv", "markdown", "json"]
+ExportFormat = Literal["csv", "pdf", "markdown", "json"]
 
 
 class Strict(BaseModel):
@@ -157,5 +159,30 @@ class ReportExportDTO(BaseModel):
     format: ExportFormat
     filename: str
     mime_type: str
+    encoding: Literal["utf-8", "base64"] = "utf-8"
     content: str
     download_href: str
+
+
+__all__ = [
+    "ContributionMemberDTO",
+    "ExportFormat",
+    "ExportReportRequest",
+    "GroupMilestoneMatrixRowDTO",
+    "GroupProgressReportDTO",
+    "GroupRiskAlertDTO",
+    "MilestoneCellDTO",
+    "ProgressTone",
+    "ProjectContributionDTO",
+    "ReportExportDTO",
+    "ReportsActivityDTO",
+    "ReportsContributionDTO",
+    "ReportsMilestonesDTO",
+    "ReportsOverviewDTO",
+    "ReportsProgressDTO",
+    "ReportsRisksDTO",
+    "RiskEntryDTO",
+    "Strict",
+    "StudentActivityRankDTO",
+    "WeeklyProgressBriefDTO",
+]

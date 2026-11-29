@@ -1,0 +1,246 @@
+/* Lucian UX/UI Prompt #470 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#470 */
+
+.u470-r {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 0.42s cubic-bezier(0.65, 0, 0.35, 1) 0.12s;
+}
+
+.u470-r > .u470-r-clip {
+  min-width: 0;
+  min-height: 0;
+}
+
+.u470-r.is-gone > .u470-r-clip {
+  overflow: hidden;
+}
+
+.u470-in {
+  min-width: 0;
+  transition:
+    transform 0.32s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    opacity 0.22s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+.u470-r.is-gone {
+  grid-template-rows: 0fr;
+  margin-bottom: -16px;
+}
+
+.u470-r.is-gone .u470-in {
+  transform: translateX(-46px) scale(0.96);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.u470-r.is-back {
+  transition: grid-template-rows 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.u470-r.is-back .u470-in {
+  transition:
+    transform 0.62s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s,
+    opacity 0.3s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) 0.08s;
+}
+
+/* Trash button (#470 exact geometry & animated lid) */
+.u470-del {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--ux-ink-3, #64748b);
+  cursor: pointer;
+  transition:
+    background-color 0.2s,
+    color 0.2s,
+    transform 0.35s var(--ux-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+    opacity 0.2s;
+}
+
+.u470-del:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ux-danger, #e5484d) 12%, transparent);
+  color: var(--ux-danger, #e5484d);
+}
+
+.u470-del:active:not(:disabled) {
+  transform: scale(0.88);
+}
+
+.u470-del:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+.u470-del:focus-visible {
+  outline: 2px solid var(--ux-accent, #246bfa);
+  outline-offset: 1px;
+}
+
+.u470-del svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+}
+
+.u470-del .lid {
+  transform-origin: 17px 6.5px;
+  transition: transform 0.35s cubic-bezier(0.34, 1.8, 0.5, 1);
+}
+
+.u470-del:hover:not(:disabled) .lid {
+  transform: translateY(-1.5px) rotate(14deg);
+}
+
+/* Undo pill (#470 spring popup + 5s countdown ring, adapted to white+blue theme) */
+.u470-undo {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px 0 11px;
+  border: 1px solid rgba(36, 107, 250, 0.24);
+  border-radius: 22px;
+  background: var(--ux-surface, #ffffff);
+  color: var(--ux-ink, #0f172a);
+  font-size: 13.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow:
+    0 18px 38px -12px rgba(36, 107, 250, 0.28),
+    0 4px 12px -4px rgba(15, 23, 42, 0.12);
+  transform: translate(-50%, 22px) scale(0.86);
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    transform 0.45s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    opacity 0.25s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    visibility 0s 0.45s;
+}
+
+.u470-undo.is-on {
+  transform: translate(-50%, 0) scale(var(--u470-k, 1));
+  opacity: 1;
+  visibility: visible;
+  transition:
+    transform 0.55s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.2s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    visibility 0s;
+}
+
+.u470-undo.is-on:hover {
+  --u470-k: 1.04;
+  border-color: rgba(36, 107, 250, 0.48);
+  background: #f8fbff;
+}
+
+.u470-undo.is-on:active {
+  --u470-k: 0.94;
+  transition-duration: 0.12s;
+}
+
+.u470-undo:focus-visible {
+  outline: 2px solid var(--ux-accent, #246bfa);
+  outline-offset: 3px;
+}
+
+.u470-rg {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--ux-accent, #246bfa);
+}
+
+.u470-rg svg {
+  position: absolute;
+  inset: 0;
+  width: 24px;
+  height: 24px;
+  transform: rotate(-90deg);
+}
+
+.u470-rg circle {
+  fill: none;
+  stroke-width: 2.4;
+}
+
+.u470-rg .bg {
+  stroke: currentColor;
+  opacity: 0.2;
+}
+
+.u470-rg .fg {
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.u470-rg b {
+  font-size: 10.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.u470-undo-action {
+  color: var(--ux-accent, #246bfa);
+  font-weight: 750;
+}
+
+.u470-ar {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: var(--ux-accent, #246bfa);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.5s var(--ux-spring, cubic-bezier(0.34, 1.45, 0.64, 1));
+}
+
+.u470-undo:hover .u470-ar {
+  transform: rotate(-40deg);
+}
+
+.u470-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .u470-undo {
+    max-width: calc(100vw - 24px);
+    padding: 0 14px 0 9px;
+    font-size: 12.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .u470-r,
+  .u470-in,
+  .u470-del,
+  .u470-del .lid,
+  .u470-undo,
+  .u470-ar {
+    transition: none !important;
+  }
+}

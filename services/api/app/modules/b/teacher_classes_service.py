@@ -10,6 +10,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
+from app.auth.models import SchoolEmailBinding
 from app.db.models import (
     Course,
     CourseMember,
@@ -24,7 +25,7 @@ from app.modules.a.audit import record_audit
 from app.modules.a.inbox import notify
 from app.modules.b import groups_service, membership_service
 from app.modules.b.common import now, require_reason, require_version
-from app.modules.b.courses_service import join_mode
+from app.modules.b.courses_service import join_mode, whitelist_enabled
 from app.modules.b.milestones_schemas import MilestoneDTO
 from app.modules.b.milestones_service import milestone_briefs
 from app.modules.b.models import (
@@ -39,6 +40,7 @@ from app.modules.b.models import (
     BCourseMaterialVersion,
     BCourseProjectTemplate,
     BCourseRuleVersion,
+    BCourseWhitelistEntry,
 )
 from app.modules.b.teacher_classes_schemas import (
     ArchiveClass,
@@ -49,6 +51,8 @@ from app.modules.b.teacher_classes_schemas import (
     ClassTab,
     CreateClass,
     DeleteClassResultDTO,
+    DeleteGroupResultDTO,
+    DeleteWhitelistEntryResultDTO,
     EndClass,
     GroupProgressDTO,
     GroupRefDTO,
@@ -71,6 +75,12 @@ from app.modules.b.teacher_classes_schemas import (
     TeacherGroupDetailDTO,
     TeacherGroupMemberDTO,
     UpdateSettings,
+    WhitelistEntryDTO,
+    WhitelistEntryInput,
+    WhitelistImportRequest,
+    WhitelistImportResultDTO,
+    WhitelistResponseDTO,
+    WhitelistSettingsRequest,
 )
 from app.modules.b.teacher_permissions import (
     has_staff_permission,
@@ -204,6 +214,238 @@ def _summary_dto(
     )
 
 
+def _resolve_active_users_for_entries(
+    session: Session,
+    entries: list[tuple[str | None, str | None, str | None]],
+) -> tuple[dict[str, UUID], dict[str, UUID]]:
+    """Batch-resolve active User IDs by student_id, User.email, or verified school email."""
+    stu_keys = sorted({stu.lower() for _, stu, _ in entries if stu})
+    email_keys = sorted({em.lower() for _, _, em in entries if em})
+    user_by_stu: dict[str, UUID] = {}
+    user_by_email: dict[str, UUID] = {}
+
+    if stu_keys:
+        for uid, sid in session.execute(
+            select(User.id, User.student_id).where(
+                User.status == "active",
+                User.student_id.is_not(None),
+                func.lower(func.trim(User.student_id)).in_(stu_keys),
+            )
+        ):
+            if sid and sid.strip():
+                user_by_stu.setdefault(sid.strip().lower(), uid)
+
+    if email_keys:
+        for uid, em in session.execute(
+            select(User.id, User.email).where(
+                User.status == "active",
+                User.email.is_not(None),
+                func.lower(func.trim(User.email)).in_(email_keys),
+            )
+        ):
+            if em and em.strip():
+                user_by_email.setdefault(em.strip().lower(), uid)
+        for uid, se, se_norm in session.execute(
+            select(
+                SchoolEmailBinding.user_id,
+                SchoolEmailBinding.school_email,
+                SchoolEmailBinding.school_email_normalized,
+            )
+            .join(User, User.id == SchoolEmailBinding.user_id)
+            .where(
+                User.status == "active",
+                SchoolEmailBinding.verified_at.is_not(None),
+                or_(
+                    func.lower(func.trim(SchoolEmailBinding.school_email)).in_(email_keys),
+                    func.lower(func.trim(SchoolEmailBinding.school_email_normalized)).in_(
+                        email_keys
+                    ),
+                ),
+            )
+        ):
+            for candidate in (se, se_norm):
+                if candidate and candidate.strip():
+                    user_by_email.setdefault(candidate.strip().lower(), uid)
+
+    return user_by_stu, user_by_email
+
+
+def _insert_whitelist_entries(
+    session: Session,
+    course_id: UUID,
+    actor: User,
+    entries: list[WhitelistEntryInput],
+) -> tuple[int, int]:
+    """Deduplicate and insert whitelist entries, linking matching active users."""
+    existing = list(
+        session.scalars(
+            select(BCourseWhitelistEntry).where(BCourseWhitelistEntry.course_id == course_id)
+        )
+    )
+    seen_stu = {
+        e.student_number.strip().lower()
+        for e in existing
+        if e.student_number and e.student_number.strip()
+    }
+    seen_email = {e.email.strip().lower() for e in existing if e.email and e.email.strip()}
+
+    staged: list[tuple[str | None, str | None, str | None]] = []
+    skipped = 0
+    for item in entries:
+        name = (item.name or "").strip() or None
+        stu_num = (item.student_number or "").strip() or None
+        email = (item.email or "").strip().lower() or None
+        stu_key = stu_num.lower() if stu_num else None
+        email_key = email.lower() if email else None
+        if (stu_key and stu_key in seen_stu) or (email_key and email_key in seen_email):
+            skipped += 1
+            continue
+        if stu_key:
+            seen_stu.add(stu_key)
+        if email_key:
+            seen_email.add(email_key)
+        staged.append((name, stu_num, email))
+
+    if not staged:
+        return 0, skipped
+
+    user_by_stu, user_by_email = _resolve_active_users_for_entries(session, staged)
+    for name, stu_num, email in staged:
+        matched_uid = (user_by_stu.get(stu_num.lower()) if stu_num else None) or (
+            user_by_email.get(email.lower()) if email else None
+        )
+        session.add(
+            BCourseWhitelistEntry(
+                course_id=course_id,
+                name=name,
+                student_number=stu_num,
+                email=email,
+                user_id=matched_uid,
+                created_by=actor.id,
+            )
+        )
+    session.flush()
+    return len(staged), skipped
+
+
+def _active_course_students(session: Session, course_id: UUID) -> list[tuple[CourseMember, User]]:
+    return list(
+        session.execute(
+            select(CourseMember, User)
+            .join(User, User.id == CourseMember.user_id)
+            .where(
+                CourseMember.course_id == course_id,
+                CourseMember.left_at.is_(None),
+                CourseMember.role == "student",
+                CourseMember.status == "active",
+                User.status == "active",
+            )
+        ).all()
+    )
+
+
+def _whitelist_entry_dtos(
+    session: Session,
+    course_id: UUID,
+    *,
+    student_rows: list[tuple[CourseMember, User]] | None = None,
+) -> list[WhitelistEntryDTO]:
+    if student_rows is None:
+        student_rows = _active_course_students(session, course_id)
+
+    joined_user_ids = {stu.id for _, stu in student_rows}
+    joined_by_stu: dict[str, UUID] = {}
+    joined_by_email: dict[str, UUID] = {}
+    for _, stu in student_rows:
+        if stu.student_id and stu.student_id.strip():
+            joined_by_stu.setdefault(stu.student_id.strip().lower(), stu.id)
+        if stu.email and stu.email.strip():
+            joined_by_email.setdefault(stu.email.strip().lower(), stu.id)
+
+    if joined_user_ids:
+        for uid, se, se_norm in session.execute(
+            select(
+                SchoolEmailBinding.user_id,
+                SchoolEmailBinding.school_email,
+                SchoolEmailBinding.school_email_normalized,
+            ).where(
+                SchoolEmailBinding.user_id.in_(joined_user_ids),
+                SchoolEmailBinding.verified_at.is_not(None),
+            )
+        ):
+            for candidate in (se, se_norm):
+                if candidate and candidate.strip():
+                    joined_by_email.setdefault(candidate.strip().lower(), uid)
+
+    rows = list(
+        session.scalars(
+            select(BCourseWhitelistEntry)
+            .where(BCourseWhitelistEntry.course_id == course_id)
+            .order_by(BCourseWhitelistEntry.created_at.asc(), BCourseWhitelistEntry.id.asc())
+        )
+    )
+    dtos: list[WhitelistEntryDTO] = []
+    for entry in rows:
+        matched_uid: UUID | None = None
+        if entry.user_id is not None and entry.user_id in joined_user_ids:
+            matched_uid = entry.user_id
+        else:
+            stu_key = (entry.student_number or "").strip().lower() or None
+            email_key = (entry.email or "").strip().lower() or None
+            if stu_key and stu_key in joined_by_stu:
+                matched_uid = joined_by_stu[stu_key]
+            elif email_key and email_key in joined_by_email:
+                matched_uid = joined_by_email[email_key]
+
+        is_joined = matched_uid is not None
+        effective_uid = entry.user_id if entry.user_id is not None else matched_uid
+        if matched_uid is not None and entry.user_id is None:
+            entry.user_id = matched_uid
+
+        dtos.append(
+            WhitelistEntryDTO(
+                id=entry.id,
+                course_id=entry.course_id,
+                name=entry.name,
+                student_number=entry.student_number,
+                email=entry.email,
+                user_id=effective_uid,
+                joined=is_joined,
+                created_at=entry.created_at,
+            )
+        )
+    return dtos
+
+
+def _set_whitelist_enabled(session: Session, course_id: UUID, user: User, enabled: bool) -> bool:
+    """Set whitelist_enabled on BCourseJoinPolicy, returning the previous value."""
+    policy = session.scalar(
+        select(BCourseJoinPolicy)
+        .where(BCourseJoinPolicy.course_id == course_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    ts = now()
+    if policy is None:
+        session.add(
+            BCourseJoinPolicy(
+                course_id=course_id,
+                mode="direct",
+                whitelist_enabled=enabled,
+                lock_version=1,
+                updated_by=user.id,
+                updated_at=ts,
+            )
+        )
+        return False
+    previous = bool(policy.whitelist_enabled)
+    policy.whitelist_enabled = enabled
+    policy.updated_by = user.id
+    policy.updated_at = ts
+    policy.lock_version += 1
+    return previous
+
+
 def class_detail(session: Session, user: User, course: Course) -> ClassDetailDTO:
     students, groups, grouped, pending = _class_counts(session, [course.id])
     summary = _summary_dto(
@@ -215,7 +457,17 @@ def class_detail(session: Session, user: User, course: Course) -> ClassDetailDTO
     )
     invite = session.get(CourseInvite, course.id, populate_existing=True)
     active_code = invite.code if invite and invite.revoked_at is None else None
-    mode = join_mode(session, course.id)
+    policy = session.get(BCourseJoinPolicy, course.id, populate_existing=True)
+    mode = policy.mode if policy else "direct"
+    wl_enabled = bool(policy.whitelist_enabled) if policy else False
+    wl_count = (
+        session.scalar(
+            select(func.count(BCourseWhitelistEntry.id)).where(
+                BCourseWhitelistEntry.course_id == course.id
+            )
+        )
+        or 0
+    )
     return ClassDetailDTO(
         **summary.model_dump(),
         invite_code=active_code,
@@ -227,6 +479,8 @@ def class_detail(session: Session, user: User, course: Course) -> ClassDetailDTO
         max_group_size=course.max_group_size,
         lock_version=course.lock_version,
         can_manage=permissions.is_course_teacher(session, user, course.id),
+        whitelist_enabled=wl_enabled,
+        whitelist_count=wl_count,
     )
 
 
@@ -338,22 +592,39 @@ def create_class(
             created_by=user.id,
         )
     )
+    effective_whitelist_enabled = (
+        command.whitelist_enabled
+        if "whitelist_enabled" in command.model_fields_set
+        else bool(command.whitelist_entries)
+    )
     session.add(
         BCourseJoinPolicy(
             course_id=course.id,
             mode=command.join_mode,
+            whitelist_enabled=effective_whitelist_enabled,
             lock_version=1,
             updated_by=user.id,
             updated_at=now(),
         )
     )
+    added_whitelist = 0
+    if command.whitelist_entries:
+        added_whitelist, _ = _insert_whitelist_entries(
+            session, course.id, user, command.whitelist_entries
+        )
     record_audit(
         session,
         actor=user,
         action="class.created",
         target=("course", course.id),
         course_id=course.id,
-        after={"code": course.code, "name": course.name, "join_mode": command.join_mode},
+        after={
+            "code": course.code,
+            "name": course.name,
+            "join_mode": command.join_mode,
+            "whitelist_enabled": effective_whitelist_enabled,
+            "whitelist_added": added_whitelist,
+        },
         request=request,
     )
     session.flush()
@@ -411,17 +682,7 @@ def roster(
 ) -> RosterDTO:
     _course(session, course_id)
     permissions.require_course_staff(session, user, course_id)
-    student_rows = session.execute(
-        select(CourseMember, User)
-        .join(User, User.id == CourseMember.user_id)
-        .where(
-            CourseMember.course_id == course_id,
-            CourseMember.left_at.is_(None),
-            CourseMember.role == "student",
-            CourseMember.status == "active",
-            User.status == "active",
-        )
-    ).all()
+    student_rows = _active_course_students(session, course_id)
     group_rows = session.execute(
         select(GroupMember, ProjectGroup)
         .join(ProjectGroup, ProjectGroup.id == GroupMember.group_id)
@@ -459,12 +720,15 @@ def roster(
                 in_project_group=bool(grp and grp.id in project_group_ids),
             )
         )
+    all_whitelist = _whitelist_entry_dtos(session, course_id, student_rows=student_rows)
     counts = {
         "all": len(all_items),
         "grouped": sum(1 for item in all_items if item.status == "grouped"),
         "ungrouped": sum(1 for item in all_items if item.status == "ungrouped"),
+        "whitelist": len(all_whitelist),
     }
     filtered = all_items
+    filtered_whitelist = all_whitelist
     if status != "all":
         filtered = [item for item in filtered if item.status == status]
     if q and q.strip():
@@ -475,6 +739,13 @@ def roster(
             if needle in (item.name or "").lower()
             or needle in (item.student_number or "").lower()
             or needle in (item.email or "").lower()
+        ]
+        filtered_whitelist = [
+            entry
+            for entry in filtered_whitelist
+            if needle in (entry.name or "").lower()
+            or needle in (entry.student_number or "").lower()
+            or needle in (entry.email or "").lower()
         ]
     filtered.sort(
         key=lambda item: (
@@ -494,7 +765,126 @@ def roster(
         )
         or 0
     )
-    return RosterDTO(items=filtered, counts=counts, pending_join_count=pending_count)
+    return RosterDTO(
+        items=filtered,
+        counts=counts,
+        pending_join_count=pending_count,
+        whitelist_enabled=whitelist_enabled(session, course_id),
+        whitelist=filtered_whitelist,
+    )
+
+
+def get_whitelist(session: Session, user: User, course_id: UUID) -> WhitelistResponseDTO:
+    _course(session, course_id)
+    permissions.require_course_staff(session, user, course_id)
+    return WhitelistResponseDTO(
+        whitelist_enabled=whitelist_enabled(session, course_id),
+        items=_whitelist_entry_dtos(session, course_id),
+    )
+
+
+def import_whitelist(
+    session: Session,
+    user: User,
+    course_id: UUID,
+    command: WhitelistImportRequest,
+    request=None,
+) -> WhitelistImportResultDTO:
+    course = _course(session, course_id, lock=True)
+    permissions.require_course_teacher(session, user, course_id)
+    _require_active_course(course)
+    added, skipped = _insert_whitelist_entries(session, course_id, user, command.entries)
+    if command.enable_whitelist is not None:
+        _set_whitelist_enabled(session, course_id, user, command.enable_whitelist)
+    session.flush()
+    items = _whitelist_entry_dtos(session, course_id)
+    wl_enabled = whitelist_enabled(session, course_id)
+    record_audit(
+        session,
+        actor=user,
+        action="class.whitelist.imported",
+        target=("course", course_id),
+        course_id=course_id,
+        after={
+            "added": added,
+            "skipped": skipped,
+            "total": len(items),
+            "whitelist_enabled": wl_enabled,
+        },
+        request=request,
+    )
+    return WhitelistImportResultDTO(
+        added=added,
+        skipped=skipped,
+        total=len(items),
+        whitelist_enabled=wl_enabled,
+        items=items,
+    )
+
+
+def remove_whitelist_entry(
+    session: Session,
+    user: User,
+    course_id: UUID,
+    entry_id: UUID,
+    request=None,
+) -> DeleteWhitelistEntryResultDTO:
+    course = _course(session, course_id, lock=True)
+    permissions.require_course_teacher(session, user, course_id)
+    _require_active_course(course)
+    entry = session.scalar(
+        select(BCourseWhitelistEntry).where(
+            BCourseWhitelistEntry.id == entry_id,
+            BCourseWhitelistEntry.course_id == course_id,
+        )
+    )
+    if entry is None:
+        raise ApiError(404, "WHITELIST_ENTRY_NOT_FOUND", "白名单记录不存在。")
+    before = {
+        "name": entry.name,
+        "student_number": entry.student_number,
+        "email": entry.email,
+    }
+    session.delete(entry)
+    session.flush()
+    record_audit(
+        session,
+        actor=user,
+        action="class.whitelist.entry_removed",
+        target=("course_whitelist_entry", entry_id),
+        course_id=course_id,
+        before=before,
+        request=request,
+    )
+    return DeleteWhitelistEntryResultDTO(deleted=True, entry_id=str(entry_id))
+
+
+def update_whitelist_settings(
+    session: Session,
+    user: User,
+    course_id: UUID,
+    command: WhitelistSettingsRequest,
+    request=None,
+) -> WhitelistResponseDTO:
+    course = _course(session, course_id, lock=True)
+    permissions.require_course_teacher(session, user, course_id)
+    _require_active_course(course)
+    before_enabled = _set_whitelist_enabled(session, course_id, user, command.whitelist_enabled)
+    session.flush()
+    record_audit(
+        session,
+        actor=user,
+        action="class.whitelist.settings_updated",
+        target=("course", course_id),
+        course_id=course_id,
+        before={"whitelist_enabled": before_enabled},
+        after={"whitelist_enabled": command.whitelist_enabled},
+        request=request,
+    )
+    return WhitelistResponseDTO(
+        whitelist_enabled=command.whitelist_enabled,
+        items=_whitelist_entry_dtos(session, course_id),
+    )
 
 
 def remove_student(
@@ -836,6 +1226,37 @@ def create_group(
         request=request,
     )
     return _plaza_group_dto(session, course, group, project=None, project_loaded=True)[0]
+
+
+def delete_group(
+    session: Session, user: User, course_id: UUID, group_id: UUID, request=None
+) -> DeleteGroupResultDTO:
+    course = _course(session, course_id, lock=True)
+    require_staff_permission(session, user, course_id, "manage_groups")
+    _require_active_course(course)
+    group = groups_service._group(session, group_id, lock=True)
+    if group.course_id != course_id:
+        raise ApiError(404, "GROUP_NOT_FOUND", "队伍不存在。")
+    if group.roster_frozen:
+        raise ApiError(409, "ROSTER_FROZEN", "该队伍名单已冻结，无法删除。")
+    if groups_service._member_count(session, group.id) > 0:
+        raise ApiError(409, "GROUP_NOT_EMPTY", "该队伍中仍有成员，无法删除。")
+    has_project = session.scalar(select(Project.id).where(Project.group_id == group.id))
+    if has_project is not None:
+        raise ApiError(409, "GROUP_HAS_PROJECT", "该队伍已关联立项项目，无法删除。")
+    group_name = group.name
+    session.delete(group)
+    session.flush()
+    record_audit(
+        session,
+        actor=user,
+        action="group.teacher_deleted",
+        target=("group", group_id),
+        course_id=course_id,
+        before={"name": group_name},
+        request=request,
+    )
+    return DeleteGroupResultDTO(deleted=True, course_id=course_id, group_id=group_id)
 
 
 def assign(
@@ -1371,6 +1792,9 @@ def delete_class(
         delete(CourseLifecycleDecision).where(CourseLifecycleDecision.course_id == course_id)
     )
     session.execute(delete(BCourseJoinRequest).where(BCourseJoinRequest.course_id == course_id))
+    session.execute(
+        delete(BCourseWhitelistEntry).where(BCourseWhitelistEntry.course_id == course_id)
+    )
     session.execute(delete(BCourseJoinPolicy).where(BCourseJoinPolicy.course_id == course_id))
     session.execute(
         delete(BCourseProjectTemplate).where(BCourseProjectTemplate.course_id == course_id)

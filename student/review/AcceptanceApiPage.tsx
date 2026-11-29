@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, ChevronDown, Clock, RefreshCw, ShieldCheck } from "lucide-react";
 import { Feedback, ProgressBar, StatusBadge } from "@/shared/components/common";
+import { StepWizard } from "@/shared/components/lux/StepWizard";
+import { useUiText } from "@/shared/i18n/use-ui-text";
 import { CodeDiscoveredReviewCallout, TaskOriginBadge, type TaskOriginMeta } from "@/shared/components/TaskOriginBadge";
 import { button, input, label, secondary } from "@/shared/lib/b-ui";
 import { projectApi } from "@/shared/lib/c-project-api";
@@ -143,6 +145,7 @@ async function request<T>(url: string, method = "GET", payload?: unknown, signal
 }
 
 export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: string; taskId: string; screen: 16 | 17 }) {
+  const tr = useUiText();
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`;
   const [check, setCheck] = useState<Check | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
@@ -380,14 +383,27 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
             {screen === 16 ? "证据完整性检查" : "任务验收"}
           </h1>
           {isCodeDiscovered && <TaskOriginBadge task={taskOrigin} />}
-          <div className="gp-segmented" role="navigation" aria-label="验收步骤">
-            <Link className="gp-segmented-item" data-active={screen === 16 ? "true" : undefined} href={`${taskHref}/evidence-check`}>
-              1. 证据完整性检查
-            </Link>
-            <Link className="gp-segmented-item" data-active={screen === 17 ? "true" : undefined} href={`${taskHref}/verification`}>
-              2. 自动验收与人工确认
-            </Link>
-          </div>
+          <StepWizard
+            compact
+            ariaLabel={tr("验收步骤")}
+            activeIndex={screen === 16 ? 0 : 1}
+            steps={[
+              {
+                id: "evidence-check",
+                label: `1. ${tr("证据完整性检查")}`,
+                href: `${taskHref}/evidence-check`,
+                status: screen === 17 ? "done" : "current",
+                isCurrent: screen === 16,
+              },
+              {
+                id: "verification",
+                label: `2. ${tr("自动验收与人工确认")}`,
+                href: `${taskHref}/verification`,
+                status: screen === 17 ? "current" : "todo",
+                isCurrent: screen === 17,
+              },
+            ]}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link className={compactBtn} href={`/projects/${projectId}/tasks`}>

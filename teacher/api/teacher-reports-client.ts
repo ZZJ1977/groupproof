@@ -1,7 +1,7 @@
 import { bRequest, newIdempotencyKey } from "@/student/api/b-client";
 
 export type ProgressTone = "green" | "yellow" | "red" | "gray";
-export type ExportFormat = "csv" | "markdown" | "json";
+export type ExportFormat = "csv" | "pdf" | "markdown" | "json";
 
 export type ReportsOverview = {
   course_id: string;
@@ -120,8 +120,56 @@ export type ReportExportData = {
   format: ExportFormat;
   filename: string;
   mime_type: string;
+  encoding?: "utf-8" | "base64";
   content: string;
   download_href: string;
+};
+
+export type WeeklyAISummary = {
+  status: "pending_ai_integration" | "generated";
+  provider: string | null;
+  summary_text: string;
+  highlights: string[];
+  attention_needed: string[];
+};
+
+export type WeeklyStudentUpload = {
+  user_id: string;
+  name: string;
+  student_number: string | null;
+  group_name: string | null;
+  weekly_progress_events: number;
+  weekly_file_versions: number;
+  weekly_github_events: number;
+  weekly_completed_tasks: number;
+  total_weekly_uploads: number;
+  latest_upload_at: string | null;
+  recent_items: string[];
+};
+
+export type WeeklyGroupProgress = {
+  group_id: string;
+  group_name: string;
+  project_name: string | null;
+  progress_percent: number | null;
+  weekly_upload_count: number;
+  completed_tasks: number;
+  total_tasks: number;
+  risk_level: string | null;
+};
+
+export type WeeklyProgressBrief = {
+  course_id: string;
+  course_name: string;
+  period_start: string;
+  period_end: string;
+  generated_at: string;
+  total_students: number;
+  active_students_this_week: number;
+  total_weekly_uploads: number;
+  groups: WeeklyGroupProgress[];
+  students: WeeklyStudentUpload[];
+  ai_summary: WeeklyAISummary;
 };
 
 const enc = encodeURIComponent;
@@ -139,6 +187,8 @@ export const teacherReportsKeys = {
     ["b-teacher-reports-activity", userId, courseId] as const,
   contribution: (userId: string, courseId: string) =>
     ["b-teacher-reports-contribution", userId, courseId] as const,
+  weeklyBrief: (userId: string, courseId: string) =>
+    ["b-teacher-reports-weekly-brief", userId, courseId] as const,
 };
 
 export const teacherReportsApi = {
@@ -163,6 +213,10 @@ export const teacherReportsApi = {
   contribution: (courseId: string) =>
     bRequest<{ course_id: string; projects: ProjectContribution[] }>({
       path: `/api/v1/teacher/classes/${enc(courseId)}/reports/contribution`,
+    }),
+  weeklyBrief: (courseId: string) =>
+    bRequest<WeeklyProgressBrief>({
+      path: `/api/v1/teacher/classes/${enc(courseId)}/reports/weekly-brief`,
     }),
   exportReport: (courseId: string, format: ExportFormat) =>
     bRequest<ReportExportData>({

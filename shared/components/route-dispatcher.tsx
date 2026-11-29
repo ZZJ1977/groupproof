@@ -88,15 +88,17 @@ export function RouteDispatcher() {
   const { screen, projectId, taskId, milestoneId, memberId, courseId, groupId } = route;
   const canonicalProject = resolveCanonicalRouteContext(pathname).projectId;
 
-  const teacherPersonalScreens = new Set([4, 5, 6, 30, 31, 32]);
+  const teacherPersonalScreens = new Set([4, 5, 6, 30, 31, 32, 35, 63]);
   // 布局按路由选择；访问资格单独判断（阶段 01），最终授权由 FastAPI 在数据接口执行
-  const kind = screen === 63 || (screen === 50 && pathname.startsWith("/courses/"))
+  const kind = (screen === 50 && pathname.startsWith("/courses/"))
     ? "student"
     : isTeacherScreen(screen) || ((role === "teacher" || role === "ta") && teacherPersonalScreens.has(screen))
       ? "teacher"
-      : screen >= 51
-        ? "admin"
-        : "student";
+      : screen === 63
+        ? "student"
+        : screen >= 51
+          ? "admin"
+          : "student";
   // These pages use the authenticated API's authorization, not demo role state.
   // Mount by the actual route ID; never translate seed IDs into canonical IDs.
   // Version links address C's publication history even when B provides the course files index.

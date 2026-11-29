@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, FileText, Lock, Settings, Upload } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, Panel, StatusBadge } from "@/shared/components/common";
+import { StepPane, StepWizard } from "@/shared/components/lux/StepWizard";
 import { BApiError, newIdempotencyKey } from "@/student/api/b-client";
 import { projectRequest } from "@/shared/lib/integration-request";
 import { projectApi } from "@/shared/lib/c-project-api";
@@ -102,33 +103,47 @@ export function NewProjectApiPage({ courseId }: { courseId: string }) {
   return <div>
     <PageHeader title={tr("创建项目")} description={group.data?.name || undefined} actions={<Link href={`/courses/${courseId}/groups/${groupId}`} className={secondary}>{tr("返回小组")}</Link>} />
     <div className="mx-auto mt-5 max-w-[760px] space-y-4">
-      <ol className="flex flex-wrap gap-2 text-xs" aria-label={tr("创建步骤")}>{wizardSteps.map((title, index) => <li key={title} aria-current={index === step ? "step" : undefined} className={`flex-1 rounded border px-3 py-2 ${index === step ? "border-blue-500 bg-blue-50 font-semibold text-blue-700" : index < step ? "border-green-200 text-green-700" : "border-slate-200 text-slate-500"}`}>{index + 1}. {tr(title)}</li>)}</ol>
+      <StepWizard
+        ariaLabel={tr("创建步骤")}
+        activeIndex={step}
+        steps={wizardSteps.map((title, index) => ({
+          id: title,
+          label: tr(title),
+          status: index < step ? "done" : index === step ? "current" : "todo",
+          clickable: index < step && !save.isPending,
+        }))}
+        onStepSelect={(index) => {
+          if (index < step && !save.isPending) save.mutate(index);
+        }}
+      />
       {notice && <Feedback tone={notice.tone}>{notice.text}</Feedback>}
       {missingRules ? <Feedback tone="warning">{tr("课程尚未发布规则，请联系任课教师发布后再创建项目。")}</Feedback>
         : <Feedback tone={invalidSize ? "warning" : "info"}>
           {tr("课程规则 v{0} · 当前 {1} 人，要求 {2}–{3} 人", { 0: template.data.course_rule_version, 1: memberCount, 2: template.data.min_group_size, 3: template.data.max_group_size })}
           {invalidSize && <Link className="ml-2 underline" href={`/courses/${courseId}/groups/${groupId}`}>{tr("前往小组完善成员")}</Link>}
         </Feedback>}
-      <Panel title={tr(wizardSteps[step])}>
-        {step === 0 && <div className="space-y-3">
-          <div><label className={label} htmlFor="b-project-name">{tr("项目名称")}</label><input id="b-project-name" className={input} maxLength={200} value={form.name ?? ""} disabled={save.isPending} onChange={set("name")} /></div>
-          <div><label className={label} htmlFor="b-project-type">{tr("项目类型（可选）")}</label><input id="b-project-type" className={input} maxLength={80} placeholder={tr("如：软件开发、调研报告")} value={form.project_type ?? ""} disabled={save.isPending} onChange={set("project_type")} /></div>
-        </div>}
-        {step === 1 && <div><label className={label} htmlFor="b-project-description">{tr("项目简介（可选）")}</label><textarea id="b-project-description" className={input} rows={6} maxLength={5000} value={form.description ?? ""} disabled={save.isPending} onChange={set("description")} /></div>}
-        {step === 2 && <dl className="space-y-2 text-sm">
-          <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("名称")}</dt><dd>{form.name || "—"}</dd></div>
-          <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("类型")}</dt><dd>{form.project_type || tr("未填写")}</dd></div>
-          <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("简介")}</dt><dd className="whitespace-pre-wrap">{form.description || tr("未填写")}</dd></div>
-          <p className="pt-2 text-xs text-slate-500">{tr("创建后会自动带上本组全部成员、课程截止日期和课程里程碑模板。")}</p>
-          {!isLeader && <p className="text-xs text-amber-700">{tr("只有组长可以创建项目，你可以先把草稿填好。")}</p>}
-        </dl>}
-        <div className="mt-4 flex justify-between gap-2">
-          <button type="button" className={secondary} disabled={step === 0 || save.isPending} onClick={() => save.mutate(step - 1)}>{tr("上一步")}</button>
-          {step < wizardSteps.length - 1
-            ? <button type="button" className={button} disabled={save.isPending || (step === 0 && !form.name?.trim())} onClick={() => save.mutate(step + 1)}>{save.isPending ? tr("正在保存…") : tr("保存并下一步")}</button>
-            : <button type="button" className={button} disabled={!isLeader || missingRules || invalidSize || group.isFetching || template.isFetching || create.isPending || !form.name?.trim()} onClick={() => create.mutate()}>{create.isPending ? tr("正在创建…") : tr("创建项目")}</button>}
-        </div>
-      </Panel>
+      <StepPane step={step}>
+        <Panel title={tr(wizardSteps[step])}>
+          {step === 0 && <div className="space-y-3">
+            <div><label className={label} htmlFor="b-project-name">{tr("项目名称")}</label><input id="b-project-name" className={input} maxLength={200} value={form.name ?? ""} disabled={save.isPending} onChange={set("name")} /></div>
+            <div><label className={label} htmlFor="b-project-type">{tr("项目类型（可选）")}</label><input id="b-project-type" className={input} maxLength={80} placeholder={tr("如：软件开发、调研报告")} value={form.project_type ?? ""} disabled={save.isPending} onChange={set("project_type")} /></div>
+          </div>}
+          {step === 1 && <div><label className={label} htmlFor="b-project-description">{tr("项目简介（可选）")}</label><textarea id="b-project-description" className={input} rows={6} maxLength={5000} value={form.description ?? ""} disabled={save.isPending} onChange={set("description")} /></div>}
+          {step === 2 && <dl className="space-y-2 text-sm">
+            <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("名称")}</dt><dd>{form.name || "—"}</dd></div>
+            <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("类型")}</dt><dd>{form.project_type || tr("未填写")}</dd></div>
+            <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("简介")}</dt><dd className="whitespace-pre-wrap">{form.description || tr("未填写")}</dd></div>
+            <p className="pt-2 text-xs text-slate-500">{tr("创建后会自动带上本组全部成员、课程截止日期和课程里程碑模板。")}</p>
+            {!isLeader && <p className="text-xs text-amber-700">{tr("只有组长可以创建项目，你可以先把草稿填好。")}</p>}
+          </dl>}
+          <div className="mt-4 flex justify-between gap-2">
+            <button type="button" className={secondary} disabled={step === 0 || save.isPending} onClick={() => save.mutate(step - 1)}>{tr("上一步")}</button>
+            {step < wizardSteps.length - 1
+              ? <button type="button" className={button} disabled={save.isPending || (step === 0 && !form.name?.trim())} onClick={() => save.mutate(step + 1)}>{save.isPending ? tr("正在保存…") : tr("保存并下一步")}</button>
+              : <button type="button" className={button} disabled={!isLeader || missingRules || invalidSize || group.isFetching || template.isFetching || create.isPending || !form.name?.trim()} onClick={() => create.mutate()}>{create.isPending ? tr("正在创建…") : tr("创建项目")}</button>}
+          </div>
+        </Panel>
+      </StepPane>
     </div>
   </div>;
 }

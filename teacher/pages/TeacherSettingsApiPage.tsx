@@ -16,6 +16,7 @@ import {
   Save,
   Settings,
   Shield,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { SaveState } from "@/shared/components/common";
@@ -25,6 +26,7 @@ import { InviteCodeCard } from "@/teacher/components/InviteCodeCard";
 import { TeacherConfirmDialog } from "@/teacher/components/TeacherConfirmDialog";
 import { TeacherFeedbackPill } from "@/teacher/components/TeacherFeedbackPill";
 import { TeacherSegmentedTabs } from "@/teacher/components/TeacherSegmentedTabs";
+import { WhitelistManagerDialog } from "@/teacher/components/WhitelistManagerDialog";
 import { useTeacherPermissions } from "@/teacher/hooks/use-teacher-permissions";
 import { type JoinMode, newIdempotencyKey, teacherClassesApi, teacherKeys } from "@/teacher/api/teacher-client";
 import { tr } from "@/shared/i18n/tr";
@@ -67,10 +69,11 @@ export function TeacherSettingsApiPage({ courseId }: { courseId: string }) {
   const justSavedRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
-  const [confirmKind, setConfirmKind] = useState<"end" | "delete" | null>(null);
+  const [confirmKind, setConfirmKind] = useState<"end" | "archive" | "delete" | null>(null);
   const [confirmName, setConfirmName] = useState("");
   const [endReason, setEndReason] = useState("学期课程已完成");
   const [reopenReason, setReopenReason] = useState("开放补充提交与复核");
+  const [whitelistOpen, setWhitelistOpen] = useState(false);
 
   useEffect(() => {
     const s = settingsQuery.data;
@@ -189,6 +192,7 @@ export function TeacherSettingsApiPage({ courseId }: { courseId: string }) {
         newIdempotencyKey(),
       ),
     onSuccess: async () => {
+      setConfirmKind(null);
       setFeedback({ tone: "success", text: "课程已归档，可在「全部」班级标签下查看。" });
       await invalidateAll();
     },
@@ -544,6 +548,33 @@ export function TeacherSettingsApiPage({ courseId }: { courseId: string }) {
           rotating={rotateMutation.isPending}
           onRotate={() => rotateMutation.mutate()}
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--gp-border-subtle,#ebedf0)] bg-[var(--gp-surface-subtle,#f8f9fa)] px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <ShieldCheck size={15} className="shrink-0 text-[var(--gp-action,#3370ff)]" />
+            <span className="font-semibold text-[var(--gp-ink-soft,#4e5969)]">
+              {tr("班级白名单")}
+            </span>
+            <span className="gp-tabular text-[var(--gp-ink,#1f2329)]">
+              {s.whitelist_enabled
+                ? tr("白名单已启用 · {0} 人", { 0: s.whitelist_count ?? 0 })
+                : (s.whitelist_count ?? 0) > 0
+                  ? tr("未启用 · 已导入 {0} 人", { 0: s.whitelist_count ?? 0 })
+                  : tr("未启用")}
+            </span>
+          </div>
+          {s.can_manage && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setWhitelistOpen(true)}
+            >
+              <ShieldCheck size={13} aria-hidden="true" />
+              {tr("管理白名单")}
+            </Button>
+          )}
+        </div>
       </div>
 
       {s.can_manage && (
@@ -569,10 +600,10 @@ export function TeacherSettingsApiPage({ courseId }: { courseId: string }) {
                 type="button"
                 variant="outline"
                 size="sm"
-                loading={archiveMutation.isPending}
-                preserveWidth
-                disabled={archiveMutation.isPending}
-                onClick={() => archiveMutation.mutate()}
+                onClick={() => {
+                  setConfirmKind("archive");
+                  setConfirmName("");
+                }}
               >
                 <Archive size={14} aria-hidden="true" />
                 归档课程
@@ -613,56 +644,87 @@ export function TeacherSettingsApiPage({ courseId }: { courseId: string }) {
             setConfirmName("");
           }
         }}
-        tone="danger"
-        title={confirmKind === "end" ? "二次确认：结束课程" : "二次确认：永久删除课程"}
+        tone={confirmKind === "archive" ? "warning" : "danger"}
+        title={
+          confirmKind === "archive"
+            ? tr("确认归档课程")
+            : confirmKind === "end"
+              ? tr("二次确认：结束课程")
+              : tr("二次确认：永久删除课程")
+        }
         description={
-          confirmKind === "end"
-            ? "结束课程后，学生端所有项目内容将变为只读；您可以随时在设置中重新开启课程。"
-            : "永久删除后该空班级及邀请码、规则记录将全部清理且无法恢复。"
+          confirmKind === "archive"
+            ? tr("归档后课程将移出「进行中」列表，仍可在「全部」班级中查看。确定要归档「{0}」吗？", {
+                0: s.name,
+              })
+            : confirmKind === "end"
+              ? tr("结束课程后，学生端所有项目内容将变为只读；您可以随时在设置中重新开启课程。")
+              : tr("永久删除后该空班级及邀请码、规则记录将全部清理且无法恢复。")
         }
-        confirmLabel={confirmKind === "end" ? tr("确认结束课程") : tr("确认永久删除")}
+        confirmLabel={
+          confirmKind === "archive"
+            ? tr("确认归档")
+            : confirmKind === "end"
+              ? tr("确认结束课程")
+              : tr("确认永久删除")
+        }
+        cancelLabel={confirmKind === "archive" ? tr("取消归档") : undefined}
         confirmDisabled={
-          confirmName.trim() !== s.name ||
-          (confirmKind === "end" && !endReason.trim())
+          confirmKind === "archive"
+            ? false
+            : confirmName.trim() !== s.name ||
+              (confirmKind === "end" && !endReason.trim())
         }
-        loading={endMutation.isPending || deleteMutation.isPending}
+        loading={endMutation.isPending || archiveMutation.isPending || deleteMutation.isPending}
         onConfirm={() => {
-          if (confirmKind === "end") endMutation.mutate();
+          if (confirmKind === "archive") archiveMutation.mutate();
+          else if (confirmKind === "end") endMutation.mutate();
           else if (confirmKind === "delete") deleteMutation.mutate();
         }}
       >
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-xs text-[var(--gp-danger,#d93025)]">
-            <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
-            <span>{tr("请输入班级名称「{0}」确认操作", { 0: s.name })}</span>
-          </div>
-          {confirmKind === "end" && (
+        {confirmKind !== "archive" && (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 rounded-[8px] border border-red-200 bg-red-50 px-3 py-2 text-xs text-[var(--gp-danger,#d93025)]">
+              <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
+              <span>{tr("请输入班级名称「{0}」确认操作", { 0: s.name })}</span>
+            </div>
+            {confirmKind === "end" && (
+              <div>
+                <label className={labelClass} htmlFor="end-class-reason">
+                  结课原因
+                </label>
+                <input
+                  id="end-class-reason"
+                  className={inputClass}
+                  value={endReason}
+                  onChange={(e) => setEndReason(e.target.value)}
+                />
+              </div>
+            )}
             <div>
-              <label className={labelClass} htmlFor="end-class-reason">
-                结课原因
+              <label className={labelClass} htmlFor="confirm-class-name-input">
+                {tr("请输入班级名称「{0}」确认操作", { 0: s.name })}
               </label>
               <input
-                id="end-class-reason"
+                id="confirm-class-name-input"
                 className={inputClass}
-                value={endReason}
-                onChange={(e) => setEndReason(e.target.value)}
+                value={confirmName}
+                onChange={(e) => setConfirmName(e.target.value)}
+                placeholder={s.name}
               />
             </div>
-          )}
-          <div>
-            <label className={labelClass} htmlFor="confirm-class-name-input">
-              {tr("请输入班级名称「{0}」确认操作", { 0: s.name })}
-            </label>
-            <input
-              id="confirm-class-name-input"
-              className={inputClass}
-              value={confirmName}
-              onChange={(e) => setConfirmName(e.target.value)}
-              placeholder={s.name}
-            />
           </div>
-        </div>
+        )}
       </TeacherConfirmDialog>
+
+      <WhitelistManagerDialog
+        courseId={courseId}
+        courseName={s.name}
+        open={whitelistOpen}
+        onOpenChange={setWhitelistOpen}
+        canManage={editable}
+        onChanged={() => void invalidateAll()}
+      />
     </div>
   );
 }

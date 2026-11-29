@@ -55,6 +55,11 @@ def contribution(course_id: UUID, request: Request, session: Database, user: Cur
     return envelope(service.get_contribution(session, user, course_id), request)
 
 
+@router.get("/teacher/classes/{course_id}/reports/weekly-brief")
+def weekly_brief(course_id: UUID, request: Request, session: Database, user: CurrentUser):
+    return envelope(service.get_weekly_brief(session, user, course_id), request)
+
+
 @router.post("/teacher/classes/{course_id}/reports/export")
 def export_report(
     course_id: UUID,

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, BookOpen, ChevronDown, Plus, Search, Users } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronDown, Download, Plus, Search, Upload, Users, X } from "lucide-react";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import {
   DropdownMenu,
@@ -26,8 +26,14 @@ import { InviteCodeCard } from "@/teacher/components/InviteCodeCard";
 import { TeacherFeedbackPill } from "@/teacher/components/TeacherFeedbackPill";
 import { TeacherSegmentedTabs } from "@/teacher/components/TeacherSegmentedTabs";
 import {
+  downloadWhitelistTemplate,
+  mergeWhitelistEntries,
+  parseWhitelistText,
+} from "@/teacher/components/WhitelistManagerDialog";
+import {
   type JoinMode,
   type TeacherClassDetail,
+  type WhitelistEntryInput,
   teacherClassesApi,
   teacherKeys,
 } from "@/teacher/api/teacher-client";
@@ -66,6 +72,11 @@ export function TeacherClassesApiPage() {
   const [projectDeadline, setProjectDeadline] = useState("2026-12-31T23:59");
   const [formationDeadline, setFormationDeadline] = useState("");
   const [joinMode, setJoinMode] = useState<JoinMode>("direct");
+  const [whitelistEnabled, setWhitelistEnabled] = useState(false);
+  const [draftWhitelistEntries, setDraftWhitelistEntries] = useState<WhitelistEntryInput[]>([]);
+  const [rosterPasteText, setRosterPasteText] = useState("");
+  const [rosterNotice, setRosterNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+  const rosterFileInputRef = useRef<HTMLInputElement | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const classesQuery = useQuery({
@@ -95,6 +106,13 @@ export function TeacherClassesApiPage() {
       const formationDeadlineIso = formationDeadline
         ? new Date(formationDeadline).toISOString()
         : null;
+      const extraFromTextarea = rosterPasteText.trim()
+        ? parseWhitelistText(rosterPasteText).entries
+        : [];
+      const finalEntries =
+        extraFromTextarea.length > 0
+          ? mergeWhitelistEntries(draftWhitelistEntries, extraFromTextarea).merged
+          : draftWhitelistEntries;
       return teacherClassesApi.create({
         name: name.trim(),
         semester: semester.trim(),
@@ -105,6 +123,8 @@ export function TeacherClassesApiPage() {
         min_group_size: Number(minGroupSize),
         max_group_size: Number(maxGroupSize),
         join_mode: joinMode,
+        whitelist_enabled: finalEntries.length > 0 ? whitelistEnabled || extraFromTextarea.length > 0 : whitelistEnabled,
+        whitelist_entries: finalEntries,
       });
     },
     onSuccess: async (created) => {
@@ -117,13 +137,67 @@ export function TeacherClassesApiPage() {
       setMinGroupSize("2");
       setMaxGroupSize("5");
       setFormationDeadline("");
+      setWhitelistEnabled(false);
+      setDraftWhitelistEntries([]);
+      setRosterPasteText("");
+      setRosterNotice(null);
       setFormError(null);
-      await qc.invalidateQueries({ queryKey: ["b-teacher-classes", userId] });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["b-teacher-classes", userId] }),
+        qc.invalidateQueries({ queryKey: ["b-my-courses", userId] }),
+        qc.invalidateQueries({ queryKey: ["c-home-summary"] }),
+      ]);
     },
   });
 
+  const appendParsedEntries = (rawText: string, clearPasteOnSuccess: boolean) => {
+    const parsed = parseWhitelistText(rawText);
+    if (parsed.entries.length === 0) {
+      setRosterNotice({
+        tone: "error",
+        text: tr("未识别到有效的学生记录，请检查格式（至少包含学号或邮箱）"),
+      });
+      return;
+    }
+    const { merged, addedCount, duplicateCount } = mergeWhitelistEntries(
+      draftWhitelistEntries,
+      parsed.entries,
+    );
+    setDraftWhitelistEntries(merged);
+    if (merged.length > 0) {
+      setWhitelistEnabled(true);
+    }
+    if (clearPasteOnSuccess) {
+      setRosterPasteText("");
+    }
+    const skippedTotal = parsed.skippedLines + parsed.duplicateCount + duplicateCount;
+    setRosterNotice({
+      tone: "success",
+      text:
+        skippedTotal > 0
+          ? tr("已加入 {0} 位学生到白名单预览，跳过 {1} 条重复或无效记录", {
+              0: addedCount,
+              1: skippedTotal,
+            })
+          : tr("已加入 {0} 位学生到白名单预览", { 0: addedCount }),
+    });
+  };
+
+  const handleRosterFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const content = await file.text();
+      appendParsedEntries(content, false);
+    } catch {
+      setRosterNotice({ tone: "error", text: tr("读取文件失败，请重试") });
+    }
+  };
+
   const openCreateDrawer = () => {
     setFormError(null);
+    setRosterNotice(null);
     createClass.reset();
     if (semester === "2026春") setSemester(tr("2026春"));
     if (college === "计算机科学与工程学院") setCollege(tr("计算机科学与工程学院"));
@@ -254,6 +328,13 @@ export function TeacherClassesApiPage() {
               <p className="text-xs text-[#047857]">
                 请将下方邀请码或加入链接发送给学生，学生可在「通过邀请码加入课程」页面直接入班。
               </p>
+              {(newlyCreated.whitelist_count ?? 0) > 0 && (
+                <p className="text-xs font-medium text-[#065f46]">
+                  {tr("已导入 {0} 名白名单学生并同步至班级花名册。", {
+                    0: newlyCreated.whitelist_count ?? 0,
+                  })}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Link
@@ -301,7 +382,7 @@ export function TeacherClassesApiPage() {
       >
         <SheetContent
           side="right"
-          className="flex flex-col justify-between sm:max-w-[520px]"
+          className="flex flex-col overflow-hidden sm:max-w-[540px]"
           onEscapeKeyDown={(event) => {
             if (createClass.isPending) event.preventDefault();
           }}
@@ -309,9 +390,9 @@ export function TeacherClassesApiPage() {
             if (createClass.isPending) event.preventDefault();
           }}
         >
-          <form onSubmit={handleSubmit} className="flex h-full flex-col justify-between gap-5">
-            <div className="space-y-4">
-              <SheetHeader className="pr-8">
+          <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+            <div className="shrink-0 space-y-3">
+              <SheetHeader className="mb-3 pr-8">
                 <SheetTitle className="text-base font-semibold text-[var(--gp-ink,#1f2329)]">
                   新建班级
                 </SheetTitle>
@@ -336,8 +417,9 @@ export function TeacherClassesApiPage() {
                   {errorText(createClass.error)}
                 </div>
               )}
+            </div>
 
-              <div className="space-y-3.5">
+            <div className="mt-3 min-h-0 flex-1 space-y-3.5 overflow-y-auto pr-1">
                 <div>
                   <label className={feishuLabel} htmlFor="create-class-name">
                     班级名称
@@ -470,10 +552,148 @@ export function TeacherClassesApiPage() {
                     <option value="approval">教师审批</option>
                   </select>
                 </div>
-              </div>
+
+                <div className="space-y-3 rounded-[10px] border border-[var(--gp-border,#dee0e3)] bg-[var(--gp-surface-subtle,#f8f9fa)] p-3.5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-xs font-semibold text-[var(--gp-ink,#1f2329)]">
+                        {tr("导入学生花名册与白名单")}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
+                        {tr("导入的学生将自动进入白名单并显示在班级花名册中；现有邀请码功能保留")}
+                      </p>
+                    </div>
+                    <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--gp-border,#dee0e3)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--gp-ink-soft,#4e5969)]">
+                      <input
+                        type="checkbox"
+                        checked={whitelistEnabled}
+                        onChange={(event) => setWhitelistEnabled(event.target.checked)}
+                      />
+                      <span>{tr("启用班级白名单")}</span>
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={rosterFileInputRef}
+                      type="file"
+                      accept=".csv,.txt,text/csv,text/plain"
+                      className="hidden"
+                      onChange={handleRosterFileUpload}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => rosterFileInputRef.current?.click()}
+                    >
+                      <Upload size={13} />
+                      {tr("上传 CSV / TXT")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={downloadWhitelistTemplate}
+                    >
+                      <Download size={13} />
+                      {tr("下载花名册模板")}
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <textarea
+                      rows={3}
+                      aria-label={tr("粘贴学生花名册")}
+                      className={cn(feishuInput, "font-mono text-xs")}
+                      placeholder={tr("每行一位学生，支持：姓名,学号,邮箱 或 学号,姓名")}
+                      value={rosterPasteText}
+                      onChange={(event) => setRosterPasteText(event.target.value)}
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-[var(--gp-muted,#646a73)]">
+                        {tr("支持逗号、制表符或分号分隔，自动去重")}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="tonal"
+                        size="sm"
+                        disabled={!rosterPasteText.trim()}
+                        onClick={() => appendParsedEntries(rosterPasteText, true)}
+                      >
+                        {tr("识别并加入列表")}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {rosterNotice && (
+                    <TeacherFeedbackPill
+                      tone={rosterNotice.tone}
+                      message={rosterNotice.text}
+                      onDismiss={() => setRosterNotice(null)}
+                    />
+                  )}
+
+                  {draftWhitelistEntries.length > 0 && (
+                    <div className="space-y-2 rounded-[8px] border border-[var(--gp-border,#dee0e3)] bg-white p-2.5">
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="gp-tabular font-semibold text-[var(--gp-ink-soft,#4e5969)]">
+                          {tr("待导入白名单 ({0})", { 0: draftWhitelistEntries.length })}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDraftWhitelistEntries([]);
+                            setWhitelistEnabled(false);
+                            setRosterNotice(null);
+                          }}
+                          className="text-[11px] font-medium text-[var(--gp-muted,#646a73)] hover:text-[#d93025]"
+                        >
+                          {tr("清空")}
+                        </button>
+                      </div>
+                      <div className="max-h-36 divide-y divide-[var(--gp-border-subtle,#ebedf0)] overflow-y-auto pr-1">
+                        {draftWhitelistEntries.map((entry, idx) => (
+                          <div
+                            key={`${entry.student_number ?? ""}-${entry.email ?? ""}-${idx}`}
+                            className="flex items-center justify-between gap-2 py-1.5 text-xs"
+                          >
+                            <div className="min-w-0 flex-1 truncate text-[var(--gp-ink,#1f2329)]">
+                              <span className="font-medium">
+                                {entry.name || tr("未填写姓名")}
+                              </span>
+                              {entry.student_number && (
+                                <span className="gp-tabular ml-2 font-mono text-[11px] text-[var(--gp-ink-soft,#4e5969)]">
+                                  {entry.student_number}
+                                </span>
+                              )}
+                              {entry.email && (
+                                <span className="ml-2 text-[11px] text-[var(--gp-muted,#646a73)]">
+                                  {entry.email}
+                                </span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              aria-label={tr("移除该学生")}
+                              onClick={() =>
+                                setDraftWhitelistEntries((prev) =>
+                                  prev.filter((_, itemIdx) => itemIdx !== idx),
+                                )
+                              }
+                              className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[var(--gp-muted,#646a73)] hover:bg-red-50 hover:text-[#d93025]"
+                            >
+                              <X size={12} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
             </div>
 
-            <SheetFooter className="border-t border-[var(--gp-border-subtle,#ebedf0)] pt-4">
+            <SheetFooter className="mt-4 shrink-0 border-t border-[var(--gp-border-subtle,#ebedf0)] pt-4">
               <Button
                 type="button"
                 variant="outline"

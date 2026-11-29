@@ -1,0 +1,269 @@
+/* Lucian UX/UI Prompt #417 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#417 */
+
+/* Collapsible Sidebar Rail (#417 spring rail, edge chevron button, label melt & spring active pill) */
+
+@keyframes u417-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes u417-pop2 {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (min-width: 721px) {
+  .gp-shell .gp-sidebar[data-collapsible="true"] {
+    overflow: visible;
+    /* Lock width during route switches; animate spring width ONLY on user toggle */
+    transition: box-shadow 0.24s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"][data-rail-animating="true"] {
+    transition:
+      width 0.6s cubic-bezier(0.3, 1.3, 0.45, 1),
+      flex-basis 0.6s cubic-bezier(0.3, 1.3, 0.45, 1),
+      box-shadow 0.24s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-sidebar-header {
+    overflow: hidden;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  /* #417 Round Edge Collapse/Expand Toggle Button */
+  .gp-shell .u417-tg {
+    position: absolute;
+    right: -12px;
+    top: 16px;
+    z-index: 35;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--ux-surface, #ffffff);
+    box-shadow:
+      0 0 0 1px var(--ux-line-2, #cbd5e1),
+      0 2px 6px -2px rgba(15, 23, 42, 0.18);
+    color: var(--ux-ink-2, #475569);
+    cursor: pointer;
+    transition:
+      transform 0.5s cubic-bezier(0.3, 1.6, 0.5, 1),
+      color 0.2s,
+      box-shadow 0.2s;
+  }
+
+  .gp-shell .u417-tg:hover {
+    color: var(--ux-accent, #246bfa);
+    box-shadow:
+      0 0 0 1px rgba(36, 107, 250, 0.42),
+      0 6px 14px -4px rgba(36, 107, 250, 0.28);
+    transform: scale(1.12);
+  }
+
+  .gp-shell .u417-tg:active {
+    transform: scale(0.94);
+  }
+
+  .gp-shell .u417-tg svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 0.55s cubic-bezier(0.3, 1.6, 0.5, 1);
+  }
+
+  .gp-shell .gp-sidebar.is-collapsed .u417-tg svg {
+    transform: rotate(180deg);
+  }
+
+  .gp-shell .u417-tg:focus-visible {
+    outline: 2px solid var(--ux-accent, #246bfa);
+    outline-offset: 2px;
+  }
+
+  /* #417 Spring Active Pill & Icon Press Physics */
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav-active-pill {
+    border-radius: 11px;
+    box-shadow: inset 0 0 0 1px rgba(36, 107, 250, 0.14);
+    transition:
+      transform 0.55s cubic-bezier(0.3, 1.45, 0.5, 1),
+      width 0.26s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+      height 0.26s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+      opacity 0.18s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav-active-pill.is-instant {
+    transition: opacity 0.18s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav-link {
+    border-radius: 11px;
+    min-height: 36px;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav-link svg {
+    transition:
+      transform 0.45s var(--ux-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+      color 0.2s;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav-link:active svg {
+    transform: scale(0.85);
+  }
+
+  /* #417 Label Melt-Away & Expand */
+  .gp-shell .gp-sidebar[data-collapsible="true"] .u417-lb {
+    white-space: nowrap;
+    overflow: hidden;
+    transition:
+      opacity 0.3s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) 0.12s,
+      transform 0.45s var(--ux-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) 0.1s,
+      max-width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"]:not([data-rail-animating="true"]) .u417-lb,
+  .gp-shell .gp-sidebar[data-collapsible="true"]:not([data-rail-animating="true"]) .gp-nav-section,
+  .gp-shell .gp-sidebar[data-collapsible="true"]:not([data-rail-animating="true"]) .gp-nav-link {
+    transition: background-color 0.2s var(--ux-ease), color 0.2s var(--ux-ease);
+  }
+
+  /* Collapsed 64px Rail State (shared across Teacher & Student Project Sidebars) */
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed {
+    width: 64px;
+    flex: 0 0 64px;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .u417-lb {
+    max-width: 0;
+    opacity: 0;
+    transform: translateX(-8px);
+    pointer-events: none;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"][data-rail-animating="true"].is-collapsed .u417-lb {
+    transition:
+      opacity 0.15s,
+      transform 0.25s,
+      max-width 0.22s;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-brand {
+    min-height: 52px;
+    width: 100%;
+    justify-content: center;
+    gap: 0;
+    padding: 12px 0;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-project-switcher-wrap {
+    display: none;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav {
+    padding: 10px;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-section,
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-group-toggle {
+    max-height: 0;
+    min-height: 0;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    margin: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-group-shell {
+    grid-template-rows: 1fr;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-group .gp-nav-group-item {
+    opacity: 1;
+    transform: none;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-link,
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-group-items .gp-nav-link {
+    justify-content: center;
+    padding: 0;
+    gap: 0;
+    min-height: 38px;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-link:hover .gp-nav-link-icon {
+    transform: scale(1.08);
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .gp-nav-badge {
+    display: none;
+  }
+
+  /* #417 Rail Badge Pop */
+  .gp-shell .u417-rail-badge {
+    display: none;
+  }
+
+  .gp-shell .gp-sidebar[data-collapsible="true"].is-collapsed .u417-rail-badge {
+    position: absolute;
+    left: 10px;
+    top: -6px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 4px;
+    border-radius: 99px;
+    background: var(--ux-accent, #246bfa);
+    color: #ffffff;
+    font-size: 9px;
+    font-weight: 800;
+    line-height: 15px;
+    box-shadow: 0 0 0 2px var(--ux-surface, #ffffff);
+    animation: u417-pop2 0.5s cubic-bezier(0.3, 1.8, 0.5, 1);
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .gp-shell .u417-tg {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gp-shell .gp-sidebar[data-collapsible="true"],
+  .gp-shell .gp-sidebar[data-collapsible="true"] .gp-nav-active-pill,
+  .gp-shell .gp-sidebar[data-collapsible="true"] .u417-lb,
+  .gp-shell .u417-tg,
+  .gp-shell .u417-tg svg,
+  .gp-shell .u417-rail-badge {
+    transition: none !important;
+    animation: none !important;
+  }
+}

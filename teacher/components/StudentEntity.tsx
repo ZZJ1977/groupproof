@@ -62,7 +62,10 @@ export function StudentEntity({
   onDragEndStudent?: () => void;
 }) {
   const displayName = name || tr("未命名学生");
-  const canDrag = canManage && !inProjectGroup && !busy;
+  const canDrag = canManage && !grouped && fromGroupId === null && !inProjectGroup && !busy;
+  const filteredAssignOptions = grouped
+    ? []
+    : (assignOptions ?? []).filter((opt) => opt.groupId !== null);
   const badgeLabel = grouped
     ? groupName
       ? tr("已组队 · {0}", { 0: groupName })
@@ -157,9 +160,9 @@ export function StudentEntity({
         </div>
       )}
 
-      {canManage && !busy && (assignOptions?.length || onSetLeader) && (
+      {canManage && !busy && (filteredAssignOptions.length > 0 || onSetLeader) && (
         <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--gp-border-subtle,#ebedf0)] pt-2">
-          {assignOptions && assignOptions.length > 0 && onAssignSelect && (
+          {filteredAssignOptions.length > 0 && onAssignSelect && (
             <label className="flex min-w-0 flex-1 items-center gap-1 text-xs text-[var(--gp-ink-soft,#4e5969)]">
               <span className="sr-only">分配到</span>
               <select
@@ -168,13 +171,13 @@ export function StudentEntity({
                 value=""
                 onChange={(event) => {
                   const idx = Number(event.target.value);
-                  if (!Number.isNaN(idx) && assignOptions[idx]) {
-                    onAssignSelect(assignOptions[idx]);
+                  if (!Number.isNaN(idx) && filteredAssignOptions[idx]) {
+                    onAssignSelect(filteredAssignOptions[idx]);
                   }
                 }}
               >
                 <option value="">分配到…</option>
-                {assignOptions.map((opt, index) => (
+                {filteredAssignOptions.map((opt, index) => (
                   <option key={opt.groupId ?? "ungrouped"} value={String(index)}>
                     {opt.label}
                   </option>

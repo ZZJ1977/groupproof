@@ -77,7 +77,8 @@
       "withdrawn": "Withdrawn",
       "not_started": "Not started",
       "archived": "Archived",
-      "expired": "Expired"
+      "expired": "Expired",
+      "ended": "Ended"
     },
     "saveState": {
       "dirty": "Unsaved changes",

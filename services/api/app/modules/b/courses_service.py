@@ -50,7 +50,7 @@ from app.modules.b.courses_schemas import (
     RefDTO,
     SetJoinPolicy,
 )
-from app.modules.b.models import BCourseJoinPolicy, BCourseJoinRequest
+from app.modules.b.models import BCourseJoinPolicy, BCourseJoinRequest, BCourseWhitelistEntry
 from app.modules.c.governance_course_service import resolve_course_invite
 from app.modules.c.governance_models import CourseInvite
 
@@ -99,6 +99,45 @@ def _pending_request(session: Session, user_id: UUID, course_id: UUID) -> BCours
 def join_mode(session: Session, course_id: UUID) -> str:
     policy = session.get(BCourseJoinPolicy, course_id)
     return policy.mode if policy else "direct"
+
+
+def whitelist_enabled(session: Session, course_id: UUID) -> bool:
+    policy = session.get(BCourseJoinPolicy, course_id)
+    return bool(policy.whitelist_enabled) if policy else False
+
+
+def match_whitelist_entry(
+    session: Session, course_id: UUID, user: User
+) -> BCourseWhitelistEntry | None:
+    """Match a user against a course's whitelist by user_id, student_id, or email."""
+    stu_num = (user.student_id or "").strip().lower() or None
+    emails: set[str] = set()
+    if user.email and user.email.strip():
+        emails.add(user.email.strip().lower())
+    binding = session.scalar(
+        select(SchoolEmailBinding).where(
+            SchoolEmailBinding.user_id == user.id,
+            SchoolEmailBinding.verified_at.is_not(None),
+        )
+    )
+    if binding is not None:
+        if binding.school_email and binding.school_email.strip():
+            emails.add(binding.school_email.strip().lower())
+        if binding.school_email_normalized and binding.school_email_normalized.strip():
+            emails.add(binding.school_email_normalized.strip().lower())
+
+    clauses = [BCourseWhitelistEntry.user_id == user.id]
+    if stu_num is not None:
+        clauses.append(func.lower(func.trim(BCourseWhitelistEntry.student_number)) == stu_num)
+    if emails:
+        clauses.append(func.lower(func.trim(BCourseWhitelistEntry.email)).in_(sorted(emails)))
+
+    return session.scalar(
+        select(BCourseWhitelistEntry)
+        .where(BCourseWhitelistEntry.course_id == course_id, or_(*clauses))
+        .order_by(BCourseWhitelistEntry.created_at.asc(), BCourseWhitelistEntry.id.asc())
+        .limit(1)
+    )
 
 
 def teacher_ids(session: Session, course: Course) -> list[UUID]:
@@ -323,7 +362,39 @@ def join(session: Session, user: User, command: JoinCourse, request=None) -> Joi
     if _pending_request(session, user.id, course.id) is not None:
         raise join_pending()
 
-    if join_mode(session, course.id) == "direct":
+    mode = join_mode(session, course.id)
+    wl_enabled = whitelist_enabled(session, course.id)
+    matched_entry = match_whitelist_entry(session, course.id, user)
+
+    if wl_enabled:
+        if matched_entry is not None:
+            matched_entry.user_id = user.id
+            member = CourseMember(course_id=course.id, user_id=user.id, role="student")
+            session.add(member)
+            session.flush()
+            record_audit(
+                session,
+                actor=user,
+                action="course.member.joined",
+                target=("course_member", member.id),
+                course_id=course.id,
+                after={
+                    "user_id": user.id,
+                    "mode": mode,
+                    "whitelist_entry_id": matched_entry.id,
+                },
+                request=request,
+            )
+            return JoinResultDTO(status="joined", course_id=course.id)
+        if mode == "direct":
+            raise ApiError(
+                403,
+                "WHITELIST_REQUIRED",
+                "当前班级已开启白名单限制，您的学号或邮箱不在白名单中，请联系任课教师添加。",
+            )
+    elif mode == "direct":
+        if matched_entry is not None and matched_entry.user_id is None:
+            matched_entry.user_id = user.id
         member = CourseMember(course_id=course.id, user_id=user.id, role="student")
         session.add(member)
         session.flush()
