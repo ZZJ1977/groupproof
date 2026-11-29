@@ -218,7 +218,6 @@ function RegistrationNavigation({ screen }: { screen: number }) {
               href: step.href,
               status: stage?.complete ? "done" : selected ? "current" : step.optional ? "optional" : "todo",
               isCurrent: selected,
-              ariaLabel: t(`steps.${step.labelKey}`),
             };
           })}
         />

@@ -252,7 +252,7 @@ export function LoginForm403({
           </svg>
         </button>
       </form>
-      <p className="u403-live" role="status" aria-live="polite">
+      <p className="u403-live" aria-live="polite">
         {liveStatus}
       </p>
     </div>
