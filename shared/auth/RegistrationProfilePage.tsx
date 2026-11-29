@@ -368,54 +368,56 @@ function RegistrationProfileForm({ txId, profile, loginHref, returnTo }: {
       >
         <DialogContent
           data-testid="student-id-confirm-dialog"
-          className="gp-rainbow-ring max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[24px] border-[#dce6f7] bg-white text-center sm:max-w-[400px]"
+          className="gp-rainbow-ring flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-[24px] border-[#dce6f7] bg-white p-0 text-center sm:max-w-[400px]"
         >
-          <DialogHeader className="items-center text-center">
-            <DialogTitle className="text-[20px] font-extrabold tracking-tight text-[#14213b]">
-              {tr("请确认你的学号")}
-            </DialogTitle>
-            <DialogDescription className="text-[13px] text-[#64748b]">
-              {tr("学号将用于班级花名册匹配与小组协作归属，请核对无误后点击下方 OK 完成注册。")}
-            </DialogDescription>
-          </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+            <DialogHeader className="items-center text-center">
+              <DialogTitle className="text-[20px] font-extrabold tracking-tight text-[#14213b]">
+                {tr("请确认你的学号")}
+              </DialogTitle>
+              <DialogDescription className="text-[13px] text-[#64748b]">
+                {tr("学号将用于班级花名册匹配与小组协作归属，请核对无误后点击下方 OK 完成注册。")}
+              </DialogDescription>
+            </DialogHeader>
 
-          <div className="mx-auto w-full rounded-[16px] border border-[#cfe0fc] bg-[#f5f9ff] px-4 py-3.5">
-            <div className="text-[11.5px] font-semibold text-[#64748b]">{t("studentId")}</div>
-            <div
-              data-testid="student-id-confirm-value"
-              className="gp-tabular mt-1 break-all text-[22px] font-extrabold tracking-tight text-[#1d4ed8]"
-            >
-              {confirmPayload?.studentId}
+            <div className="mx-auto w-full rounded-[16px] border border-[#cfe0fc] bg-[#f5f9ff] px-4 py-3.5">
+              <div className="text-[11.5px] font-semibold text-[#64748b]">{t("studentId")}</div>
+              <div
+                data-testid="student-id-confirm-value"
+                className="gp-tabular mt-1 break-all text-[22px] font-extrabold tracking-tight text-[#1d4ed8]"
+              >
+                {confirmPayload?.studentId}
+              </div>
+              <div className="mt-1 truncate text-[12px] text-[#64748b]">{profile.email}</div>
             </div>
-            <div className="mt-1 truncate text-[12px] text-[#64748b]">{profile.email}</div>
-          </div>
 
-          {confirmPayload && (
-            <OkBurstConfirm022
-              key={`${confirmPayload.studentId}`}
-              ariaLabel={tr("确认学号并完成注册")}
-              disabled={pending}
-              onConfirmed={() => {
-                void executeRegistration(confirmPayload);
-              }}
-            />
-          )}
+            {confirmPayload && (
+              <OkBurstConfirm022
+                key={`${confirmPayload.studentId}`}
+                ariaLabel={tr("确认学号并完成注册")}
+                disabled={pending}
+                onConfirmed={() => {
+                  void executeRegistration(confirmPayload);
+                }}
+              />
+            )}
 
-          <div className="flex justify-center">
-            <button
-              type="button"
-              className="gp-link text-[13px] font-medium"
-              disabled={pending}
-              onClick={() => {
-                setConfirmPayload(null);
-                window.setTimeout(() => {
-                  studentIdInputRef.current?.focus();
-                  studentIdInputRef.current?.select();
-                }, 40);
-              }}
-            >
-              {tr("返回修改学号")}
-            </button>
+            <div className="flex justify-center">
+              <button
+                type="button"
+                className="gp-link text-[13px] font-medium"
+                disabled={pending}
+                onClick={() => {
+                  setConfirmPayload(null);
+                  window.setTimeout(() => {
+                    studentIdInputRef.current?.focus();
+                    studentIdInputRef.current?.select();
+                  }, 40);
+                }}
+              >
+                {tr("返回修改学号")}
+              </button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>

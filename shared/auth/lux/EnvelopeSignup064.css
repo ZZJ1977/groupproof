@@ -2,18 +2,36 @@
 
 .u064-stage {
   position: relative;
-  width: 100%;
+  width: calc(100% + 8px);
+  margin: -4px;
+  padding: 4px;
   overflow: hidden;
 }
 
 .u064-art-wrap {
   position: relative;
-  height: 126px;
-  margin-bottom: 10px;
+  height: 112px;
+  margin-bottom: 8px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
   pointer-events: none;
+}
+
+@media (max-height: 700px) {
+  .u064-art-wrap {
+    height: 88px;
+    margin-bottom: 4px;
+  }
+
+  .u064-art {
+    transform: scale(0.82);
+    transform-origin: center bottom;
+  }
+
+  .u064-stage.sent .u064-art {
+    transform: scale(0.82);
+  }
 }
 
 .u064-art {

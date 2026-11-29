@@ -531,126 +531,128 @@ function RegisterDialog({ open, onOpenChange, onTestEntry, onVerified, locale }:
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="gp-rainbow-ring max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-[24px] border-[#dce6f7] bg-white sm:max-w-[440px]">
-        <DialogHeader>
-          <DialogTitle className="text-[20px] font-extrabold tracking-tight text-[#14213b]">
-            {tr("title")} · {tr("stepOf", { step: tx ? 2 : 1, total: 2 })}
-          </DialogTitle>
-          <DialogDescription className="text-[13px] text-[#64748b]">
-            {tr(tx ? "step2Desc" : "step1Desc")}
-          </DialogDescription>
-        </DialogHeader>
+      <DialogContent className="gp-rainbow-ring flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-[24px] border-[#dce6f7] bg-white p-0 sm:max-w-[440px]">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+          <DialogHeader className="pr-7">
+            <DialogTitle className="text-[20px] font-extrabold tracking-tight text-[#14213b]">
+              {tr("title")} · {tr("stepOf", { step: tx ? 2 : 1, total: 2 })}
+            </DialogTitle>
+            <DialogDescription className="text-[13px] text-[#64748b]">
+              {tr(tx ? "step2Desc" : "step1Desc")}
+            </DialogDescription>
+          </DialogHeader>
 
-        <StepWizard
-          ariaLabel={tr("title")}
-          activeIndex={tx ? 1 : 0}
-          steps={[
-            { id: "email", label: tr("email"), status: tx ? "done" : "current", clickable: Boolean(tx) && !isBusyTransition },
-            { id: "code", label: tr("code"), status: tx ? "current" : "todo", clickable: false },
-          ]}
-          onStepSelect={(index) => {
-            if (index === 0 && tx && !isBusyTransition) resetVerification();
-          }}
-        />
+          <StepWizard
+            ariaLabel={tr("title")}
+            activeIndex={tx ? 1 : 0}
+            steps={[
+              { id: "email", label: tr("email"), status: tx ? "done" : "current", clickable: Boolean(tx) && !isBusyTransition },
+              { id: "code", label: tr("code"), status: tx ? "current" : "todo", clickable: false },
+            ]}
+            onStepSelect={(index) => {
+              if (index === 0 && tx && !isBusyTransition) resetVerification();
+            }}
+          />
 
-        <EnvelopeStage064 phase={tx && envPhase === "idle" ? "sent" : envPhase}>
-          <StepPane step={tx ? 1 : 0}>
-            {!tx && (
-              <form
-                className="space-y-3.5"
-                noValidate
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (email.trim() && !isBusyTransition) sendCode();
-                }}
-              >
-                <EmailHelper264
-                  ref={emailInput}
-                  id="register-school-email"
-                  label={tr("email")}
-                  placeholder={tr("emailPlaceholder")}
-                  value={email}
-                  onChange={(next) => {
-                    setEmail(next);
-                    setError(null);
+          <EnvelopeStage064 phase={tx && envPhase === "idle" ? "sent" : envPhase}>
+            <StepPane step={tx ? 1 : 0}>
+              {!tx && (
+                <form
+                  className="space-y-3.5"
+                  noValidate
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (email.trim() && !isBusyTransition) sendCode();
                   }}
-                  readOnly={isBusyTransition}
-                  hasError={Boolean(error)}
-                  shakeNonce={emailShakeNonce}
-                />
-                {error && <ErrorNote {...error} />}
-                <button
-                  type="submit"
-                  className="u064-b gp-rainbow-ring"
-                  disabled={!email.trim() || isBusyTransition}
                 >
-                  {tr("sendCode")}
-                </button>
-              </form>
-            )}
-
-            {tx && (
-              <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  submitVerifyCode(code);
-                }}
-              >
-                {tx.status === "captured" ? (
-                  <Feedback tone="warning">{tr("captured")}</Feedback>
-                ) : (
-                  <p className="text-center text-[13px] text-[#52627b]" role="status">
-                    {tr("sentTo", { email: tx.email })}
-                  </p>
-                )}
-
-                <OtpCodeInput026
-                  ref={codeInput}
-                  value={code}
-                  onChange={(next) => {
-                    setCode(next);
-                    if (otpStatus === "bad") setOtpStatus("idle");
-                    setError(null);
-                  }}
-                  onComplete={(completed) => submitVerifyCode(completed)}
-                  ariaLabel={tr("code")}
-                  readOnly={isBusyTransition}
-                  status={otpStatus}
-                  badNonce={otpBadNonce}
-                />
-
-                {error && <ErrorNote {...error} />}
-
-                <button
-                  type="submit"
-                  className="u064-b gp-rainbow-ring"
-                  disabled={code.length !== 6 || isBusyTransition}
-                >
-                  {tr("verifyCode")}
-                </button>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    className="u064-link"
-                    disabled={isBusyTransition}
-                    onClick={resetVerification}
-                  >
-                    {tr("changeEmail")}
-                  </button>
-                  <ResendRingButton064
-                    secondsLeft={seconds}
-                    totalSeconds={resendTotalSeconds}
-                    disabled={isBusyTransition}
-                    label={seconds > 0 ? tr("resendWait", { seconds }) : tr("resend")}
-                    onClick={handleResend}
+                  <EmailHelper264
+                    ref={emailInput}
+                    id="register-school-email"
+                    label={tr("email")}
+                    placeholder={tr("emailPlaceholder")}
+                    value={email}
+                    onChange={(next) => {
+                      setEmail(next);
+                      setError(null);
+                    }}
+                    readOnly={isBusyTransition}
+                    hasError={Boolean(error)}
+                    shakeNonce={emailShakeNonce}
                   />
-                </div>
-              </form>
-            )}
-          </StepPane>
-        </EnvelopeStage064>
+                  {error && <ErrorNote {...error} />}
+                  <button
+                    type="submit"
+                    className="u064-b gp-rainbow-ring"
+                    disabled={!email.trim() || isBusyTransition}
+                  >
+                    {tr("sendCode")}
+                  </button>
+                </form>
+              )}
+
+              {tx && (
+                <form
+                  className="space-y-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    submitVerifyCode(code);
+                  }}
+                >
+                  {tx.status === "captured" ? (
+                    <Feedback tone="warning">{tr("captured")}</Feedback>
+                  ) : (
+                    <p className="text-center text-[13px] text-[#52627b]" role="status">
+                      {tr("sentTo", { email: tx.email })}
+                    </p>
+                  )}
+
+                  <OtpCodeInput026
+                    ref={codeInput}
+                    value={code}
+                    onChange={(next) => {
+                      setCode(next);
+                      if (otpStatus === "bad") setOtpStatus("idle");
+                      setError(null);
+                    }}
+                    onComplete={(completed) => submitVerifyCode(completed)}
+                    ariaLabel={tr("code")}
+                    readOnly={isBusyTransition}
+                    status={otpStatus}
+                    badNonce={otpBadNonce}
+                  />
+
+                  {error && <ErrorNote {...error} />}
+
+                  <button
+                    type="submit"
+                    className="u064-b gp-rainbow-ring"
+                    disabled={code.length !== 6 || isBusyTransition}
+                  >
+                    {tr("verifyCode")}
+                  </button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button
+                      type="button"
+                      className="u064-link"
+                      disabled={isBusyTransition}
+                      onClick={resetVerification}
+                    >
+                      {tr("changeEmail")}
+                    </button>
+                    <ResendRingButton064
+                      secondsLeft={seconds}
+                      totalSeconds={resendTotalSeconds}
+                      disabled={isBusyTransition}
+                      label={seconds > 0 ? tr("resendWait", { seconds }) : tr("resend")}
+                      onClick={handleResend}
+                    />
+                  </div>
+                </form>
+              )}
+            </StepPane>
+          </EnvelopeStage064>
+        </div>
       </DialogContent>
     </Dialog>
   );
