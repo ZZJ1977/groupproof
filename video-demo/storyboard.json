@@ -1,0 +1,495 @@
+{
+  "meta": {
+    "title": "GroupProof — Evidence-Driven Group Project Collaboration",
+    "subtitle": "Macau University of Science and Technology (MUST) · Software Engineering Course Project",
+    "durationSec": 166,
+    "fps": 60,
+    "locale": "en",
+    "bgm": false,
+    "viewport": {
+      "width": 1440,
+      "height": 810,
+      "deviceScaleFactor": 2
+    },
+    "recordResolution": "2880x1620",
+    "deliverableResolution": "1920x1080",
+    "audioLoudnessLufs": -14
+  },
+  "introCard": {
+    "id": "intro_card",
+    "durationSec": 3.0,
+    "title": "GroupProof",
+    "tagline": "Evidence-Driven Group Project Collaboration",
+    "subtitle": "Next.js 15 · FastAPI · PostgreSQL 18 · Dual-Model AI",
+    "badge": "Live Demo"
+  },
+  "ethicsLegalCard": {
+    "id": "ethics_legal_card",
+    "durationSec": 6.0,
+    "badge": "Responsible Engineering",
+    "title": "Ethics, Privacy & Legal Governance",
+    "subtitle": "Macau University of Science and Technology (MUST) · Software Engineering",
+    "pillars": [
+      {
+        "key": "privacy",
+        "title": "Data Privacy",
+        "items": [
+          "Scoped Contextual RBAC",
+          "Institutional Email Auth",
+          "Zero Public Exposure"
+        ]
+      },
+      {
+        "key": "ip",
+        "title": "Intellectual Property",
+        "items": [
+          "SHA-256 Evidence Ledger",
+          "Verifiable Commit Attribution",
+          "Transparent Authorship"
+        ]
+      },
+      {
+        "key": "ai_ethics",
+        "title": "AI Ethics & Accountability",
+        "items": [
+          "Human-in-the-Loop Decisions",
+          "Explainable Evidence Citations",
+          "0% Commit-Spam Metric Bias"
+        ]
+      }
+    ]
+  },
+  "chapters": [
+    {
+      "id": "chapter_01_design_system",
+      "number": "01",
+      "title": "Design System",
+      "subtitle": "Dual-Scope Tokens, Button Physics & Accessibility",
+      "accent": "#246bfa",
+      "startSec": 20
+    },
+    {
+      "id": "chapter_02_student_workspace",
+      "number": "02",
+      "title": "Student Workspace",
+      "subtitle": "Tasks, SHA-256 Evidence, Human-in-the-Loop AI & Contribution v2",
+      "accent": "#0369a1",
+      "startSec": 40
+    },
+    {
+      "id": "chapter_03_teacher_workbench",
+      "number": "03",
+      "title": "Teacher 5-Hub Workbench",
+      "subtitle": "MorphNav, Cmd+K Quick Switcher, Team Plaza & TA RBAC",
+      "accent": "#3370ff",
+      "startSec": 95
+    },
+    {
+      "id": "chapter_04_realtime_sync",
+      "number": "04",
+      "title": "Real-Time Sync",
+      "subtitle": "Live Student-to-Teacher Course Attachment & Snapshot Visibility",
+      "accent": "#0f766e",
+      "startSec": 145
+    }
+  ],
+  "comparisonGraphic": {
+    "id": "dual_theme_comparison",
+    "clipId": "clip_02_design_system",
+    "studentTheme": {
+      "scope": ".gp-student-workspace",
+      "accent": "#0369a1",
+      "accentSoft": "#e0f2fe",
+      "radius": "8px",
+      "label": "Student Execution Shell"
+    },
+    "teacherTheme": {
+      "scope": ".gp-teacher-shell",
+      "accent": "#3370ff",
+      "accentSoft": "#e8f0fe",
+      "radius": "12px",
+      "label": "Teacher 5-Hub Workbench"
+    }
+  },
+  "clips": [
+    {
+      "id": "clip_01_login",
+      "title": "Sign-In & Micro-Interactions",
+      "chapter": "intro",
+      "startSec": 0,
+      "endSec": 20,
+      "durationSec": 20,
+      "role": "public",
+      "route": "/login",
+      "voiceover": "GroupProof turns university teamwork into a verifiable engineering trail. On sign-in, an interactive particle wordmark scatters and reassembles. Inside the rainbow-ring card, floating labels lift, the password eye blinks, errors shake cleanly, and submit morphs from spinner to green check—while the rolling globe switches seamlessly across three locales.",
+      "actions": [
+        { "type": "wait", "ms": 600, "note": "Let ParticleWordmark #378 settle" },
+        { "type": "hover", "selector": "canvas", "note": "Scatter and reassemble ParticleWordmark #378" },
+        { "type": "click", "selector": ".u448-b", "note": "Open LanguagePicker #448 and trigger globe roll" },
+        { "type": "click", "selector": ".u448-o[lang=\"en\"]", "note": "Select English locale" },
+        { "type": "type", "selector": ".u403-f:not(.u403-pw) input", "value": "demo-en-lead" },
+        { "type": "type", "selector": ".u403-pw input", "value": "WrongPass123!" },
+        { "type": "click", "selector": ".u403-eye", "note": "Toggle blinking eye password visibility" },
+        { "type": "click", "selector": ".u403-go", "note": "Trigger #403 error shake" },
+        { "type": "wait", "ms": 700 },
+        { "type": "type", "selector": ".u403-pw input", "value": "GroupProof-Demo-2026!", "clear": true },
+        { "type": "click", "selector": ".u403-go", "note": "Morph submit -> spinner -> green check -> /home" }
+      ],
+      "zoomTargets": [
+        { "label": "ParticleWordmark #378", "x": 360, "y": 210, "scale": 1.35, "startOffsetSec": 1.5, "endOffsetSec": 5.5 },
+        { "label": "LoginForm403 #403", "x": 1030, "y": 330, "scale": 1.4, "startOffsetSec": 6.0, "endOffsetSec": 15.0 },
+        { "label": "LanguagePicker #448", "x": 1340, "y": 42, "scale": 1.6, "startOffsetSec": 15.5, "endOffsetSec": 19.5 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "#378", "title": "ParticleWordmark #378", "detail": "Canvas scatter & spring reassemble", "corner": "top-right", "startOffsetSec": 1.5, "endOffsetSec": 6.0 },
+        { "type": "callout", "badgeId": "#403", "title": "LoginForm403 #403", "detail": "Floating labels · blinking eye · error shake · check morph", "corner": "top-right", "startOffsetSec": 6.5, "endOffsetSec": 14.5 },
+        { "type": "callout", "badgeId": "#448", "title": "LanguagePicker #448", "detail": "Rolling globe · 3 locales (zh-Hans / zh-Hant / en)", "corner": "top-right", "startOffsetSec": 15.0, "endOffsetSec": 19.5 }
+      ],
+      "keyboardHud": [
+        { "keys": "Tab", "label": "Focus floating label", "offsetSec": 6.5, "durationSec": 2.0 },
+        { "keys": "Enter", "label": "Submit credentials", "offsetSec": 11.5, "durationSec": 2.0 }
+      ]
+    },
+    {
+      "id": "clip_02_design_system",
+      "title": "UI Design System & Button Physics",
+      "chapter": "01 Design System",
+      "startSec": 20,
+      "endSec": 40,
+      "durationSec": 20,
+      "role": "student",
+      "route": "/home",
+      "secondaryRoutes": ["/teacher/dashboard"],
+      "voiceover": "One shared foundation powers two tailored surfaces: sky-blue .gp-student-workspace for daily execution, and .gp-teacher-shell with twelve-pixel cards and pills for instruction. Every button responds physically—lifting half a pixel on hover, compressing on press, lighting a rainbow ring, and preserving width under loading—with full keyboard focus and reduced-motion support.",
+      "actions": [
+        { "type": "hover", "selector": "button[data-variant=\"default\"]", "note": "Show -0.5px hover lift & .gp-rainbow-ring" },
+        { "type": "pressHold", "selector": "button[data-variant=\"default\"]", "ms": 220, "note": "Show active scale(0.97)" },
+        { "type": "press", "key": "Tab", "note": "Show :focus-visible 2px outline ring" },
+        { "type": "navigate", "route": "/teacher/dashboard", "note": "Contrast .gp-teacher-shell #3370ff & 12px cards/pills" }
+      ],
+      "zoomTargets": [
+        { "label": "Primary Button Physics", "x": 1160, "y": 118, "scale": 1.65, "startOffsetSec": 6.0, "endOffsetSec": 14.0 }
+      ],
+      "overlays": [
+        { "type": "chapter", "badgeId": "01", "title": "Design System", "detail": "Dual-Scope Tokens & Physics", "corner": "top-left", "startOffsetSec": 0.0, "endOffsetSec": 2.5 },
+        { "type": "dual_theme", "badgeId": "Theme Scope", "title": ".gp-student-workspace vs .gp-teacher-shell", "detail": "#0369a1 (8px) vs #3370ff (12px cards/pills)", "corner": "center", "startOffsetSec": 2.5, "endOffsetSec": 8.5 },
+        { "type": "callout", "badgeId": "Button Physics", "title": "Button Physics & A11y", "detail": "hover -0.5px · active 0.97 · .gp-rainbow-ring · preserveWidth · reduced-motion", "corner": "top-right", "startOffsetSec": 9.0, "endOffsetSec": 19.0 }
+      ],
+      "keyboardHud": [
+        { "keys": "Tab", "label": ":focus-visible ring", "offsetSec": 12.0, "durationSec": 2.5 }
+      ]
+    },
+    {
+      "id": "clip_03_student_home",
+      "title": "Student Home & Jelly Action Row",
+      "chapter": "02 Student Workspace",
+      "startSec": 40,
+      "endSec": 52,
+      "durationSec": 12,
+      "role": "student",
+      "route": "/home",
+      "voiceover": "Inside the student workspace, a sliding top-nav indicator frames your active route. An asymmetric jelly thumb glides across quick actions by pointer or arrow keys, stat cards refresh with directional blur, and the account menu springs open.",
+      "actions": [
+        { "type": "hover", "selector": ".u416-tl > button, .u416-tl > a", "index": 0, "note": "Engage JellyActionRow #416" },
+        { "type": "press", "key": "ArrowRight", "note": "Slide #416 asymmetric jelly thumb via keyboard" },
+        { "type": "click", "selector": ".u416-tl > button:has(.gp-refresh-icon)", "note": "Trigger refresh spin + directional blur stat cards" },
+        { "type": "wait", "ms": 700 },
+        { "type": "click", "selector": ".u408-b", "note": "Open AccountMenu408 #408 spring menu" }
+      ],
+      "zoomTargets": [
+        { "label": "JellyActionRow #416", "x": 1150, "y": 118, "scale": 1.5, "startOffsetSec": 2.0, "endOffsetSec": 7.0 },
+        { "label": "AccountMenu408 #408", "x": 1340, "y": 54, "scale": 1.6, "startOffsetSec": 7.5, "endOffsetSec": 11.5 }
+      ],
+      "overlays": [
+        { "type": "chapter", "badgeId": "02", "title": "Student Workspace", "detail": "Execution & Evidence Shell", "corner": "top-left", "startOffsetSec": 0.0, "endOffsetSec": 2.2 },
+        { "type": "callout", "badgeId": "#416", "title": "JellyActionRow #416", "detail": "Asymmetric jelly thumb · refresh spin · directional blur", "corner": "top-right", "startOffsetSec": 2.2, "endOffsetSec": 7.5 },
+        { "type": "callout", "badgeId": "#408", "title": "AccountMenu408 #408", "detail": "Spring popover · keyboard nav · Esc restore", "corner": "bottom-right", "startOffsetSec": 7.8, "endOffsetSec": 11.5 }
+      ],
+      "keyboardHud": [
+        { "keys": "ArrowRight", "label": "Slide #416 jelly thumb", "offsetSec": 2.8, "durationSec": 2.2 }
+      ]
+    },
+    {
+      "id": "clip_04_student_overview",
+      "title": "Project Wizard & Project Overview",
+      "chapter": "02 Student Workspace",
+      "startSec": 52,
+      "endSec": 67,
+      "durationSec": 15,
+      "role": "student",
+      "route": "/courses",
+      "secondaryRoutes": ["/projects/${projectId}"],
+      "voiceover": "Creating a project walks teams through a three-step wizard with animated SVG checkmarks. Inside the unified white sidebar, collapsible groups expand smoothly as the active pill glides into place, while overview metrics lift over spring-underlined segmented tabs.",
+      "actions": [
+        { "type": "navigate", "route": "/projects/new", "fallbackRoute": "/courses/${courseId}/projects/new", "note": "Show StepWizard #042 3-step SVG checkmarks" },
+        { "type": "wait", "ms": 800 },
+        { "type": "navigate", "route": "/projects/${projectId}", "note": "Project Overview with unified white sidebar #412" },
+        { "type": "click", "selector": ".gp-nav-group-toggle", "index": 1, "note": "Toggle #412 collapsible sidebar group (0fr->1fr)" },
+        { "type": "hover", "selector": ".gp-stat", "index": 0, "note": "Stat hover-lift (-2px)" },
+        { "type": "click", "selector": ".gp-segmented-item", "index": 1, "note": "Segmented pill spring underline" }
+      ],
+      "zoomTargets": [
+        { "label": "StepWizard #042", "x": 720, "y": 195, "scale": 1.4, "startOffsetSec": 0.5, "endOffsetSec": 4.8 },
+        { "label": "Unified Sidebar #412", "x": 120, "y": 290, "scale": 1.45, "startOffsetSec": 5.2, "endOffsetSec": 10.0 },
+        { "label": "Segmented Pill Tabs", "x": 520, "y": 350, "scale": 1.45, "startOffsetSec": 10.2, "endOffsetSec": 14.5 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "#042", "title": "StepWizard #042", "detail": "3-step progress track + SVG checkmarks", "corner": "top-right", "startOffsetSec": 0.5, "endOffsetSec": 5.0 },
+        { "type": "callout", "badgeId": "#412", "title": "Unified Sidebar #412", "detail": "0fr→1fr collapsible groups · gliding gp-nav-active-pill", "corner": "top-right", "startOffsetSec": 5.5, "endOffsetSec": 14.5 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_05_student_tasks_evidence",
+      "title": "Tasks, Evidence & Human-in-the-Loop AI",
+      "chapter": "02 Student Workspace",
+      "startSec": 67,
+      "endSec": 80,
+      "durationSec": 13,
+      "role": "student",
+      "route": "/projects/${projectId}/tasks?view=board",
+      "secondaryRoutes": [
+        "/projects/${projectId}/tasks?view=list",
+        "/projects/${projectId}/github",
+        "/projects/${projectId}/evidence",
+        "/projects/${projectId}/tasks/${pendingVerificationTaskId}/verification"
+      ],
+      "voiceover": "List and Kanban boards share one live task model—where reaching one hundred percent progress never auto-submits. Multi-branch GitHub commits, Feishu AI insights, and SHA-256 files feed DeepSeek criterion checks, always gated by mandatory human confirmation.",
+      "actions": [
+        { "type": "wait", "ms": 700, "note": "Kanban board view" },
+        { "type": "navigate", "route": "/projects/${projectId}/tasks?view=list", "note": "Shared Task model in List view" },
+        { "type": "navigate", "route": "/projects/${projectId}/github", "note": "Multi-branch GitHub AI commit summaries" },
+        { "type": "navigate", "route": "/projects/${projectId}/evidence", "note": "Candidate & formal evidence + SHA-256 chain" },
+        { "type": "navigate", "route": "/projects/${projectId}/tasks/${pendingVerificationTaskId}/verification", "note": "DeepSeek criterion review + mandatory human confirmation" }
+      ],
+      "zoomTargets": [
+        { "label": "Task Board & Invariant", "x": 760, "y": 310, "scale": 1.3, "startOffsetSec": 0.5, "endOffsetSec": 4.2 },
+        { "label": "AI Verification & Human Confirm", "x": 820, "y": 440, "scale": 1.4, "startOffsetSec": 8.5, "endOffsetSec": 12.8 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "Invariant", "title": "100% Progress ≠ Auto-Submit", "detail": "List & Kanban share one live Task model", "corner": "top-right", "startOffsetSec": 0.5, "endOffsetSec": 4.5 },
+        { "type": "callout", "badgeId": "AI + SHA-256", "title": "Human-in-the-Loop AI", "detail": "deepseek-v3.2 criterion review · mandatory owner confirmation", "corner": "top-right", "startOffsetSec": 5.0, "endOffsetSec": 12.5 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_06_student_contrib_report",
+      "title": "Contribution v2 & 7-Chapter Report",
+      "chapter": "02 Student Workspace",
+      "startSec": 80,
+      "endSec": 95,
+      "durationSec": 15,
+      "role": "student",
+      "route": "/projects/${projectId}/contribution",
+      "secondaryRoutes": ["/projects/${projectId}/reports"],
+      "voiceover": "Contribution analytics v2 toggles between Formal Weight and Active Reference. Its five-dimension chart makes academic integrity explicit: raw commit counts and chat messages carry zero percent weight. Freeze a snapshot, then generate and export a seven-chapter Gemini report.",
+      "actions": [
+        { "type": "click", "selector": "[data-testid=\"contribution-distribution-bar\"] .gp-segmented-item", "index": 1, "note": "Toggle to Active Reference" },
+        { "type": "wait", "ms": 700 },
+        { "type": "click", "selector": "[data-testid=\"contribution-distribution-bar\"] .gp-segmented-item", "index": 0, "note": "Toggle back to Formal Weight" },
+        { "type": "scroll", "y": 420, "note": "Show 5-dimension comparison chart (0% commit/chat weight)" },
+        { "type": "wait", "ms": 900 },
+        { "type": "navigate", "route": "/projects/${projectId}/reports", "note": "Show 7-chapter AI report & MD/DOCX/PDF export menu" }
+      ],
+      "zoomTargets": [
+        { "label": "Formal vs Active Toggle", "x": 1120, "y": 295, "scale": 1.45, "startOffsetSec": 0.8, "endOffsetSec": 4.5 },
+        { "label": "5-Dim 0% Commit Weight", "x": 740, "y": 500, "scale": 1.35, "startOffsetSec": 4.8, "endOffsetSec": 9.5 },
+        { "label": "7-Chapter Export", "x": 1150, "y": 135, "scale": 1.5, "startOffsetSec": 10.0, "endOffsetSec": 14.5 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "0% Weight", "title": "0% Commit-Spam Weight", "detail": "formal-task-weight-cross-task-equal-split-v2 · 5-dim chart", "corner": "top-right", "startOffsetSec": 1.0, "endOffsetSec": 9.0 },
+        { "type": "callout", "badgeId": "Report AI", "title": "7-Chapter Gemini Report", "detail": "gemini-2.5-flash · MD / DOCX / PDF export", "corner": "top-right", "startOffsetSec": 9.5, "endOffsetSec": 14.5 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_07_teacher_dashboard_cmdk",
+      "title": "Teacher Dashboard, Collapsible Rail & Cmd+K",
+      "chapter": "03 Teacher 5-Hub Workbench",
+      "startSec": 95,
+      "endSec": 107,
+      "durationSec": 12,
+      "role": "teacher",
+      "route": "/teacher/dashboard",
+      "secondaryRoutes": ["/teacher/courses/${courseId}"],
+      "voiceover": "Teachers manage every class from one cross-course dashboard. Toggle the two-bar-to-X control to collapse the sidebar rail from two hundred twenty-four pixels to sixty-four, or press Command-K for spring-highlighted switching across recent targets.",
+      "actions": [
+        { "type": "wait", "ms": 600 },
+        { "type": "click", "selector": ".lux-burger-btn", "note": "Collapse teacher sidebar rail 224px -> 64px (#412)" },
+        { "type": "wait", "ms": 650 },
+        { "type": "click", "selector": ".lux-burger-btn", "note": "Expand teacher sidebar rail 64px -> 224px" },
+        { "type": "press", "key": "Meta+k", "note": "Open Cmd+K TeacherQuickSwitcher #429" },
+        { "type": "wait", "ms": 500 },
+        { "type": "press", "key": "ArrowDown", "note": "Move spring highlight across 3 recent items" },
+        { "type": "press", "key": "Escape" },
+        { "type": "navigate", "route": "/teacher/courses/${courseId}" }
+      ],
+      "zoomTargets": [
+        { "label": "Rail 224px <-> 64px", "x": 140, "y": 140, "scale": 1.5, "startOffsetSec": 2.0, "endOffsetSec": 6.0 },
+        { "label": "Cmd+K QuickSwitcher #429", "x": 720, "y": 320, "scale": 1.35, "startOffsetSec": 6.5, "endOffsetSec": 11.5 }
+      ],
+      "overlays": [
+        { "type": "chapter", "badgeId": "03", "title": "Teacher 5-Hub Workbench", "detail": "Cross-Class Command & Governance", "corner": "top-left", "startOffsetSec": 0.0, "endOffsetSec": 2.2 },
+        { "type": "callout", "badgeId": "#412", "title": "Collapsible Rail #412", "detail": "224px ↔ 64px · two-bar-to-X glyph", "corner": "top-right", "startOffsetSec": 2.2, "endOffsetSec": 6.2 },
+        { "type": "callout", "badgeId": "#429", "title": "TeacherQuickSwitcher #429", "detail": "Cmd+K · 3 recent items · spring highlight", "corner": "top-right", "startOffsetSec": 6.5, "endOffsetSec": 11.5 }
+      ],
+      "keyboardHud": [
+        { "keys": "Cmd+K", "label": "Quick Switcher", "offsetSec": 6.5, "durationSec": 2.5 },
+        { "keys": "Esc", "label": "Close dialog", "offsetSec": 10.0, "durationSec": 1.5 }
+      ]
+    },
+    {
+      "id": "clip_08_teacher_morphnav_toast",
+      "title": "5-Hub MorphNav #354 & Invite Toast #435",
+      "chapter": "03 Teacher 5-Hub Workbench",
+      "startSec": 107,
+      "endSec": 120,
+      "durationSec": 13,
+      "role": "teacher",
+      "route": "/teacher/courses/${courseId}",
+      "secondaryRoutes": ["/teacher/courses/${courseId}/groups"],
+      "voiceover": "Across the five-hub MorphNav, a glass pill and diamond caret glide over routes as pages slide directionally left or right. Rapid clicks on Copy Invite stack up to three spring toast cards with hover-paused timers and swipe-to-dismiss.",
+      "actions": [
+        { "type": "hover", "selector": ".u354-tab", "index": 1, "note": "Morph glass pill + diamond caret on hover" },
+        { "type": "wait", "ms": 350 },
+        { "type": "hover", "selector": ".u354-tab", "index": 3 },
+        { "type": "click", "selector": ".u354-tab", "index": 1, "note": "Directional slide to Groups hub" },
+        { "type": "wait", "ms": 450 },
+        { "type": "click", "selector": ".u435-tr", "note": "Toast 1" },
+        { "type": "wait", "ms": 180 },
+        { "type": "click", "selector": ".u435-tr", "note": "Toast 2" },
+        { "type": "wait", "ms": 180 },
+        { "type": "click", "selector": ".u435-tr", "note": "Toast 3 — full 3-card #435 spring stack" },
+        { "type": "hover", "selector": ".u435-rg", "note": "Expand stack & pause progress timer" }
+      ],
+      "zoomTargets": [
+        { "label": "MorphNav #354", "x": 520, "y": 95, "scale": 1.55, "startOffsetSec": 0.5, "endOffsetSec": 6.0 },
+        { "label": "CopyInviteToast #435", "x": 1240, "y": 730, "scale": 1.55, "startOffsetSec": 6.5, "endOffsetSec": 12.8 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "#354", "title": "5-Hub MorphNav #354", "detail": "Glass pill · diamond caret · directional page slide", "corner": "top-right", "startOffsetSec": 0.5, "endOffsetSec": 6.2 },
+        { "type": "callout", "badgeId": "#435", "title": "CopyInviteToast #435", "detail": "3-card spring stack · hover pause · swipe / manage", "corner": "top-right", "startOffsetSec": 6.5, "endOffsetSec": 12.5 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_09_teacher_team_plaza",
+      "title": "Team Plaza #424 & Roster Drawer",
+      "chapter": "03 Teacher 5-Hub Workbench",
+      "startSec": 120,
+      "endSec": 135,
+      "durationSec": 15,
+      "role": "teacher",
+      "route": "/teacher/courses/${courseId}/groups",
+      "voiceover": "Team Plaza pairs a vertical ungrouped pool with an expandable horizontal team matrix—rotating plus icons into minus to reveal members and gold leader crowns. Dragging an ungrouped student lights a blue drop ring under strict join-only rules alongside instant profile drawers.",
+      "actions": [
+        { "type": "click", "selector": ".u424-q", "index": 0, "note": "Expand first #424 team card (+ rotates to - revealing gold Crown)" },
+        { "type": "wait", "ms": 500 },
+        { "type": "drag", "sourceSelector": "[data-testid^=\"student-entity-\"]", "targetSelector": "[data-testid^=\"team-card-\"]", "targetIndex": 1, "note": "Drag ungrouped student into Team Nova (.is-drop-ok glow)" },
+        { "type": "wait", "ms": 700 },
+        { "type": "click", "selector": "[data-testid=\"teacher-roster-toggle\"]", "fallbackSelector": "button:has-text(\"Roster\")", "note": "Open Class Roster & Student Profile drawer" }
+      ],
+      "zoomTargets": [
+        { "label": "TeamMatrix #424", "x": 850, "y": 330, "scale": 1.35, "startOffsetSec": 0.8, "endOffsetSec": 9.5 },
+        { "label": "Roster Drawer", "x": 1240, "y": 320, "scale": 1.35, "startOffsetSec": 10.0, "endOffsetSec": 14.5 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "#424", "title": "Team Plaza #424", "detail": "Vertical pool + expandable matrix · gold leader Crown · .is-drop-ok join-only", "corner": "top-right", "startOffsetSec": 0.5, "endOffsetSec": 14.5 }
+      ],
+      "keyboardHud": [
+        { "keys": "Drag", "label": "Join-only team drop", "offsetSec": 5.0, "durationSec": 3.0 }
+      ]
+    },
+    {
+      "id": "clip_10_teacher_actions_staff",
+      "title": "Approvals, Projects & TA Granular RBAC",
+      "chapter": "03 Teacher 5-Hub Workbench",
+      "startSec": 135,
+      "endSec": 145,
+      "durationSec": 10,
+      "role": "teacher",
+      "route": "/teacher/courses/${courseId}/actions",
+      "secondaryRoutes": [
+        "/teacher/courses/${courseId}/projects",
+        "/teacher/courses/${courseId}/staff"
+      ],
+      "voiceover": "Red notification badges route pending joins to width-locked confirmation dialogs. Teachers inspect class-wide risk and progress at a glance, and grant read-only TAs six granular permission switches.",
+      "actions": [
+        { "type": "wait", "ms": 700, "note": "Show pending join badge & TeacherConfirmDialog action" },
+        { "type": "navigate", "route": "/teacher/courses/${courseId}/projects", "note": "Class-wide risk & progress overview" },
+        { "type": "wait", "ms": 700 },
+        { "type": "navigate", "route": "/teacher/courses/${courseId}/staff", "note": "TA default read-only + 6 granular permission switches" }
+      ],
+      "zoomTargets": [
+        { "label": "Pending Badge & Approvals", "x": 540, "y": 110, "scale": 1.45, "startOffsetSec": 0.5, "endOffsetSec": 3.5 },
+        { "label": "TA 6 Permission Switches", "x": 900, "y": 390, "scale": 1.35, "startOffsetSec": 6.5, "endOffsetSec": 9.8 }
+      ],
+      "overlays": [
+        { "type": "callout", "badgeId": "RBAC", "title": "Approvals & 6 TA Switches", "detail": "TeacherConfirmDialog · preserveWidth · default read-only TA", "corner": "top-right", "startOffsetSec": 0.5, "endOffsetSec": 9.5 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_11_realtime_sync",
+      "title": "Real-Time Student → Teacher Sync",
+      "chapter": "04 Real-Time Sync",
+      "startSec": 145,
+      "endSec": 154,
+      "durationSec": 9,
+      "role": "sync",
+      "route": "/projects/${independentProjectId}",
+      "secondaryRoutes": ["/teacher/courses/${courseId}/projects"],
+      "voiceover": "Attach a standalone project to a course or freeze a contribution snapshot—and the updated team, evidence, and metrics appear immediately in the teacher workbench.",
+      "actions": [
+        { "type": "click", "selector": "button:has-text(\"Attach to Course\")", "note": "Open AttachCourseControl dialog on Campus Route Planner" },
+        { "type": "wait", "ms": 400 },
+        { "type": "click", "selector": "[role=\"dialog\"] button[type=\"submit\"], [role=\"dialog\"] button:has-text(\"Confirm\")", "note": "Attach standalone project to CS301-EN-DEMO" },
+        { "type": "wait", "ms": 600 },
+        { "type": "navigateAsTeacher", "route": "/teacher/courses/${courseId}/projects", "note": "Verify Campus Route Planner appears live in Teacher workspace" }
+      ],
+      "zoomTargets": [
+        { "label": "Attach to Course Sync", "x": 720, "y": 360, "scale": 1.35, "startOffsetSec": 0.5, "endOffsetSec": 4.8 },
+        { "label": "Live in Teacher Hub", "x": 760, "y": 380, "scale": 1.35, "startOffsetSec": 5.0, "endOffsetSec": 8.8 }
+      ],
+      "overlays": [
+        { "type": "chapter", "badgeId": "04", "title": "Real-Time Sync", "detail": "POST /projects/{id}/attach-course → Live Teacher View", "corner": "top-left", "startOffsetSec": 0.0, "endOffsetSec": 2.2 },
+        { "type": "callout", "badgeId": "Live Sync", "title": "PostgreSQL + React Query", "detail": "Standalone project & contribution snapshot immediately visible", "corner": "top-right", "startOffsetSec": 2.5, "endOffsetSec": 8.5 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_12_outro",
+      "title": "Course Capstone Outro",
+      "chapter": "outro",
+      "startSec": 154,
+      "endSec": 160,
+      "durationSec": 6,
+      "role": "outro",
+      "route": "overlay://outro",
+      "voiceover": "GroupProof: Macau University of Science and Technology, Software Engineering course project. Transparent, traceable, live.",
+      "actions": [],
+      "zoomTargets": [],
+      "overlays": [
+        { "type": "outro", "badgeId": "Outro", "title": "Macau University of Science and Technology (MUST) · Software Engineering Course Project", "detail": "Live Demo · Engineering KPIs (outro-config.json)", "corner": "center", "startOffsetSec": 0.0, "endOffsetSec": 6.0 }
+      ],
+      "keyboardHud": []
+    },
+    {
+      "id": "clip_13_ethics_legal",
+      "title": "Ethics, Privacy & Legal Governance",
+      "chapter": "Ethics & Legal",
+      "startSec": 160,
+      "endSec": 166,
+      "durationSec": 6.0,
+      "role": "ethics_legal",
+      "route": null,
+      "voiceover": "Built responsibly, protecting data privacy, verifying authorship, and keeping humans accountable.",
+      "actions": [],
+      "zoomTargets": [],
+      "overlays": [
+        { "type": "ethics_legal", "badgeId": "ETHICS", "title": "Ethics, Privacy & Legal Governance", "detail": "Data Privacy · Intellectual Property · AI Accountability", "corner": "center", "startOffsetSec": 0.0, "endOffsetSec": 6.0 }
+      ],
+      "keyboardHud": []
+    }
+  ]
+}
