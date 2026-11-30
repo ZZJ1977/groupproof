@@ -1712,5 +1712,21 @@
   "高权限操作采用追加式审计，保留操作者、原因、时间与对象；系统日志不能覆盖历史。": "High-privilege actions use append-only audit, keeping actor, reason, time and object; system logs can't overwrite history.",
   "默认分支": "Default branch",
   "（已撤销）": " (revoked)",
-  "（请求编号：{0}）": " (request ID: {0})"
+  "（请求编号：{0}）": " (request ID: {0})",
+  "学生管理": "Students",
+  "教师管理": "Teachers & Staff",
+  "新增教师账号": "Add teacher account",
+  "新增学生账号": "Add student account",
+  "教师管理视图": "Teacher management views",
+  "教师与管理员": "Teachers & Admins",
+  "入驻审核": "Onboarding Reviews",
+  "搜索教职": "Search staff",
+  "搜索学生": "Search students",
+  "姓名或学校邮箱": "Name or school email",
+  "教职角色": "Staff role",
+  "全部教职": "All staff",
+  "快捷教职筛选": "Quick staff role filter",
+  "教职目录摘要": "Staff directory summary",
+  "学生目录摘要": "Student directory summary",
+  "教师 / 管理员": "Teacher / Admin"
 }

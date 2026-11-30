@@ -404,7 +404,7 @@ export function AdminDashboardPage() {
               icon={Users}
             />
           </Link>
-          <Link href="/admin/teacher-verifications" className={styles.kpiLink}>
+          <Link href="/admin/teacher-verifications?tab=reviews" className={styles.kpiLink}>
             <Metric
               label="待审核教师"
               value={queues ? queues.pending_teacher_applications : loading ? "…" : "—"}
@@ -657,7 +657,7 @@ export function AdminDashboardPage() {
 
         <Box title="治理待办与异常提醒">
           <div className={`${styles.panelBody} ${styles.overviewTodoList}`}>
-            <Link href="/admin/teacher-verifications" className={styles.overviewTodoItem}>
+            <Link href="/admin/teacher-verifications?tab=reviews" className={styles.overviewTodoItem}>
               <span className="flex items-center gap-2.5 min-w-0">
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600"><UserCheck size={16} /></span>
                 <span className="min-w-0">
@@ -933,7 +933,7 @@ export function AdminDashboardPage() {
               <StackedSummaryBar
                 title="用户角色"
                 href="/admin/users"
-                linkLabel="用户管理"
+                linkLabel="学生管理"
                 items={roleItems}
                 total={users?.total ?? 0}
                 footer={

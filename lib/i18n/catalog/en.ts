@@ -4529,6 +4529,22 @@ const catalog: Record<string, string> = {
  "高频模型排行": "Top models",
  "默认": "Default",
  "（GH {0} / 飞书 {1}）": " (GH {0} / Feishu {1})",
- "（失败 {0}）": " ({0} failed)"
+ "（失败 {0}）": " ({0} failed)",
+ "学生管理": "Students",
+ "教师管理": "Teachers & Staff",
+ "新增教师账号": "Add teacher account",
+ "新增学生账号": "Add student account",
+ "教师管理视图": "Teacher management views",
+ "教师与管理员": "Teachers & Admins",
+ "入驻审核": "Onboarding Reviews",
+ "搜索教职": "Search staff",
+ "搜索学生": "Search students",
+ "姓名或学校邮箱": "Name or school email",
+ "教职角色": "Staff role",
+ "全部教职": "All staff",
+ "快捷教职筛选": "Quick staff role filter",
+ "教职目录摘要": "Staff directory summary",
+ "学生目录摘要": "Student directory summary",
+ "教师 / 管理员": "Teacher / Admin"
 };
 export default catalog;

@@ -88,6 +88,23 @@ function emailStatusLabel(verified: boolean) {
 function isIdentityUser(row: IdentityAdminUser | IdentityTeacherApplication): row is IdentityAdminUser {
   return "roles" in row;
 }
+function isStaffUser(user: IdentityAdminUser): boolean {
+  return user.roles.some((r) => r === "teacher" || r === "ta" || r === "admin");
+}
+function userSubtitle(user: IdentityAdminUser): string {
+  if (!isStaffUser(user)) {
+    return user.studentId || tr("未填写学号");
+  }
+  if (user.schoolEmail) {
+    return `@${user.schoolEmail.split("@")[0]}`;
+  }
+  return user.roles.length ? user.roles.map((r) => tr(roleLabel(r))).join(" / ") : tr("未分配");
+}
+function sortTimestamp(value?: string | null): number {
+  if (!value) return 0;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
 function message(error: unknown, context: "action" | "read" | "form" = "action") {
   let text = "暂不能确认操作结果，请检查输入并刷新核对后重试。";
   let retryAfter: number | null = null;
@@ -112,32 +129,97 @@ function recordVersion(row: IdentityAdminUser | IdentityTeacherApplication) {
 export function IdentityAdminApiPage({ teachers = false }: { teachers?: boolean }) {
   const { userId } = useWorkspace();
   const { query } = useUrlQuery();
-  const scope = teachers ? `${teacherStatus(query.get("status"))}:${normalizedPage(query.get("page"))}:${query.get("q") ?? ""}` : "directory";
-  return <IdentityAdminContent key={`${userId}:${teachers}:${scope}`} teachers={teachers} userId={userId} />;
+  const rawTab = query.get("tab");
+  const rawStatus = query.get("status");
+  const teacherTab: "accounts" | "reviews" = !teachers
+    ? "accounts"
+    : rawTab === "reviews" || (!rawTab && Boolean(rawStatus && ["pending", "approved", "rejected", "all"].includes(rawStatus)))
+      ? "reviews"
+      : "accounts";
+  const scope =
+    teachers && teacherTab === "reviews"
+      ? `reviews:${teacherStatus(rawStatus)}:${normalizedPage(query.get("page"))}:${query.get("q") ?? ""}`
+      : teachers
+        ? "staff-accounts"
+        : "student-directory";
+  return <IdentityAdminContent key={`${userId}:${teachers}:${scope}`} teachers={teachers} teacherTab={teacherTab} userId={userId} />;
 }
 
-function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId: string }) {
+function IdentityAdminContent({ teachers, teacherTab, userId }: { teachers: boolean; teacherTab: "accounts" | "reviews"; userId: string }) {
+  const isReviews = teachers && teacherTab === "reviews";
+  const isStaffAccounts = teachers && teacherTab === "accounts";
+  const isStudentAccounts = !teachers;
   const [accessBlocked, setAccessBlocked] = useState(false);
   const { query, updateQuery } = useUrlQuery();
   const page = normalizedPage(query.get("page"));
   const pageSize = normalizedPageSize(query.get("pageSize"));
   const applicationStatus = teacherStatus(query.get("status"));
   const teacherQ = query.get("q") ?? "";
+  const rawRole = query.get("role") ?? "";
+  const staffRole = ["teacher", "ta", "admin"].includes(rawRole) ? (rawRole as "teacher" | "ta" | "admin") : "";
   const filters = new URLSearchParams({ page: String(page) });
-  if (!teachers) {
+  if (!isReviews) {
     if (pageSize !== 10) filters.set("pageSize", String(pageSize));
-    for (const key of ["q", "role", "status", "college", "emailVerified"]) {
+    if (isStudentAccounts) {
+      filters.set("role", "student");
+    } else if (staffRole) {
+      filters.set("role", staffRole);
+    }
+    for (const key of ["q", "status", "college", "emailVerified"]) {
       const val = query.get(key);
       if (val) filters.set(key, val);
     }
   }
 
+  const pendingReviewsBadge = useQuery({
+    queryKey: ["c-identity-admin-pending-teachers-count", userId],
+    queryFn: () => cIdentityClient.applications(1, "pending", { pageSize: 1 }),
+    enabled: teachers && !accessBlocked,
+    staleTime: 15_000,
+    retry: false,
+  });
+  const pendingReviewCount = pendingReviewsBadge.data?.total ?? 0;
+
   const result = useQuery<IdentityAdminPage<IdentityAdminUser | IdentityTeacherApplication>>({
-    queryKey: ["c-identity-admin", userId, teachers, filters.toString(), applicationStatus, teacherQ],
-    queryFn: () =>
-      teachers
-        ? cIdentityClient.applications(page, applicationStatus, { q: teacherQ.trim() || undefined })
-        : cIdentityClient.users(filters),
+    queryKey: ["c-identity-admin", userId, teachers, teacherTab, filters.toString(), staffRole, applicationStatus, teacherQ],
+    queryFn: async () => {
+      if (isReviews) {
+        return cIdentityClient.applications(page, applicationStatus, { q: teacherQ.trim() || undefined });
+      }
+      if (isStaffAccounts && !staffRole) {
+        const pages = await Promise.all(
+          (["teacher", "ta", "admin"] as const).map((r) => {
+            const params = new URLSearchParams({ page: "1", pageSize: "100", role: r });
+            for (const key of ["q", "status", "college", "emailVerified"]) {
+              const val = query.get(key);
+              if (val) params.set(key, val);
+            }
+            return cIdentityClient.users(params);
+          }),
+        );
+        const byId = new Map<string, IdentityAdminUser>();
+        for (const p of pages) {
+          for (const item of p.items) {
+            if (!byId.has(item.id)) byId.set(item.id, item);
+          }
+        }
+        const merged = Array.from(byId.values()).sort((a, b) => {
+          const loginDiff = sortTimestamp(b.lastLoginAt) - sortTimestamp(a.lastLoginAt);
+          if (loginDiff !== 0) return loginDiff;
+          const createdDiff = sortTimestamp(b.createdAt) - sortTimestamp(a.createdAt);
+          if (createdDiff !== 0) return createdDiff;
+          return a.name.localeCompare(b.name);
+        });
+        const start = (page - 1) * pageSize;
+        return {
+          items: merged.slice(start, start + pageSize),
+          total: merged.length,
+          page,
+          pageSize,
+        };
+      }
+      return cIdentityClient.users(filters);
+    },
     enabled: !accessBlocked,
     staleTime: 0,
     gcTime: 0,
@@ -150,6 +232,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState("");
   const [createFieldErrors, setCreateFieldErrors] = useState<Record<string, string>>({});
+  const [createIdentity, setCreateIdentity] = useState<"student" | "teacher">(teachers ? "teacher" : "student");
   const [pending, setPending] = useState(false);
   const [creating, setCreating] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
@@ -163,7 +246,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   const locked = useRef(false);
   const selectedTriggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const selectedId = teachers ? selectedIdState : query.get("user");
+  const selectedId = isReviews ? selectedIdState : query.get("user");
   const selected = data?.items.find((row) => row.id === selectedId);
   const selectionChanged = Boolean(selected && recordVersion(selected) !== acknowledgedVersion);
 
@@ -171,7 +254,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   const user360 = useQuery({
     queryKey: ["admin-user-360", userId, selected?.id],
     queryFn: () => governanceClient.workbenchUserProfile(selected!.id),
-    enabled: Boolean(!teachers && selected && isUuidString(selected.id) && !accessBlocked),
+    enabled: Boolean(!isReviews && selected && isUuidString(selected.id) && !accessBlocked),
     staleTime: 15_000,
     retry: false,
   });
@@ -179,33 +262,33 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   useEffect(() => {
     if (!accessBlocked && result.error instanceof ApiError && [401, 403].includes(result.error.status)) {
       setAccessBlocked(true);
-      if (teachers) setSelectedIdState(null);
+      if (isReviews) setSelectedIdState(null);
       else if (query.get("user")) updateQuery({ user: null });
       setAcknowledgedVersion(null);
       setReason("");
       setConflict(false);
       setFeedback("");
     }
-  }, [accessBlocked, result.error, teachers, query, updateQuery]);
+  }, [accessBlocked, result.error, isReviews, query, updateQuery]);
 
   useEffect(() => {
     if (!result.isError || !selectedId || (result.error instanceof ApiError && [401, 403].includes(result.error.status))) return;
-    if (teachers) setSelectedIdState(null);
+    if (isReviews) setSelectedIdState(null);
     else updateQuery({ user: null });
     setAcknowledgedVersion(null);
     setReason("");
     setConflict(false);
-  }, [result.error, result.isError, selectedId, teachers, updateQuery]);
+  }, [result.error, result.isError, selectedId, isReviews, updateQuery]);
 
   useEffect(() => {
-    if (!teachers && data && selectedId && !selected) {
+    if (!isReviews && data && selectedId && !selected) {
       updateQuery({ user: null });
       setAcknowledgedVersion(null);
       setReason("");
       setConflict(false);
       setFeedback("这条记录不在当前结果中，请调整筛选后重试。");
     }
-  }, [data, selected, selectedId, teachers, updateQuery]);
+  }, [data, selected, selectedId, isReviews, updateQuery]);
 
   useEffect(() => {
     if (selected && acknowledgedVersion === null) setAcknowledgedVersion(recordVersion(selected));
@@ -219,7 +302,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   }, [selected, reason]);
 
   function clearSelection() {
-    if (teachers) setSelectedIdState(null);
+    if (isReviews) setSelectedIdState(null);
     else updateQuery({ user: null });
     setAcknowledgedVersion(null);
     setReason("");
@@ -229,13 +312,13 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   }
 
   function selectRow(row: IdentityAdminUser | IdentityTeacherApplication, trigger?: HTMLButtonElement | null) {
-    if (!teachers && trigger) selectedTriggerRef.current = trigger;
+    if (!isReviews && trigger) selectedTriggerRef.current = trigger;
     if (selectedId !== row.id) {
       setReason("");
       setRevokeReason("");
       setRevokeOpen(false);
     }
-    if (teachers) setSelectedIdState(row.id);
+    if (isReviews) setSelectedIdState(row.id);
     else updateQuery({ user: row.id });
     setAcknowledgedVersion(recordVersion(row));
     setConflict(false);
@@ -249,17 +332,17 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
     window.requestAnimationFrame(() => trigger?.focus());
   }
 
-  const currentPageUsers = !teachers && data ? data.items.filter(isIdentityUser) : [];
+  const currentPageUsers = !isReviews && data ? data.items.filter(isIdentityUser) : [];
   const enabledOnPage = currentPageUsers.filter((row) => row.status === "enabled").length;
   const disabledOnPage = currentPageUsers.filter((row) => row.status === "disabled").length;
   const unverifiedOnPage = currentPageUsers.filter((row) => !row.schoolEmailVerified).length;
 
-  const activeFilters = !teachers
+  const activeFilters = !isReviews
     ? (
         [
           ["q", "搜索", query.get("q")],
           ["college", "学院", query.get("college")],
-          ["role", "角色", query.get("role") ? roleLabel(query.get("role")!) : null],
+          ...(isStaffAccounts ? ([["role", "角色", staffRole ? roleLabel(staffRole) : null]] as const) : []),
           ["status", "状态", query.get("status") ? accountStatusLabel(query.get("status")!) : null],
           ["emailVerified", "邮箱验证", query.get("emailVerified") ? emailFilterLabels[query.get("emailVerified") as "true" | "false"] : null],
         ] as const
@@ -297,6 +380,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
           : "账号已创建。本人可用学校邮箱通过“忘记密码”设置登录密码。",
       );
       await result.refetch();
+      if (teachers) void pendingReviewsBadge.refetch();
     } catch (error) {
       if (error instanceof ApiError && [401, 403].includes(error.status)) {
         setAccessBlocked(true);
@@ -334,6 +418,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
       if (!dryRun) {
         setFeedback(tr("批量导入完成：成功创建 {0} 个账号，失败 {1} 行。", { 0: report.createdCount, 1: report.invalidCount }));
         await result.refetch();
+      if (teachers) void pendingReviewsBadge.refetch();
       }
     } catch (error) {
       if (error instanceof ApiError && [401, 403].includes(error.status)) {
@@ -379,17 +464,20 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
         saved = "账号已恢复，可重新登录。";
       } else if ((decision === "approve" || decision === "reject") && "applicationVersion" in selected && selected.status === "pending") {
         await cIdentityClient.review(selected, decision, reason.trim(), userId);
+        void pendingReviewsBadge.refetch();
       } else {
         return;
       }
       clearSelection();
       setFeedback(saved);
       await result.refetch();
+      if (teachers) void pendingReviewsBadge.refetch();
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         clearSelection();
         setFeedback("这条记录已不存在，详情已关闭。");
         await result.refetch();
+      if (teachers) void pendingReviewsBadge.refetch();
       } else {
         setFeedback(message(error));
         if (error instanceof ApiError && error.status === 409) setConflict(true);
@@ -435,6 +523,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
       }
     }
     const response = await result.refetch();
+    if (teachers) void pendingReviewsBadge.refetch();
     if (response.isSuccess) {
       setAccessBlocked(false);
       const latest = response.data.items.find((row) => row.id === selectedId);
@@ -445,7 +534,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   }
 
   const profileData = user360.data;
-  const teacherAppSelected = teachers && selected && "applicationVersion" in selected ? selected : null;
+  const teacherAppSelected = isReviews && selected && "applicationVersion" in selected ? selected : null;
   const teacherMismatch = Boolean(
     teacherAppSelected &&
       ((teacherAppSelected.submittedName && teacherAppSelected.submittedName !== teacherAppSelected.name) ||
@@ -455,27 +544,29 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
   return (
     <div className={`${styles.page} ${styles.identityPage}`}>
       <PageHeader
-        title={teachers ? "教师审核" : "用户管理"}
+        title={teachers ? "教师管理" : "学生管理"}
         actions={
-          !teachers ? (
+          !isReviews ? (
             <div className={styles.identityHeaderActions}>
               <button type="button" className={buttonControl} disabled={pending || result.isFetching} onClick={() => void refresh()}>
                 刷新列表
               </button>
-              <button
-                type="button"
-                className={buttonControl}
-                disabled={pending}
-                onClick={() => {
-                  setBulkOpen(!bulkOpen);
-                  setCreating(false);
-                  setBulkReport(null);
-                  setFeedback("");
-                }}
-              >
-                <FileSpreadsheet size={15} />
-                {bulkOpen ? "收起批量导入" : "批量导入 CSV"}
-              </button>
+              {isStudentAccounts && (
+                <button
+                  type="button"
+                  className={buttonControl}
+                  disabled={pending}
+                  onClick={() => {
+                    setBulkOpen(!bulkOpen);
+                    setCreating(false);
+                    setBulkReport(null);
+                    setFeedback("");
+                  }}
+                >
+                  <FileSpreadsheet size={15} />
+                  {bulkOpen ? "收起批量导入" : "批量导入 CSV"}
+                </button>
+              )}
               <button
                 type="button"
                 className={`${buttonControl} ${styles.primaryButton}`}
@@ -483,12 +574,13 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                 aria-expanded={creating}
                 onClick={() => {
                   setCreating(!creating);
+                  setCreateIdentity(teachers ? "teacher" : "student");
                   setBulkOpen(false);
                   setCreateFieldErrors({});
                   setFeedback("");
                 }}
               >
-                {creating ? "取消新增" : "新增账号"}
+                {creating ? "取消新增" : isStaffAccounts ? "新增教师账号" : "新增学生账号"}
               </button>
             </div>
           ) : (
@@ -502,6 +594,54 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
       />
 
       {teachers && (
+        <div className={styles.segmentedTabs} role="tablist" aria-label="教师管理视图">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={teacherTab === "accounts"}
+            className={styles.segmentedTab}
+            disabled={pending}
+            onClick={() =>
+              updateQuery({
+                tab: "accounts",
+                status: null,
+                page: null,
+                q: null,
+                user: null,
+              })
+            }
+          >
+            教师与管理员
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={teacherTab === "reviews"}
+            className={styles.segmentedTab}
+            disabled={pending}
+            onClick={() =>
+              updateQuery({
+                tab: "reviews",
+                role: null,
+                college: null,
+                emailVerified: null,
+                pageSize: null,
+                status: null,
+                page: null,
+                q: null,
+                user: null,
+              })
+            }
+          >
+            <span className="inline-flex items-center gap-1.5">
+              入驻审核
+              {pendingReviewCount > 0 && <Badge tone="amber">{pendingReviewCount}</Badge>}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {isReviews && (
         <section className={styles.toolbarPanel}>
           <div className="flex w-full flex-wrap items-center justify-between gap-3">
             <div className={styles.segmentedTabs} role="tablist" aria-label="快捷状态视图">
@@ -513,7 +653,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                   aria-selected={applicationStatus === statusKey}
                   className={styles.segmentedTab}
                   disabled={pending}
-                  onClick={() => updateQuery({ status: statusKey, page: null })}
+                  onClick={() => updateQuery({ tab: "reviews", status: statusKey, page: null })}
                 >
                   {applicationStatuses[statusKey]}
                 </button>
@@ -524,7 +664,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
-                updateQuery({ status: String(form.get("status")), q: String(form.get("q") ?? "").trim() || null, page: null });
+                updateQuery({ tab: "reviews", status: String(form.get("status")), q: String(form.get("q") ?? "").trim() || null, page: null });
               }}
             >
               <label className={styles.fieldInline}>
@@ -555,11 +695,22 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
         </section>
       )}
 
-      {!teachers && creating && (
-        <form className={`${styles.formGrid} ${styles.identityCreateForm}`} onSubmit={createAccount}>
+      {!isReviews && creating && (
+        <form
+          className={`${styles.formGrid} ${styles.identityCreateForm}`}
+          aria-label="新增账号"
+          onSubmit={createAccount}
+        >
           <label className={styles.field}>
             身份
-            <select className={inputControl} name="identity" aria-label="身份" disabled={pending}>
+            <select
+              className={inputControl}
+              name="identity"
+              aria-label="身份"
+              value={createIdentity}
+              disabled={pending}
+              onChange={(event) => setCreateIdentity(event.target.value === "teacher" ? "teacher" : "student")}
+            >
               <option value="student">学生</option>
               <option value="teacher">教师</option>
             </select>
@@ -569,7 +720,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
               ["name", "姓名", 120],
               ["username", "用户名", 80],
               ["schoolEmail", "学校邮箱", 255],
-              ["studentId", "学号（选填）", 80],
+              ...(createIdentity === "student" ? ([["studentId", "学号（选填）", 80]] as const) : []),
               ["college", "学院（选填）", 160],
             ] as const
           ).map(([key, label, length]) => {
@@ -606,7 +757,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
         </form>
       )}
 
-      {!teachers && bulkOpen && (
+      {isStudentAccounts && bulkOpen && (
         <section className={styles.bulkImportPanel} aria-label="CSV 批量导入账号">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -687,16 +838,19 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
         </section>
       )}
 
-      {!teachers && (
+      {!isReviews && (
         <form
           className={`${styles.toolbarPanel} ${styles.toolbar} ${styles.identityUserFilters}`}
           key={query.toString()}
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
+            const keys = isStaffAccounts
+              ? ["q", "role", "status", "college", "emailVerified", "pageSize"]
+              : ["q", "status", "college", "emailVerified", "pageSize"];
             updateQuery(
               Object.fromEntries(
-                ["q", "role", "status", "college", "emailVerified", "pageSize"]
+                keys
                   .map((key) => [key, String(form.get(key) || "") || null])
                   .concat([
                     ["page", null],
@@ -707,24 +861,32 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
           }}
         >
           <label className={styles.field}>
-            <span>搜索用户</span>
-            <input className={inputControl} name="q" aria-label="姓名、邮箱或学号" placeholder="姓名、邮箱或学号" defaultValue={query.get("q") ?? ""} />
+            <span>{isStaffAccounts ? "搜索教职" : "搜索学生"}</span>
+            <input
+              className={inputControl}
+              name="q"
+              aria-label={isStaffAccounts ? "姓名或学校邮箱" : "姓名、邮箱或学号"}
+              placeholder={isStaffAccounts ? "姓名或学校邮箱" : "姓名、邮箱或学号"}
+              defaultValue={query.get("q") ?? ""}
+            />
           </label>
           <label className={styles.field}>
             <span>学院</span>
             <input className={inputControl} name="college" aria-label="学院" placeholder="学院" defaultValue={query.get("college") ?? ""} />
           </label>
-          <label className={styles.field}>
-            <span>角色</span>
-            <select className={inputControl} name="role" aria-label="角色" defaultValue={query.get("role") ?? ""}>
-              <option value="">全部角色</option>
-              {["student", "teacher", "ta", "admin"].map((role) => (
-                <option key={role} value={role}>
-                  {roleLabel(role)}
-                </option>
-              ))}
-            </select>
-          </label>
+          {isStaffAccounts && (
+            <label className={styles.field}>
+              <span>教职角色</span>
+              <select className={inputControl} name="role" aria-label="教职角色" defaultValue={staffRole}>
+                <option value="">全部教职</option>
+                {(["teacher", "ta", "admin"] as const).map((role) => (
+                  <option key={role} value={role}>
+                    {roleLabel(role)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className={styles.field}>
             <span>账号状态</span>
             <select className={inputControl} name="status" aria-label="账号状态" defaultValue={query.get("status") ?? ""}>
@@ -770,29 +932,52 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
               重置筛选
             </button>
           </div>
-          <div className={styles.identityQuickFilters} role="group" aria-label="快捷状态筛选">
-            {(
-              [
-                ["", "全部"],
-                ["enabled", "可用"],
-                ["disabled", "已停用"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value || "all"}
-                type="button"
-                className={styles.identityQuickFilter}
-                aria-pressed={(query.get("status") ?? "") === value}
-                onClick={() => updateQuery({ status: value || null, page: null, user: null })}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {isStaffAccounts ? (
+            <div className={styles.identityQuickFilters} role="group" aria-label="快捷教职筛选">
+              {(
+                [
+                  ["", "全部教职"],
+                  ["teacher", "教师"],
+                  ["ta", "助教"],
+                  ["admin", "管理员"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value || "all-staff"}
+                  type="button"
+                  className={styles.identityQuickFilter}
+                  aria-pressed={staffRole === value}
+                  onClick={() => updateQuery({ role: value || null, page: null, user: null })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.identityQuickFilters} role="group" aria-label="快捷状态筛选">
+              {(
+                [
+                  ["", "全部"],
+                  ["enabled", "可用"],
+                  ["disabled", "已停用"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value || "all"}
+                  type="button"
+                  className={styles.identityQuickFilter}
+                  aria-pressed={(query.get("status") ?? "") === value}
+                  onClick={() => updateQuery({ status: value || null, page: null, user: null })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </form>
       )}
 
-      {!teachers && activeFilters.length > 0 && (
+      {!isReviews && activeFilters.length > 0 && (
         <div className={styles.identityFilterChips} aria-label="已生效筛选">
           {activeFilters.map(([key, label, value]) => (
             <button
@@ -827,8 +1012,8 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
         </p>
       )}
 
-      {!teachers && data && (
-        <div className={styles.identitySummary} aria-label="用户目录摘要">
+      {!isReviews && data && (
+        <div className={styles.identitySummary} aria-label={isStaffAccounts ? "教职目录摘要" : "学生目录摘要"}>
           <div className={styles.identitySummaryCard}>
             <span>结果总数</span>
             <strong>{data.total}</strong>
@@ -853,15 +1038,15 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
       )}
 
       {data && (
-        <div className={teachers && selected ? styles.twoColumns : undefined}>
+        <div className={isReviews && selected ? styles.twoColumns : undefined}>
           <Panel className={styles.identityTablePanel}>
             <>
-              {!teachers ? (
+              {!isReviews ? (
                 <div className={styles.identityTableWrap}>
                   <table className={styles.identityTable}>
                     <thead>
                       <tr>
-                        <th scope="col">用户</th>
+                        <th scope="col">{isStaffAccounts ? "教师 / 管理员" : "学生"}</th>
                         <th scope="col">学院</th>
                         <th scope="col">角色</th>
                         <th scope="col">账号状态</th>
@@ -882,7 +1067,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                                 </span>
                                 <div>
                                   <strong>{row.name}</strong>
-                                  {user && <small>{user.studentId || "未填写学号"}</small>}
+                                  {user && <small>{userSubtitle(user)}</small>}
                                 </div>
                               </div>
                             </td>
@@ -1042,7 +1227,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
             </>
           </Panel>
 
-          {teachers && selected && (
+          {isReviews && selected && (
             <Panel title={selected.name} className={styles.identityDetailPanel}>
               {"schoolEmail" in selected && (
                 <p className="text-xs text-slate-500">
@@ -1139,7 +1324,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
         </div>
       )}
 
-      {!teachers && (
+      {!isReviews && (
         <Sheet open={Boolean(selected)} onOpenChange={(open) => { if (!open) closeDetail(); }}>
           <SheetContent className={styles.identityDrawer} aria-describedby="identity-drawer-description" aria-modal="true">
             {selected && (
@@ -1173,11 +1358,11 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                 </div>
 
                 <div className={styles.identityDrawerContent}>
-                  {"schoolEmail" in selected && (
+                  {isIdentityUser(selected) && (
                     <div className={styles.identityDetailIntro}>
                       <strong>账号资料</strong>
                       <p>{selected.schoolEmail || "尚未绑定学校邮箱"}</p>
-                      <p>{selected.studentId || "未填写学号"}</p>
+                      <p>{userSubtitle(selected)}</p>
                     </div>
                   )}
 

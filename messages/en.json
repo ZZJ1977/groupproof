@@ -517,8 +517,8 @@
     },
     "adminItems": {
       "overview": "Admin overview",
-      "users": "Users",
-      "teacherVerifications": "Teacher reviews",
+      "users": "Students",
+      "teacherVerifications": "Teachers & Staff",
       "courses": "Courses",
       "projects": "Projects",
       "logs": "System logs",
