@@ -6,7 +6,6 @@ import { BarChart3, Download, FileSpreadsheet, ListTree } from "lucide-react";
 import { Button } from "@/shared/components/ui/button";
 import { errorText } from "@/shared/lib/b-ui";
 import { ActivityRanking } from "@/teacher/charts/ActivityRanking";
-import { MilestoneTimeline } from "@/teacher/charts/MilestoneTimeline";
 import { ProgressChart } from "@/teacher/charts/ProgressChart";
 import { RiskMatrix } from "@/teacher/charts/RiskMatrix";
 import { TeacherFeedbackPill } from "@/teacher/components/TeacherFeedbackPill";
@@ -40,11 +39,6 @@ export function TeacherReportsApiPage({ courseId }: { courseId: string }) {
     queryFn: () => teacherReportsApi.progress(courseId),
     enabled: Boolean(courseId),
   });
-  const milestonesQ = useQuery({
-    queryKey: teacherReportsKeys.milestones(userId, courseId),
-    queryFn: () => teacherReportsApi.milestones(courseId),
-    enabled: Boolean(courseId),
-  });
   const risksQ = useQuery({
     queryKey: teacherReportsKeys.risks(userId, courseId),
     queryFn: () => teacherReportsApi.risks(courseId),
@@ -67,7 +61,16 @@ export function TeacherReportsApiPage({ courseId }: { courseId: string }) {
     mutationFn: (format: ExportFormat) => teacherReportsApi.exportReport(courseId, format),
     onSuccess: (res) => {
       if (typeof window !== "undefined") {
-        const blob = new Blob([res.content], { type: res.mime_type });
+        let blobPart: BlobPart = res.content;
+        if (res.encoding === "base64") {
+          const binary = window.atob(res.content);
+          const bytes = new Uint8Array(binary.length);
+          for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          blobPart = bytes;
+        }
+        const blob = new Blob([blobPart], { type: res.mime_type });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
@@ -143,13 +146,13 @@ export function TeacherReportsApiPage({ courseId }: { courseId: string }) {
               type="button"
               variant="outline"
               size="sm"
-              loading={exportMut.isPending && exportMut.variables === "markdown"}
+              loading={exportMut.isPending && exportMut.variables === "pdf"}
               disabled={exportMut.isPending}
               preserveWidth
-              onClick={() => exportMut.mutate("markdown")}
+              onClick={() => exportMut.mutate("pdf")}
             >
               <Download size={15} aria-hidden="true" />
-              {tr("导出 Markdown")}
+              {tr("导出 PDF文件")}
             </Button>
           </div>
         )}
@@ -248,24 +251,6 @@ export function TeacherReportsApiPage({ courseId }: { courseId: string }) {
             <RiskMatrix items={risksQ.data?.items ?? []} />
           )}
         </div>
-      </div>
-
-      <div className={`${panelClass} min-w-0 space-y-3`}>
-        <h2 className="text-base font-semibold text-[var(--gp-ink,#1f2329)]">
-          {tr("里程碑时间线矩阵")}
-        </h2>
-        {milestonesQ.isLoading ? (
-          <p className="text-sm text-[var(--gp-muted,#646a73)]">{tr("加载中…")}</p>
-        ) : milestonesQ.isError ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--gp-danger,#d93025)]">
-            <span>{errorText(milestonesQ.error)}</span>
-            <Button type="button" variant="outline" size="sm" onClick={() => void milestonesQ.refetch()}>
-              {tr("重试")}
-            </Button>
-          </div>
-        ) : (
-          <MilestoneTimeline rows={milestonesQ.data?.rows ?? []} />
-        )}
       </div>
 
       <div className={`${panelClass} min-w-0 space-y-3`}>

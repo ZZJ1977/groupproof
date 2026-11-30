@@ -29,8 +29,9 @@ import type { BMilestone } from "@/student/api/b-milestones";
 import type { BProjectOverview } from "@/student/api/b-projects";
 import type { BTaskRow, BTasksPage } from "@/student/api/b-tasks";
 import type { components } from "@/packages/domain/api.generated";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
-import { button, dangerButton, dateOnly, input, label } from "@/shared/lib/b-ui";
+import { button, dangerButton, dateOnly, errorText, input, label } from "@/shared/lib/b-ui";
 
 export type OverviewTab = "overview" | "milestones" | "integrations";
 export type TaskQuickFilter = "all" | "pending_verification" | "in_progress";
@@ -354,7 +355,7 @@ export function OverviewLeftTabsCard({
                         : row.status === "in_progress" || row.status === "pending_submission"
                           ? "bg-sky-500"
                           : "bg-slate-300";
-                  const ownerNames = row.assignees.map((a) => a.name).filter(Boolean).join("、");
+                  const ownerNames = row.assignees.map((a) => a.name).filter(Boolean).join(getUiLocale() === "en" ? ", " : "、");
                   return (
                     <div key={row.id} className="flex items-center justify-between gap-2 px-3 py-2 text-xs">
                       <div className="flex min-w-0 items-center gap-2">
@@ -665,7 +666,7 @@ function OverviewSettingsTab({
       await onSaved();
       setNotice({ tone: "success", text: tr(successText) });
     } catch (error) {
-      setNotice({ tone: "error", text: error instanceof Error ? error.message : tr("操作失败，请稍后重试。") });
+      setNotice({ tone: "error", text: errorText(error) });
     } finally {
       setBusy(false);
     }
@@ -956,7 +957,7 @@ export function OverviewRightSidebar({
     onError: (err) => {
       setMemberNotice({
         tone: "error",
-        text: err instanceof Error ? err.message : tr("添加队友失败，请核对学号、用户名或邮箱。"),
+        text: errorText(err),
       });
     },
   });
@@ -971,7 +972,7 @@ export function OverviewRightSidebar({
       await refreshMembers();
     },
     onError: (err) => {
-      setMemberNotice({ tone: "error", text: err instanceof Error ? err.message : tr("移除成员失败。") });
+      setMemberNotice({ tone: "error", text: errorText(err) });
     },
   });
 
@@ -986,7 +987,7 @@ export function OverviewRightSidebar({
       await refreshMembers();
     },
     onError: (err) => {
-      setMemberNotice({ tone: "error", text: err instanceof Error ? err.message : tr("转让组长失败。") });
+      setMemberNotice({ tone: "error", text: errorText(err) });
     },
   });
 
@@ -1120,7 +1121,7 @@ export function OverviewRightSidebar({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <h2 className="text-xs font-semibold text-slate-900">
-              {tr("项目成员")} ({project.members.length})
+              {tr("项目成员 ({0})", { 0: project.members.length })}
             </h2>
             {isPersonal && (
               <span className="text-[11px] text-slate-400">{tr("· 独立项目")}</span>

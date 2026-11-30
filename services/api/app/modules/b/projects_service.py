@@ -43,6 +43,8 @@ from app.modules.a.permissions import Target
 from app.modules.b.common import lock_project_for_write, now, require_version
 from app.modules.b.courses_schemas import PersonDTO
 from app.modules.b.models import (
+    BCourseMaterialItem,
+    BCourseMaterialVersion,
     BCourseProjectTemplate,
     BProjectDraft,
     BProjectMaterial,
@@ -56,6 +58,8 @@ from app.modules.b.projects_schemas import (
     CreatedProjectDTO,
     CreateProject,
     DraftDTO,
+    ImportFilesResultDTO,
+    ImportFilesToMaterials,
     MaterialDTO,
     MilestoneBriefDTO,
     MilestoneTemplateItem,
@@ -66,8 +70,11 @@ from app.modules.b.projects_schemas import (
     SaveDraft,
     SetProjectTemplate,
     SetupDTO,
+    SkippedImportFileDTO,
     UploadInlineMaterial,
 )
+from app.modules.c.course_files_models import CourseFile, CourseFileVersion
+from app.modules.c.files_models import FileVersion, LogicalFile
 from app.modules.c.task_execution import progress_projection
 from app.modules.d.models import CourseTemplateApplication
 from app.modules.d.teacher_course import apply_template, latest_rule
@@ -726,6 +733,333 @@ def upload_inline_material(
         request=request,
     )
     return _material_dto(session, row, full=True)
+
+
+def _extract_bytes_to_material(
+    raw_bytes: bytes, extension: str
+) -> tuple[str, str | None, str | None]:
+    """Return (extract_status, text_content, extract_reason) safely for any file."""
+    try:
+        extracted = text_extraction.extract_text(raw_bytes, extension)
+        if not extracted.text.strip():
+            return (
+                "failed",
+                None,
+                "未检测到可提取的文字内容（可能为空白文件或扫描版 PDF），请粘贴文本资料。",
+            )
+        reason = "文件正文较长，已按上限截断。" if extracted.truncated else None
+        return ("ready", extracted.text, reason)
+    except ApiError as err:
+        return ("failed", None, err.message)
+
+
+def _resolve_importable_file(session: Session, project: Project, file_id: UUID) -> dict | None:
+    """Resolve an existing project LogicalFile, CourseFile, or published BCourseMaterialItem."""
+    lf = session.scalar(
+        select(LogicalFile).where(LogicalFile.id == file_id, LogicalFile.project_id == project.id)
+    )
+    if lf is not None:
+        ver = session.scalar(
+            select(FileVersion)
+            .where(FileVersion.file_id == lf.id, FileVersion.version_no == lf.latest_version_no)
+            .limit(1)
+        ) or session.scalar(
+            select(FileVersion)
+            .where(FileVersion.file_id == lf.id)
+            .order_by(FileVersion.version_no.desc())
+            .limit(1)
+        )
+        if ver is None:
+            return None
+        return {
+            "source_kind": "project_file",
+            "file_id": lf.id,
+            "version_no": ver.version_no,
+            "title": (lf.name or ver.original_name or "导入文件")[:255],
+            "original_name": ver.original_name,
+            "extension": ver.extension or storage._extension(ver.original_name),
+            "mime_type": ver.mime_type,
+            "size_bytes": ver.size_bytes,
+            "content_hash": ver.content_hash,
+            "receipt_id": ver.receipt_id,
+            "storage_provider": ver.storage_provider,
+            "storage_object_id": ver.storage_object_id,
+            "content_base64": None,
+        }
+
+    if project.course_id is not None:
+        cf = session.scalar(
+            select(CourseFile).where(
+                CourseFile.id == file_id, CourseFile.course_id == project.course_id
+            )
+        )
+        if cf is not None:
+            target_vno = cf.official_version_no or cf.latest_version_no
+            cver = session.scalar(
+                select(CourseFileVersion)
+                .where(
+                    CourseFileVersion.file_id == cf.id,
+                    CourseFileVersion.version_no == target_vno,
+                )
+                .limit(1)
+            ) or session.scalar(
+                select(CourseFileVersion)
+                .where(CourseFileVersion.file_id == cf.id)
+                .order_by(CourseFileVersion.version_no.desc())
+                .limit(1)
+            )
+            if cver is None:
+                return None
+            return {
+                "source_kind": "course_file",
+                "file_id": cf.id,
+                "version_no": cver.version_no,
+                "title": (cf.name or cver.original_name or "课程文件")[:255],
+                "original_name": cver.original_name,
+                "extension": cver.extension or storage._extension(cver.original_name),
+                "mime_type": cver.mime_type,
+                "size_bytes": cver.size_bytes,
+                "content_hash": cver.content_hash,
+                "receipt_id": cver.receipt_id,
+                "storage_provider": cver.storage_provider,
+                "storage_object_id": cver.storage_object_id,
+                "content_base64": None,
+            }
+
+        cm = session.scalar(
+            select(BCourseMaterialItem).where(
+                BCourseMaterialItem.id == file_id,
+                BCourseMaterialItem.course_id == project.course_id,
+                BCourseMaterialItem.status == "published",
+                BCourseMaterialItem.visibility.in_(["all", "grouped"]),
+            )
+        )
+        if cm is not None:
+            mver = session.scalar(
+                select(BCourseMaterialVersion)
+                .where(
+                    BCourseMaterialVersion.material_id == cm.id,
+                    BCourseMaterialVersion.version_no == cm.latest_version_no,
+                )
+                .limit(1)
+            ) or session.scalar(
+                select(BCourseMaterialVersion)
+                .where(BCourseMaterialVersion.material_id == cm.id)
+                .order_by(BCourseMaterialVersion.version_no.desc())
+                .limit(1)
+            )
+            if mver is None:
+                return None
+            return {
+                "source_kind": "course_material",
+                "file_id": cm.id,
+                "version_no": mver.version_no,
+                "title": (cm.name or mver.original_name or "课程资料")[:255],
+                "original_name": mver.original_name,
+                "extension": storage._extension(mver.original_name),
+                "mime_type": mver.mime_type,
+                "size_bytes": mver.size_bytes,
+                "content_hash": mver.checksum,
+                "receipt_id": None,
+                "storage_provider": "inline" if mver.content_base64 else "supabase",
+                "storage_object_id": mver.storage_key,
+                "content_base64": mver.content_base64,
+            }
+    return None
+
+
+def import_files_to_materials(
+    session: Session,
+    user: User,
+    project_id: UUID,
+    command: ImportFilesToMaterials,
+    texts: MaterialTextPort | None = None,
+    request=None,
+) -> ImportFilesResultDTO:
+    """Import existing project or course files into b_project_materials with dedupe & extraction."""
+    _, project = _require_setup_writer(session, user, project_id)
+
+    existing_rows = session.execute(
+        select(BProjectMaterial, UploadReceipt)
+        .join(UploadReceipt, UploadReceipt.id == BProjectMaterial.receipt_id, isouter=True)
+        .where(BProjectMaterial.project_id == project.id)
+    ).all()
+    existing_receipt_ids: set[UUID] = {
+        mat.receipt_id for mat, _ in existing_rows if mat.receipt_id is not None
+    }
+    existing_object_ids: set[str] = {
+        rec.object_id for _, rec in existing_rows if rec is not None and rec.object_id
+    }
+    existing_import_file_ids: set[str] = set()
+    existing_title_hashes: set[tuple[str, str]] = set()
+    for mat, rec in existing_rows:
+        if rec is not None:
+            if rec.object_id and rec.object_id.startswith("import/"):
+                parts = rec.object_id.split("/")
+                if len(parts) >= 2:
+                    existing_import_file_ids.add(parts[1])
+            if rec.content_hash:
+                existing_title_hashes.add((mat.title, rec.content_hash))
+
+    imported: list[MaterialDTO] = []
+    skipped: list[SkippedImportFileDTO] = []
+    storage_client = storage.get_storage_client()
+
+    for file_id in command.file_ids:
+        fid_str = str(file_id)
+        resolved = _resolve_importable_file(session, project, file_id)
+        if resolved is None:
+            skipped.append(SkippedImportFileDTO(file_id=fid_str, reason="not_found"))
+            continue
+
+        src_receipt_id: UUID | None = resolved["receipt_id"]
+        obj_id: str | None = resolved["storage_object_id"]
+        title: str = resolved["title"]
+        content_hash: str = resolved["content_hash"] or ""
+
+        if (
+            fid_str in existing_import_file_ids
+            or (src_receipt_id is not None and src_receipt_id in existing_receipt_ids)
+            or (obj_id is not None and obj_id in existing_object_ids)
+            or (content_hash and (title, content_hash) in existing_title_hashes)
+        ):
+            skipped.append(SkippedImportFileDTO(file_id=fid_str, reason="already_imported"))
+            continue
+
+        # Attempt to extract text gracefully without ever crashing 500
+        extract_status = "unavailable"
+        extract_reason: str | None = "文件存储暂不可用，无法读取正文，请手动上传或粘贴文本资料。"
+        text_content: str | None = None
+
+        raw_bytes: bytes | None = None
+        src_receipt = session.get(UploadReceipt, src_receipt_id) if src_receipt_id else None
+
+        if resolved["content_base64"]:
+            try:
+                raw_bytes = base64.b64decode(resolved["content_base64"], validate=True)
+            except (binascii.Error, ValueError):
+                extract_status = "failed"
+                extract_reason = "文件编码无效，无法读取正文。"
+        elif resolved["storage_provider"] == storage.PG_LOB_PROVIDER and obj_id:
+            raw_bytes = storage.read_pg_lob_bytes(session, obj_id)
+            if raw_bytes is None:
+                extract_status = "unavailable"
+                extract_reason = "文件内容未找到，暂时无法读取正文。"
+        elif src_receipt is not None and src_receipt.provider == storage.PG_LOB_PROVIDER:
+            raw_bytes = storage.read_pg_lob_bytes(session, src_receipt.object_id)
+            if raw_bytes is None:
+                extract_status = "unavailable"
+                extract_reason = "文件内容未找到，暂时无法读取正文。"
+        elif obj_id and storage_client is not None:
+            try:
+                raw_bytes = storage_client.download(obj_id, max_bytes=storage.MAX_FILE_BYTES)
+            except FileNotFoundError:
+                extract_status = "unavailable"
+                extract_reason = "文件在存储中未找到，暂时无法读取正文。"
+            except Exception:  # noqa: BLE001
+                extract_status = "unavailable"
+                extract_reason = "文件存储读取失败，暂时无法读取正文。"
+
+        if raw_bytes is not None:
+            ext = resolved["extension"] or storage._extension(resolved["original_name"])
+            extract_status, text_content, extract_reason = _extract_bytes_to_material(
+                raw_bytes, ext
+            )
+        elif (
+            src_receipt is not None
+            and texts is not None
+            and src_receipt.actor_id == user.id
+            and src_receipt.status == "completed"
+        ):
+            try:
+                extracted = texts.get_text(session, receipt_id=src_receipt.id, actor_id=user.id)
+                extract_status = extracted.status
+                text_content = extracted.text if extracted.status == "ready" else None
+                extract_reason = extracted.reason
+            except ApiError as err:
+                extract_status = "unavailable" if err.status_code == 503 else "failed"
+                extract_reason = err.message
+
+        # Reuse existing UploadReceipt if present, else register a clean import receipt row
+        if src_receipt is not None:
+            material_receipt_id = src_receipt.id
+        else:
+            ts = now()
+            material_receipt_id = uuid4()
+            safe_name = (
+                storage._FILENAME_SAFE.sub("_", resolved["original_name"])[-100:] or "material"
+            )
+            import_object_id = f"import/{file_id}/{resolved['version_no']}/{safe_name}"
+            digest = content_hash or (
+                hashlib.sha256(raw_bytes).hexdigest()
+                if raw_bytes is not None
+                else hashlib.sha256(import_object_id.encode()).hexdigest()
+            )
+            import_receipt = UploadReceipt(
+                id=material_receipt_id,
+                scope="project",
+                scope_id=project.id,
+                actor_id=user.id,
+                provider="imported",
+                bucket="imported-files",
+                object_id=import_object_id,
+                filename=resolved["original_name"][:255],
+                declared_mime=resolved["mime_type"][:200],
+                declared_size=int(resolved["size_bytes"] or 0),
+                status="completed",
+                content_hash=digest,
+                size_bytes=int(resolved["size_bytes"] or 0),
+                mime_type=resolved["mime_type"][:200],
+                scan_status="clean",
+                created_at=ts,
+                upload_expires_at=ts + timedelta(hours=2),
+                completed_at=ts,
+            )
+            session.add(import_receipt)
+            session.flush()
+            existing_object_ids.add(import_object_id)
+
+        row = BProjectMaterial(
+            project_id=project.id,
+            kind="file",
+            title=title,
+            receipt_id=material_receipt_id,
+            text_content=text_content,
+            extract_status=extract_status,
+            extract_reason=(extract_reason[:300] if extract_reason else None),
+            created_by=user.id,
+        )
+        session.add(row)
+        session.flush()
+
+        existing_receipt_ids.add(material_receipt_id)
+        existing_import_file_ids.add(fid_str)
+        if obj_id:
+            existing_object_ids.add(obj_id)
+        if content_hash:
+            existing_title_hashes.add((title, content_hash))
+
+        imported.append(_material_dto(session, row, full=True))
+
+    if imported:
+        project.setup_step = max(project.setup_step, 2)
+        record_audit(
+            session,
+            actor=user,
+            action="project.materials.imported",
+            target=("project", project.id),
+            project_id=project.id,
+            course_id=project.course_id,
+            after={
+                "imported_count": len(imported),
+                "skipped_count": len(skipped),
+                "material_ids": [str(m.id) for m in imported],
+            },
+            request=request,
+        )
+        session.flush()
+
+    return ImportFilesResultDTO(imported=imported, skipped=skipped)
 
 
 def material(session: Session, user: User, project_id: UUID, material_id: UUID) -> MaterialDTO:

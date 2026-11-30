@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useLocale } from "next-intl";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -20,6 +21,7 @@ import {
   StateBlock,
   StatusBadge,
 } from "@/shared/components/common";
+import { tr } from "@/shared/i18n/tr";
 import { formatDate } from "@/shared/lib/utils";
 
 export type FeishuInsightCategory =
@@ -141,10 +143,10 @@ function formatRange(startedAt: string | null, endedAt: string | null): string {
   return formatDate(startedAt || endedAt || "");
 }
 
-function formatMessageTime(iso: string): string {
+function formatMessageTime(iso: string, localeTag: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
-  return dt.toLocaleString("zh-CN", {
+  return dt.toLocaleString(localeTag, {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -170,6 +172,8 @@ export function FeishuCollaborationInsightsPanel({
   onAnalyze: () => void;
   onOpenRawMessage: (messageId: string) => void;
 }) {
+  const locale = useLocale();
+  const localeTag = locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
   const [categoryFilter, setCategoryFilter] = useState<FeishuInsightCategory | "all">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -218,18 +222,25 @@ export function FeishuCollaborationInsightsPanel({
                 AI 协作进展分析
               </span>
               <span className="text-slate-500">
-                共 {data.total_messages} 条消息（有效分析 {data.analyzed_messages} 条）
+                {tr("共 {0} 条消息（有效分析 {1} 条）", {
+                  0: data.total_messages,
+                  1: data.analyzed_messages,
+                })}
               </span>
               {items.length > 0 && (
                 <>
                   <span className="text-slate-300">·</span>
-                  <span className="font-medium text-emerald-700">已达成 {counts.completed}</span>
-                  <span className="font-medium text-sky-700">推进中 {counts.inProgress}</span>
-                  {counts.followup > 0 && <span className="font-medium text-amber-800">待跟进 {counts.followup}</span>}
+                  <span className="font-medium text-emerald-700">{tr("已达成 {0}", { 0: counts.completed })}</span>
+                  <span className="font-medium text-sky-700">{tr("推进中 {0}", { 0: counts.inProgress })}</span>
+                  {counts.followup > 0 && (
+                    <span className="font-medium text-amber-800">{tr("待跟进 {0}", { 0: counts.followup })}</span>
+                  )}
                 </>
               )}
               {data.stale && <StatusBadge label="有新消息未分析" tone="amber" />}
-              {data.generated_at && <span className="text-slate-400">更新于 {formatDate(data.generated_at)}</span>}
+              {data.generated_at && (
+                <span className="text-slate-400">{tr("更新于 {0}", { 0: formatDate(data.generated_at) })}</span>
+              )}
             </div>
             {data.overview && <p className="text-xs leading-5 text-slate-700">{data.overview}</p>}
           </div>
@@ -243,14 +254,18 @@ export function FeishuCollaborationInsightsPanel({
         {analyzing && (
           <div className="mt-3">
             <Feedback tone="info">
-              正在通读 {data.analyzed_messages} 条有效群聊消息并提炼分工确认与任务进展，大约需要 10～20 秒…
+              {tr("正在通读 {0} 条有效群聊消息并提炼分工确认与任务进展，大约需要 10～20 秒…", {
+                0: data.analyzed_messages,
+              })}
             </Feedback>
           </div>
         )}
         {data.status === "failed" && !analyzing && (
           <div className="mt-3">
             <Feedback tone="warning">
-              上次 AI 协作分析未能完成（{data.error_code || "AI_UNAVAILABLE"}），请稍后重试或切换查看原始聊天记录。
+              {tr("上次 AI 协作分析未能完成（{0}），请稍后重试或切换查看原始聊天记录。", {
+                0: data.error_code || "AI_UNAVAILABLE",
+              })}
             </Feedback>
           </div>
         )}
@@ -285,7 +300,7 @@ export function FeishuCollaborationInsightsPanel({
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="按协作结论类型筛选">
               {(
                 [
-                  ["all", `全部 (${items.length})`],
+                  ["all", tr("全部 ({0})", { 0: items.length })],
                   ["division_confirm", CATEGORY_LABELS.division_confirm],
                   ["task_progress", CATEGORY_LABELS.task_progress],
                   ["doc_review", CATEGORY_LABELS.doc_review],
@@ -305,7 +320,7 @@ export function FeishuCollaborationInsightsPanel({
                       active ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200/80"
                     }`}
                   >
-                    {key === "all" ? label : `${label} (${count})`}
+                    {key === "all" ? label : tr("{0} ({1})", { 0: label, 1: count })}
                   </button>
                 );
               })}
@@ -335,11 +350,11 @@ export function FeishuCollaborationInsightsPanel({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">
                         <span className="inline-flex items-center gap-1">
                           <Users size={12} />
-                          {item.confirmed_count} 人参与
+                          {tr("{0} 人参与", { 0: item.confirmed_count })}
                         </span>
                         <span className="inline-flex items-center gap-1">
                           <MessageSquare size={12} />
-                          {item.message_count} 条引证
+                          {tr("{0} 条引证", { 0: item.message_count })}
                         </span>
                         {formatRange(item.started_at, item.ended_at) && <span>{formatRange(item.started_at, item.ended_at)}</span>}
                         {item.linked_tasks.map((task) => (
@@ -373,7 +388,11 @@ export function FeishuCollaborationInsightsPanel({
         title={selectedInsight?.title ?? "协作结论详情"}
         description={
           selectedInsight
-            ? `${CATEGORY_LABELS[selectedInsight.category]} · ${STATUS_LABELS[selectedInsight.status]} · 关联 ${selectedInsight.message_count} 条聊天记录`
+            ? tr("{0} · {1} · 关联 {2} 条聊天记录", {
+                0: CATEGORY_LABELS[selectedInsight.category],
+                1: STATUS_LABELS[selectedInsight.status],
+                2: selectedInsight.message_count,
+              })
             : undefined
         }
       >
@@ -387,13 +406,13 @@ export function FeishuCollaborationInsightsPanel({
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge label={STATUS_LABELS[selectedInsight.status]} tone={statusTone(selectedInsight.status)} />
                   <span className="gp-pill">{CATEGORY_LABELS[selectedInsight.category]}</span>
-                  <span className="gp-pill">参与/确认 {selectedInsight.confirmed_count} 人</span>
-                  <span className="gp-pill">置信度 {Math.round(selectedInsight.confidence * 100)}%</span>
+                  <span className="gp-pill">{tr("参与/确认 {0} 人", { 0: selectedInsight.confirmed_count })}</span>
+                  <span className="gp-pill">{tr("置信度 {0}%", { 0: Math.round(selectedInsight.confidence * 100) })}</span>
                 </div>
                 <p className="text-sm leading-6 text-slate-800">{selectedInsight.summary}</p>
                 {selectedInsight.judgment_basis && (
                   <div className="rounded-xl bg-slate-50 px-3 py-2 leading-5 text-slate-600">
-                    <strong className="font-semibold text-slate-700">判断依据：</strong>
+                    <strong className="font-semibold text-slate-700">{tr("判断依据：")}</strong>
                     {selectedInsight.judgment_basis}
                   </div>
                 )}
@@ -414,7 +433,7 @@ export function FeishuCollaborationInsightsPanel({
               </div>
             </Section>
 
-            <Section title={`关联聊天记录（${selectedInsight.messages.length} 条）`}>
+            <Section title={tr("关联聊天记录（{0} 条）", { 0: selectedInsight.messages.length })}>
               <div className="space-y-2.5">
                 {selectedInsight.messages.map((msg) => (
                   <div key={msg.id} className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3">
@@ -425,7 +444,7 @@ export function FeishuCollaborationInsightsPanel({
                         >
                           {msg.sender_label}
                         </span>
-                        <span className="text-xs text-slate-400">{formatMessageTime(msg.occurred_at)}</span>
+                        <span className="text-xs text-slate-400">{formatMessageTime(msg.occurred_at, localeTag)}</span>
                       </div>
                       <button
                         type="button"
@@ -448,7 +467,11 @@ export function FeishuCollaborationInsightsPanel({
                           >
                             <Paperclip size={11} className="text-slate-400" />
                             {att.name || `[${att.kind}]`}
-                            {att.verified && <span className="text-emerald-600">· 已核验</span>}
+                            {att.verified && (
+                              <span className="text-emerald-600">
+                                · {tr("已核验")}
+                              </span>
+                            )}
                           </span>
                         ))}
                       </div>

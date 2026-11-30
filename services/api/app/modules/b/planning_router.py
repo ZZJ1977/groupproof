@@ -7,7 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request
 
-from app.modules.b import code_discovery_service, code_progress_service, planning_service
+from app.modules.b import (
+    code_discovery_service,
+    code_progress_service,
+    planning_service,
+    unified_planning_service,
+)
 from app.modules.b.common import (
     ERROR_RESPONSES,
     CurrentUser,
@@ -24,9 +29,12 @@ from app.modules.b.planning_schemas import (
     ConfirmAssignment,
     DeleteTask,
     DismissCodeDiscoveryRequest,
+    ForceFreezePlan,
     FreezePlan,
     ScanCodeDiscoveriesRequest,
     TaskInput,
+    UnifiedForceFreezeRequest,
+    UnifiedSubmitRequest,
     UnlockPlan,
     UpdateTask,
 )
@@ -157,6 +165,25 @@ def confirm_mine(
     )
 
 
+@router.post("/projects/{project_id}/plan/rebalance-weights")
+def rebalance_weights(
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: OptionalIdempotencyKey = None,
+):
+    return _write_optional_idempotency(
+        session,
+        request,
+        user,
+        key,
+        f"plan.rebalance_weights:{project_id}",
+        {},
+        lambda: planning_service.rebalance_weights(session, user, project_id, request),
+    )
+
+
 @router.post("/projects/{project_id}/plan/freeze")
 def freeze(
     project_id: UUID,
@@ -174,6 +201,93 @@ def freeze(
         f"plan.freeze:{project_id}",
         command.model_dump(mode="json"),
         lambda: planning_service.freeze(session, user, project_id, command, request),
+    )
+
+
+@router.post("/projects/{project_id}/plan/force-freeze")
+def force_freeze_plan(
+    project_id: UUID,
+    command: ForceFreezePlan,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: OptionalIdempotencyKey = None,
+):
+    return _write_optional_idempotency(
+        session,
+        request,
+        user,
+        key,
+        f"plan.force_freeze:{project_id}",
+        command.model_dump(mode="json"),
+        lambda: planning_service.force_freeze_plan(session, user, project_id, command, request),
+    )
+
+
+@router.get("/projects/{project_id}/planning/unified-status")
+def unified_planning_status(
+    project_id: UUID, request: Request, session: Database, user: CurrentUser
+):
+    return envelope(unified_planning_service.unified_status(session, user, project_id), request)
+
+
+@router.post("/projects/{project_id}/planning/submit")
+def unified_planning_submit(
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    command: UnifiedSubmitRequest | None = None,
+    key: OptionalIdempotencyKey = None,
+):
+    cmd = command if command is not None else UnifiedSubmitRequest()
+    return _write_optional_idempotency(
+        session,
+        request,
+        user,
+        key,
+        f"planning.unified.submit:{project_id}",
+        cmd.model_dump(mode="json"),
+        lambda: unified_planning_service.submit(session, user, project_id, cmd, request),
+    )
+
+
+@router.post("/projects/{project_id}/planning/confirm")
+def unified_planning_confirm(
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: OptionalIdempotencyKey = None,
+):
+    return _write_optional_idempotency(
+        session,
+        request,
+        user,
+        key,
+        f"planning.unified.confirm:{project_id}",
+        {},
+        lambda: unified_planning_service.confirm(session, user, project_id, request),
+    )
+
+
+@router.post("/projects/{project_id}/planning/force-freeze")
+def unified_planning_force_freeze(
+    project_id: UUID,
+    command: UnifiedForceFreezeRequest,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: OptionalIdempotencyKey = None,
+):
+    return _write_optional_idempotency(
+        session,
+        request,
+        user,
+        key,
+        f"planning.unified.force_freeze:{project_id}",
+        command.model_dump(mode="json"),
+        lambda: unified_planning_service.force_freeze(session, user, project_id, command, request),
     )
 
 

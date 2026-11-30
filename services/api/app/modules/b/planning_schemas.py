@@ -51,6 +51,11 @@ class FreezePlan(Strict):
     expected_version: int = Field(ge=0)
 
 
+class ForceFreezePlan(Strict):
+    reason: str = Field(min_length=2, max_length=2000)
+    expected_version: int | None = Field(default=None, ge=0)
+
+
 class UnlockPlan(Strict):
     expected_version: int = Field(ge=0)
     reason: str = Field(default="", max_length=2000)
@@ -285,3 +290,56 @@ class CodeDiscoveryActionResultDTO(BaseModel):
 
 class CodeDiscoveryDismissResultDTO(BaseModel):
     item: CodeDiscoveryItemDTO
+
+
+# ------------------------------------------------ Unified Planning Single Confirmation
+
+
+class UnifiedSubmitRequest(Strict):
+    auto_rebalance: bool = False
+    force_freeze: bool = False
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class UnifiedForceFreezeRequest(Strict):
+    reason: str = Field(min_length=2, max_length=2000)
+
+
+class UnifiedPlanningCountsOut(BaseModel):
+    modules: int
+    requirements: int
+    open_conflicts: int
+    milestones: int
+    tasks: int
+    root_weight_sum: int
+
+
+class UnifiedPlanningIssueOut(BaseModel):
+    code: str
+    message: str
+
+
+class UnifiedConfirmationItemOut(BaseModel):
+    member_id: str
+    user_id: str
+    display_name: str
+    role: Literal["leader", "member"]
+    task_count: int
+    required: bool
+    status: Literal["confirmed", "pending", "stale", "exempt"]
+    confirmed_at: datetime | None = None
+
+
+class UnifiedPlanningStatusOut(BaseModel):
+    state: Literal["draft", "pending_confirmation", "frozen"]
+    baseline_status: Literal["not_initialized", "draft", "pending_confirmation", "frozen"]
+    plan_status: Literal["none", "draft", "frozen"]
+    counts: UnifiedPlanningCountsOut
+    issues: list[UnifiedPlanningIssueOut]
+    can_submit: bool
+    can_confirm: bool
+    can_force_freeze: bool
+    can_start_execution: bool
+    force_frozen: bool
+    force_freeze_reason: str | None = None
+    confirmations: list[UnifiedConfirmationItemOut]

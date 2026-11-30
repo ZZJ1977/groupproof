@@ -53,6 +53,11 @@
   :where(.ux) button {
     cursor: pointer;
   }
+
+  :where(.gp-rainbow-ring) {
+    position: relative;
+    isolation: isolate;
+  }
 }
 
 .ux :focus-visible {
@@ -86,11 +91,6 @@
   to {
     --gp-rainbow-angle: 360deg;
   }
-}
-
-:where(.gp-rainbow-ring) {
-  position: relative;
-  isolation: isolate;
 }
 
 .gp-rainbow-ring::before {

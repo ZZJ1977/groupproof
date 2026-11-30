@@ -16,7 +16,7 @@ const checks = [
   ["dashboard keeps real KPI queries", /admin-dashboard-users/.test(pages.dashboard) && /admin-dashboard-courses/.test(pages.dashboard)],
   ["dashboard has a visual workbench wrapper", /styles\.page/.test(pages.dashboard) && /styles\.metrics/.test(pages.dashboard)],
   ["identity page uses the shared visual scope", /styles\.identityPage/.test(pages.identity) && /styles\.identityTablePanel/.test(pages.identity)],
-  ["identity keeps critical admin actions", ["新增账号", "刷新列表", "查看", "处理原因", "取消"].every((label) => pages.identity.includes(label))],
+  ["identity keeps critical admin actions", ["新增学生账号", "新增教师账号", "教师与管理员", "入驻审核", "刷新列表", "查看", "处理原因", "取消"].every((label) => pages.identity.includes(label))],
   ["identity directory has real result summaries", ["结果总数", "当前页可用", "当前页已停用", "当前页待验证"].every((label) => pages.identity.includes(label))],
   ["identity directory has resettable filters and table", /重置筛选/.test(pages.identity) && /identityTable/.test(pages.identity) && /identityFilterChip/.test(pages.identity)],
   ["identity drawer has responsive and focus-safe styling", /identityDrawerFooter/.test(pages.identity) && /identityDrawerFooter/.test(governanceStyles) && /max-width: 768px/.test(governanceStyles) && /:focus/.test(governanceStyles)],

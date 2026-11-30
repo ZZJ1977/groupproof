@@ -185,7 +185,8 @@ def _checklist(session: Session, project_id: UUID) -> ChecklistDTO:
     return ChecklistDTO(
         project_id=project_id,
         items=items,
-        ready=all(item.passed for item in items),
+        # Manual checkboxes are advisory/optional and no longer block baseline readiness.
+        ready=all(item.passed for item in items if item.kind == "rule"),
         in_scope=scope.in_scope if scope else "",
         out_of_scope=scope.out_of_scope if scope else "",
         scope_version=scope.lock_version if scope else 0,
@@ -607,11 +608,16 @@ def _freeze(
     request=None,
 ) -> None:
     moment = now()
+    if forced:
+        snap = dict(baseline.snapshot_json) if isinstance(baseline.snapshot_json, dict) else {}
+        snap["force_frozen"] = True
+        snap["force_freeze_reason"] = reason
+        baseline.snapshot_json = snap
     baseline.status, baseline.frozen_at, baseline.confirmed_at = "frozen", moment, moment
     baseline.lock_version += 1
     project.setup_status = "frozen"
     project.lock_version += 1
-    ids = [UUID(r["id"]) for r in baseline.snapshot_json["requirements"]]
+    ids = [UUID(r["id"]) for r in baseline.snapshot_json.get("requirements", [])]
     if ids:
         session.execute(
             update(Requirement)

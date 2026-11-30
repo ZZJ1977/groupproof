@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import type { components } from "@/packages/domain/api.generated";
+import { tr } from "@/shared/i18n/tr";
 import { formatDate } from "@/shared/lib/utils";
 import { MarkdownPreview } from "@/student/execution/MarkdownPreview";
 import { formatBytes, PREVIEW_TEXT_LIMIT, previewKind, readTextLimited } from "@/student/execution/file-preview";
@@ -78,8 +79,12 @@ export function FilePreviewContent({ version, url, downloadUrl }: { version: Fil
   }
   if (kind === "pdf" && !pdfTextFallback) {
     return <div className="space-y-2">
-      <iframe src={url} title={`${version.original_name} PDF 预览`} referrerPolicy="no-referrer" className="h-[70vh] w-full rounded-md border border-slate-200 bg-white" />
-      <p className="text-xs text-slate-500">若浏览器未显示 PDF，请<a className="gp-link mx-1" href={url} target="_blank" rel="noopener noreferrer">在新窗口打开</a>{downloadUrl && <>或<a className="gp-link ml-1" href={downloadUrl} target="_blank" rel="noopener noreferrer" download>直接下载</a></>}。</p>
+      <iframe src={url} title={tr("{0} PDF 预览", { 0: version.original_name })} referrerPolicy="no-referrer" className="h-[70vh] w-full rounded-md border border-slate-200 bg-white" />
+      <p className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+        <span>{tr("若浏览器未显示 PDF：")}</span>
+        <a className="gp-link" href={url} target="_blank" rel="noopener noreferrer">在新窗口打开</a>
+        {downloadUrl && <><span>·</span><a className="gp-link" href={downloadUrl} target="_blank" rel="noopener noreferrer" download>直接下载</a></>}
+      </p>
     </div>;
   }
   if (textual) {
@@ -88,7 +93,7 @@ export function FilePreviewContent({ version, url, downloadUrl }: { version: Fil
     const { text, truncated } = content.data;
     return <div className="space-y-2">
       {pdfTextFallback && <p role="status" className="rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">该文件当前仅保留了初始化阶段提取的文字快照（未保存原始 PDF 二进制），以下展示提取正文。</p>}
-      {truncated && <p role="status" className="text-xs text-amber-800">文件较大，仅显示前 {formatBytes(PREVIEW_TEXT_LIMIT)}，完整内容请下载查看。</p>}
+      {truncated && <p role="status" className="text-xs text-amber-800">{tr("文件较大，仅显示前 {0}，完整内容请下载查看。", { 0: formatBytes(PREVIEW_TEXT_LIMIT) })}</p>}
       {!text.trim() ? <Notice>文件内容为空。</Notice> : kind === "markdown"
         ? <div className="rounded-md border border-slate-200 bg-white px-5 py-3"><MarkdownPreview source={text} /></div>
         : <pre className="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words rounded-md border border-slate-200 bg-slate-50 p-3 font-mono text-[13px] leading-6 text-slate-800" data-testid="text-preview">{prettyText(text, version)}</pre>}

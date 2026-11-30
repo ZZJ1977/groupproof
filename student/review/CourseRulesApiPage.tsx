@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useLocale } from "next-intl";
 import { CApiError } from "@/shared/daily-inbox/c-client";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 import { fetchWithSession } from "@/shared/lib/api-client";
 import { apiConfig } from "@/shared/lib/api-config";
 
@@ -31,6 +33,8 @@ async function api<T>(path: string, payload?: unknown): Promise<T> {
 }
 
 export function CourseRulesApiPage({ courseId, teacher, settingsView }: { courseId: string; teacher: boolean; settingsView: boolean }) {
+  const locale = useLocale();
+  const listSep = locale === "en" ? ", " : "、";
   const [data, setData] = useState<CourseData | null>(null);
   const [reason, setReason] = useState("");
   const [name, setName] = useState("");
@@ -60,7 +64,7 @@ export function CourseRulesApiPage({ courseId, teacher, settingsView }: { course
   const latest = data?.versions[0];
   return <main className="space-y-4 p-6"><h1 className="text-2xl font-semibold">{settingsView ? "课程设置" : "课程规则与变更"}</h1>
     {error && <p role="alert" className="text-red-700">{error}</p>}
-    {data && <><p>{data.course.name} · {data.course.status} · 当前规则 v{latest?.version ?? 0}</p>
+    {data && <><p>{tr("{0} · {1} · 当前规则 v{2}", { 0: data.course.name, 1: data.course.status, 2: latest?.version ?? 0 })}</p>
       {teacher && data.course.status !== "ended" && settingsView && <section className="space-y-2 rounded border bg-white p-4">
         <h2 className="font-semibold">修改课程设置</h2>
         <input aria-label="课程名" value={name} onChange={(event) => setName(event.target.value)} />
@@ -76,7 +80,7 @@ export function CourseRulesApiPage({ courseId, teacher, settingsView }: { course
           formation_deadline: formation ? new Date(formation).toISOString() : null, reason,
         })}>保存设置并通知组长</button></section>}
       {teacher && data.course.status !== "ended" && !settingsView && <section className="space-y-2 rounded border bg-white p-4"><h2 className="font-semibold">新项目模板</h2>
-        {milestones.map((item, index) => <div key={index} className="flex gap-2"><input aria-label={`里程碑 ${index + 1}`} value={item.name} onChange={(event) => setMilestones(milestones.map((entry, i) => i === index ? { ...entry, name: event.target.value } : entry))} /><input aria-label={`必交材料 ${index + 1}`} placeholder="材料，用逗号分隔" value={item.required_materials} onChange={(event) => setMilestones(milestones.map((entry, i) => i === index ? { ...entry, required_materials: event.target.value } : entry))} /><input aria-label={`权重 ${index + 1}`} type="number" min={0} max={100} value={item.weight} onChange={(event) => setMilestones(milestones.map((entry, i) => i === index ? { ...entry, weight: Number(event.target.value) } : entry))} /></div>)}
+        {milestones.map((item, index) => <div key={index} className="flex gap-2"><input aria-label={tr("里程碑 {0}", { 0: index + 1 })} value={item.name} onChange={(event) => setMilestones(milestones.map((entry, i) => i === index ? { ...entry, name: event.target.value } : entry))} /><input aria-label={tr("必交材料 {0}", { 0: index + 1 })} placeholder="材料，用逗号分隔" value={item.required_materials} onChange={(event) => setMilestones(milestones.map((entry, i) => i === index ? { ...entry, required_materials: event.target.value } : entry))} /><input aria-label={tr("权重 {0}", { 0: index + 1 })} type="number" min={0} max={100} value={item.weight} onChange={(event) => setMilestones(milestones.map((entry, i) => i === index ? { ...entry, weight: Number(event.target.value) } : entry))} /></div>)}
         <button onClick={() => setMilestones([...milestones, { name: "", required_materials: "", weight: 0 }])}>增加里程碑</button>
         <input aria-label="模板修改原因" placeholder="修改原因" value={reason} onChange={(event) => setReason(event.target.value)} />
         <button disabled={busy || !reason.trim()} onClick={() => void send(`/api/v1/courses/${courseId}/teacher-template`, { reason,
@@ -84,7 +88,7 @@ export function CourseRulesApiPage({ courseId, teacher, settingsView }: { course
             required_materials: item.required_materials.split(/[,，]/).map((part) => part.trim()).filter(Boolean) })) })}>保存模板并通知组长</button></section>}
       {teacher && settingsView && data.course.status === "active" && <section className="rounded border bg-white p-4"><h2 className="font-semibold">课程结课</h2><p>结课会归档本课程全部项目。</p><input aria-label="结课原因" value={reason} onChange={(event) => setReason(event.target.value)} /><button disabled={busy || !reason.trim()} onClick={() => void send(`/api/v1/courses/${courseId}/teacher-end`, { reason })}>结课并归档</button></section>}
       {!teacher && latest && <section className="rounded border bg-white p-4"><h2 className="font-semibold">最新规则的项目确认</h2>{data.projects.map((project) => <div key={project.id}>{project.name} · {project.confirmed ? "已确认" : "待确认"} {project.lifecycle === "active" && !project.confirmed && <button disabled={busy} onClick={() => void send(`/api/v1/courses/${courseId}/teacher-rules/${latest.id}/projects/${project.id}/confirm`, {})}>确认规则</button>}</div>)}</section>}
-      <h2 className="font-semibold">规则历史</h2>{data.versions.map((version) => <section className="rounded border bg-white p-4" key={version.id}><h3>v{version.version} · {version.effective_at}</h3><p>修改原因：{version.reason}</p>{version.rules.template?.milestones.map((item, index) => <p key={index}>{item.name} · 权重 {item.weight}% · 必交材料 {item.required_materials.join("、") || "无"}</p>)}{version.rules.settings && <p>课程设置：{JSON.stringify(version.rules.settings)}</p>}</section>)}
+      <h2 className="font-semibold">规则历史</h2>{data.versions.map((version) => <section className="rounded border bg-white p-4" key={version.id}><h3>v{version.version} · {version.effective_at}</h3><p>{tr("修改原因：{0}", { 0: version.reason })}</p>{version.rules.template?.milestones.map((item, index) => <p key={index}>{tr("{0} · 权重 {1}% · 必交材料 {2}", { 0: item.name, 1: item.weight, 2: item.required_materials.join(listSep) || tr("无") })}</p>)}{version.rules.settings && <p>{tr("课程设置：{0}", { 0: JSON.stringify(version.rules.settings) })}</p>}</section>)}
     </>}
   </main>;
 }

@@ -66,12 +66,50 @@ class BCourseJoinPolicy(Base):
         ForeignKey("courses.id", ondelete="CASCADE"), primary_key=True
     )
     mode: Mapped[str] = mapped_column(String(16), server_default=text("'direct'"))
+    whitelist_enabled: Mapped[bool] = mapped_column(
+        Boolean, server_default=text("false"), default=False
+    )
     updated_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     lock_version: Mapped[int] = mapped_column(Integer, server_default=text("0"))
 
     __table_args__ = (
         CheckConstraint("mode IN ('direct', 'approval')", name="ck_b_course_join_policies_mode"),
+    )
+
+
+class BCourseWhitelistEntry(Base):
+    """Pre-imported student roster / whitelist entries for a course."""
+
+    __tablename__ = "b_course_whitelist_entries"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    course_id: Mapped[UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"))
+    name: Mapped[str | None] = mapped_column(String(120))
+    student_number: Mapped[str | None] = mapped_column(String(64))
+    email: Mapped[str | None] = mapped_column(String(255))
+    user_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index("ix_b_course_whitelist_entries_course_id", "course_id"),
+        Index(
+            "uq_b_course_whitelist_entries_course_student_number",
+            "course_id",
+            text("lower(student_number)"),
+            unique=True,
+            postgresql_where=text("student_number IS NOT NULL"),
+            sqlite_where=text("student_number IS NOT NULL"),
+        ),
+        Index(
+            "uq_b_course_whitelist_entries_course_email",
+            "course_id",
+            text("lower(email)"),
+            unique=True,
+            postgresql_where=text("email IS NOT NULL"),
+            sqlite_where=text("email IS NOT NULL"),
+        ),
     )
 
 

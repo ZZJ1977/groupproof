@@ -17,6 +17,7 @@ import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { projectApi } from "@/shared/lib/c-project-api";
 import { button, queryPolicy, secondary } from "@/shared/lib/b-ui";
+import { getUiLocale, tr as translate } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 const c = createCClient();
@@ -494,7 +495,7 @@ function Assignees({ row, withAvatar = false }: { row: BTaskRow; withAvatar?: bo
   const tr = useUiText();
   if (row.assignees.length === 0) return <span className="text-amber-700">{tr("未分配")}</span>;
   const first = row.assignees[0].name ?? tr("组员");
-  const names = row.assignees.map((a) => a.name ?? tr("组员")).join("、");
+  const names = row.assignees.map((a) => a.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、");
   return <span className="inline-flex min-w-0 max-w-full items-center gap-1.5">
     {withAvatar && <Avatar name={first} size={18} />}
     <span className="truncate">{names}</span>
@@ -544,19 +545,20 @@ function progressMeta(row: BTaskRow): { label: string; detail: string; tone: str
   const evidenced = row.criteria_evidenced ?? 0;
   const confirmed = row.criteria_confirmed ?? 0;
   const candidate = Math.max(0, evidenced - confirmed);
-  if (row.status === "completed") return { label: "已完成", detail: "正式验收已完成", tone: "text-emerald-700" };
-  if (total > 0 && evidenced >= total && candidate > 0) return { label: "AI 验收通过（候选证据）", detail: `${candidate}/${total} 条待人工确认`, tone: "text-emerald-700" };
-  if (candidate > 0) return { label: "AI 部分通过（候选证据）", detail: `已通过 ${evidenced}/${total} · 缺 ${Math.max(0, total - evidenced)} 条`, tone: "text-sky-700" };
-  if (confirmed > 0) return { label: "正式证据", detail: `${confirmed}/${total} 条已确认，等待验收`, tone: "text-amber-700" };
-  if (row.progress_percent > 0) return { label: "手动进度", detail: "尚未关联交付证据", tone: "text-slate-600" };
-  return { label: "未开始", detail: "尚无实现进度", tone: "text-slate-400" };
+  if (row.status === "completed") return { label: translate("已完成"), detail: translate("正式验收已完成"), tone: "text-emerald-700" };
+  if (total > 0 && evidenced >= total && candidate > 0) return { label: translate("AI 验收通过（候选证据）"), detail: translate("{0}/{1} 条待人工确认", { 0: candidate, 1: total }), tone: "text-emerald-700" };
+  if (candidate > 0) return { label: translate("AI 部分通过（候选证据）"), detail: translate("已通过 {0}/{1} · 缺 {2} 条", { 0: evidenced, 1: total, 2: Math.max(0, total - evidenced) }), tone: "text-sky-700" };
+  if (confirmed > 0) return { label: translate("正式证据"), detail: translate("{0}/{1} 条已确认，等待验收", { 0: confirmed, 1: total }), tone: "text-amber-700" };
+  if (row.progress_percent > 0) return { label: translate("手动进度"), detail: translate("尚未关联交付证据"), tone: "text-slate-600" };
+  return { label: translate("未开始"), detail: translate("尚无实现进度"), tone: "text-slate-400" };
 }
 
 function ProgressCell({ row }: { row: BTaskRow }) {
   const tr = useUiText();
   const meta = progressMeta(row);
   const progress = Math.max(0, Math.min(100, row.progress_percent));
-  return <div className="min-w-[116px]" data-testid="task-progress" title={tr("{0}：{1}", { 0: meta.label, 1: meta.detail })}>
+  const sep = getUiLocale() === "en" ? ": " : "：";
+  return <div className="min-w-[116px]" data-testid="task-progress" title={`${meta.label}${sep}${meta.detail}`}>
     <div className="flex items-center gap-1.5">
       <div className="h-1.5 w-12 rounded-full bg-slate-100" role="progressbar" aria-label={tr("任务进度 {0}%", { 0: progress })} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
         <div className={`h-1.5 rounded-full ${row.status === "completed" ? "bg-emerald-600" : "bg-[var(--gp-action)]"}`} style={{ width: `${progress}%` }} />

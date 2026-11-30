@@ -70,6 +70,107 @@ interface QuickEntry {
   onSelect: () => void;
 }
 
+type RecentIconKey =
+  | "home"
+  | "users"
+  | "check-square"
+  | "shield-check"
+  | "list-tree"
+  | "activity"
+  | "settings"
+  | "clipboard-list"
+  | "folder"
+  | "bell"
+  | "shield"
+  | "book-open"
+  | "user-round";
+
+const RECENT_ICONS: Record<RecentIconKey, typeof Home> = {
+  home: Home,
+  users: Users,
+  "check-square": CheckSquare,
+  "shield-check": ShieldCheck,
+  "list-tree": ListTree,
+  activity: Activity,
+  settings: Settings,
+  "clipboard-list": ClipboardList,
+  folder: Folder,
+  bell: Bell,
+  shield: Shield,
+  "book-open": BookOpen,
+  "user-round": UserRound,
+};
+
+interface StoredRecentItem {
+  id: string;
+  label: string;
+  subtitle?: string;
+  section: string;
+  href?: string;
+  kind: "route" | "student";
+  studentId?: string;
+  iconKey: RecentIconKey;
+}
+
+const MAX_RECENT_ITEMS = 3;
+
+function getRecentStorageKey(userId?: string): string {
+  return `gp-teacher-recent-searches:${userId || "anon"}`;
+}
+
+function readRecentItems(storageKey: string): StoredRecentItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const valid: StoredRecentItem[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const obj = item as Record<string, unknown>;
+      if (
+        typeof obj.id !== "string" ||
+        typeof obj.label !== "string" ||
+        (obj.kind !== "route" && obj.kind !== "student")
+      ) {
+        continue;
+      }
+      if (obj.kind === "route" && typeof obj.href !== "string") continue;
+      if (obj.kind === "student" && typeof obj.studentId !== "string") continue;
+      const iconKey =
+        typeof obj.iconKey === "string" && obj.iconKey in RECENT_ICONS
+          ? (obj.iconKey as RecentIconKey)
+          : obj.kind === "student"
+            ? "user-round"
+            : "activity";
+      valid.push({
+        id: obj.id,
+        label: obj.label,
+        subtitle: typeof obj.subtitle === "string" ? obj.subtitle : undefined,
+        section: typeof obj.section === "string" ? obj.section : "",
+        href: typeof obj.href === "string" ? obj.href : undefined,
+        kind: obj.kind,
+        studentId: typeof obj.studentId === "string" ? obj.studentId : undefined,
+        iconKey,
+      });
+      if (valid.length >= MAX_RECENT_ITEMS) break;
+    }
+    return valid;
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentItems(storageKey: string, items: StoredRecentItem[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(items.slice(0, MAX_RECENT_ITEMS)));
+  } catch {
+    // Ignore storage write failures (private browsing / quota).
+  }
+}
+
 function QuickSwitcherList({
   entries,
   selectedIndex,
@@ -201,9 +302,11 @@ export function TeacherQuickSwitcher({
   const [query, setQuery] = React.useState("");
   const [selectedIndex, setSelectedIndex] = React.useState(0);
   const [shortcutHint, setShortcutHint] = React.useState("⌘K");
+  const [recentItems, setRecentItems] = React.useState<StoredRecentItem[]>([]);
   const baseId = React.useId();
   const inputRef = React.useRef<HTMLInputElement | null>(null);
   const lastNavSourceRef = React.useRef<"keyboard" | "mouse">("keyboard");
+  const storageKey = getRecentStorageKey(userId);
 
   React.useEffect(() => {
     if (typeof navigator === "undefined") return;
@@ -223,54 +326,148 @@ export function TeacherQuickSwitcher({
 
   React.useEffect(() => {
     if (open) {
+      setRecentItems(readRecentItems(storageKey));
       setQuery("");
       setSelectedIndex(0);
       lastNavSourceRef.current = "keyboard";
       const timer = window.setTimeout(() => inputRef.current?.focus(), 20);
       return () => window.clearTimeout(timer);
     }
-  }, [open]);
+  }, [open, storageKey]);
+
+  const recordRecent = React.useCallback(
+    (item: StoredRecentItem) => {
+      setRecentItems((prev) => {
+        const base = prev.length > 0 ? prev : readRecentItems(storageKey);
+        const next = [item, ...base.filter((x) => x.id !== item.id)].slice(0, MAX_RECENT_ITEMS);
+        writeRecentItems(storageKey, next);
+        return next;
+      });
+    },
+    [storageKey],
+  );
 
   const entries = React.useMemo<QuickEntry[]>(() => {
     const term = query.trim().toLowerCase();
-    const list: QuickEntry[] = [];
-    const go = (href: string) => {
+    const selectRoute = (item: StoredRecentItem) => {
+      recordRecent(item);
       onOpenChange(false);
-      router.push(href);
+      if (item.href) {
+        router.push(item.href);
+      }
     };
+    const selectStudent = (item: StoredRecentItem, matchedStudent?: RosterStudent) => {
+      recordRecent(item);
+      onOpenChange(false);
+      const targetStudent =
+        matchedStudent ??
+        (item.studentId
+          ? workbench.rosterStudents.find((s) => s.id === item.studentId && s.status !== "left")
+          : undefined);
+      if (targetStudent && workbench.openStudentProfile) {
+        workbench.openStudentProfile(targetStudent);
+      } else if (item.href) {
+        router.push(item.href);
+      } else if (navCourseId) {
+        router.push(`/teacher/courses/${navCourseId}/groups`);
+      } else {
+        router.push("/teacher/courses");
+      }
+    };
+
+    const recentSection = tr("最近访问");
+    const defaultItems: StoredRecentItem[] = [
+      {
+        id: "global-dashboard",
+        label: "教师工作台",
+        section: recentSection,
+        href: "/teacher/dashboard",
+        kind: "route",
+        iconKey: "activity",
+      },
+      {
+        id: "global-courses",
+        label: "我的班级",
+        section: recentSection,
+        href: "/teacher/courses",
+        kind: "route",
+        iconKey: "book-open",
+      },
+      {
+        id: "global-notifications",
+        label: "待办通知",
+        section: recentSection,
+        href: "/notifications",
+        kind: "route",
+        iconKey: "bell",
+      },
+    ];
+
+    if (!term) {
+      const sourceItems = recentItems.length > 0 ? recentItems.slice(0, MAX_RECENT_ITEMS) : defaultItems;
+      return sourceItems.map((item) => {
+        const Icon = RECENT_ICONS[item.iconKey] ?? Activity;
+        return {
+          id: `recent-${item.id}`,
+          section: recentSection,
+          label: tr(item.label),
+          subtitle: item.subtitle,
+          icon: Icon,
+          onSelect: () => {
+            if (item.kind === "student") {
+              selectStudent({ ...item, section: recentSection });
+            } else {
+              selectRoute({ ...item, section: recentSection });
+            }
+          },
+        };
+      });
+    }
+
+    const list: QuickEntry[] = [];
 
     if (navCourseId) {
       const base = `/teacher/courses/${navCourseId}`;
       const section = tr("当前班级功能");
-      const courseHubs: { id: string; label: string; href: string; icon: typeof Home }[] = [
-        { id: "hub-overview", label: tr("概览"), href: base, icon: Home },
-        { id: "hub-groups", label: tr("组队与名单"), href: `${base}/groups`, icon: Users },
-        { id: "hub-actions", label: tr("审批与申诉"), href: `${base}/actions`, icon: CheckSquare },
-        { id: "hub-member-changes", label: tr("成员变动"), href: `${base}/member-changes`, icon: Users },
-        { id: "hub-appeals", label: tr("申诉裁决"), href: `${base}/appeals`, icon: ShieldCheck },
-        { id: "hub-projects", label: tr("项目与报告"), href: `${base}/projects`, icon: ListTree },
-        { id: "hub-reports", label: tr("班级数据报告"), href: `${base}/reports`, icon: Activity },
-        { id: "hub-settings", label: tr("课程设置"), href: `${base}/settings`, icon: Settings },
-        { id: "hub-rules", label: tr("规则与模板"), href: `${base}/rules`, icon: ClipboardList },
-        { id: "hub-files", label: tr("课程资料"), href: `${base}/files`, icon: Folder },
-        { id: "hub-announcements", label: tr("课程公告"), href: `${base}/announcements`, icon: Bell },
+      const courseHubs: { id: string; rawLabel: string; href: string; iconKey: RecentIconKey }[] = [
+        { id: "hub-overview", rawLabel: "概览", href: base, iconKey: "home" },
+        { id: "hub-groups", rawLabel: "组队与名单", href: `${base}/groups`, iconKey: "users" },
+        { id: "hub-actions", rawLabel: "审批与申诉", href: `${base}/actions`, iconKey: "check-square" },
+        { id: "hub-member-changes", rawLabel: "成员变动", href: `${base}/member-changes`, iconKey: "users" },
+        { id: "hub-appeals", rawLabel: "申诉裁决", href: `${base}/appeals`, iconKey: "shield-check" },
+        { id: "hub-projects", rawLabel: "项目与报告", href: `${base}/projects`, iconKey: "list-tree" },
+        { id: "hub-reports", rawLabel: "班级数据报告", href: `${base}/reports`, iconKey: "activity" },
+        { id: "hub-settings", rawLabel: "课程设置", href: `${base}/settings`, iconKey: "settings" },
+        { id: "hub-rules", rawLabel: "规则与模板", href: `${base}/rules`, iconKey: "clipboard-list" },
+        { id: "hub-files", rawLabel: "课程资料", href: `${base}/files`, iconKey: "folder" },
+        { id: "hub-announcements", rawLabel: "课程公告", href: `${base}/announcements`, iconKey: "bell" },
       ];
       if (perms.isOwner) {
         courseHubs.push({
           id: "hub-staff",
-          label: tr("助教管理"),
+          rawLabel: "助教管理",
           href: `${base}/staff`,
-          icon: Shield,
+          iconKey: "shield",
         });
       }
       for (const hub of courseHubs) {
+        const subtitle = workbench.courseDetail?.name;
         list.push({
           id: hub.id,
           section,
-          label: hub.label,
-          subtitle: workbench.courseDetail?.name,
-          icon: hub.icon,
-          onSelect: () => go(hub.href),
+          label: tr(hub.rawLabel),
+          subtitle,
+          icon: RECENT_ICONS[hub.iconKey],
+          onSelect: () =>
+            selectRoute({
+              id: hub.id,
+              label: hub.rawLabel,
+              subtitle,
+              section,
+              href: hub.href,
+              kind: "route",
+              iconKey: hub.iconKey,
+            }),
         });
       }
     }
@@ -283,67 +480,83 @@ export function TeacherQuickSwitcher({
           meta: c.semester || c.code,
         }));
 
-    for (const c of term ? classes : classes.slice(0, 6)) {
+    for (const c of classes) {
+      const section = tr("我的班级");
+      const href = `/teacher/courses/${c.id}`;
+      const subtitle = c.meta || undefined;
       list.push({
         id: `course-${c.id}`,
-        section: tr("我的班级"),
+        section,
         label: c.name,
-        subtitle: c.meta || undefined,
+        subtitle,
         icon: BookOpen,
-        onSelect: () => go(`/teacher/courses/${c.id}`),
+        onSelect: () =>
+          selectRoute({
+            id: `course-${c.id}`,
+            label: c.name,
+            subtitle,
+            section,
+            href,
+            kind: "route",
+            iconKey: "book-open",
+          }),
       });
     }
 
     if (navCourseId && workbench.rosterStudents.length > 0) {
-      const handleStudent = (student: RosterStudent) => {
-        onOpenChange(false);
-        if (workbench.openStudentProfile) {
-          workbench.openStudentProfile(student);
-        } else {
-          router.push(`/teacher/courses/${navCourseId}/groups`);
-        }
-      };
-
       const activeStudents = workbench.rosterStudents.filter((s) => s.status !== "left");
-      const visibleStudents = term ? activeStudents : activeStudents.slice(0, 8);
-      for (const student of visibleStudents) {
+      const section = tr("当前班级学生");
+      for (const student of activeStudents) {
         const label = student.name || student.student_number || student.email || student.id;
+        const subtitle = [student.student_number, student.group?.name].filter(Boolean).join(" · ") || undefined;
         list.push({
           id: `student-${student.id}`,
-          section: tr("当前班级学生"),
+          section,
           label,
-          subtitle: [student.student_number, student.group?.name].filter(Boolean).join(" · ") || undefined,
+          subtitle,
           icon: UserRound,
-          onSelect: () => handleStudent(student),
+          onSelect: () =>
+            selectStudent(
+              {
+                id: `student-${student.id}`,
+                label,
+                subtitle,
+                section,
+                href: `/teacher/courses/${navCourseId}/groups`,
+                kind: "student",
+                studentId: student.id,
+                iconKey: "user-round",
+              },
+              student,
+            ),
         });
       }
     }
 
-    list.push(
-      {
-        id: "global-dashboard",
-        section: tr("快捷跳转"),
-        label: tr("教师工作台"),
-        icon: Activity,
-        onSelect: () => go("/teacher/dashboard"),
-      },
-      {
-        id: "global-courses",
-        section: tr("快捷跳转"),
-        label: tr("我的班级"),
-        icon: BookOpen,
-        onSelect: () => go("/teacher/courses"),
-      },
-      {
-        id: "global-notifications",
-        section: tr("快捷跳转"),
-        label: tr("待办通知"),
-        icon: Bell,
-        onSelect: () => go("/notifications"),
-      },
-    );
+    const globalSection = tr("快捷跳转");
+    const globals: { id: string; rawLabel: string; href: string; iconKey: RecentIconKey }[] = [
+      { id: "global-dashboard", rawLabel: "教师工作台", href: "/teacher/dashboard", iconKey: "activity" },
+      { id: "global-courses", rawLabel: "我的班级", href: "/teacher/courses", iconKey: "book-open" },
+      { id: "global-notifications", rawLabel: "待办通知", href: "/notifications", iconKey: "bell" },
+    ];
+    for (const item of globals) {
+      list.push({
+        id: item.id,
+        section: globalSection,
+        label: tr(item.rawLabel),
+        icon: RECENT_ICONS[item.iconKey],
+        onSelect: () =>
+          selectRoute({
+            id: item.id,
+            label: item.rawLabel,
+            section: globalSection,
+            href: item.href,
+            kind: "route",
+            iconKey: item.iconKey,
+          }),
+      });
+    }
 
-    if (!term) return list;
     return list
       .filter(
         (entry) =>
@@ -360,6 +573,8 @@ export function TeacherQuickSwitcher({
     onOpenChange,
     perms.isOwner,
     query,
+    recentItems,
+    recordRecent,
     router,
     workbench,
   ]);

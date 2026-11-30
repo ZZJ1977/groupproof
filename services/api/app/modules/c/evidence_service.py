@@ -38,7 +38,13 @@ from app.modules.c.source_ports import SourcePort, VerifiedSource
 def require_contributor(access: ProjectAccess) -> None:
     if not (access.member or access.teacher):
         raise ApiError(403, "EVIDENCE_WRITE_DENIED", "Only project members and teachers may write.")
-    require_execution_write(access.project, access.course)
+    require_execution_write(
+        access.project,
+        access.course,
+        latest_plan=access.latest_plan,
+        has_frozen_plan=getattr(access, "has_frozen_plan", False),
+        user_confirmed=getattr(access, "user_confirmed_planning", False),
+    )
 
 
 def require_decision(access: ProjectAccess, user: User, evidence: Evidence) -> None:
@@ -261,7 +267,11 @@ def create_evidence(
     if replay is not None:
         return replay
     task = task_in_project(session, command.task_id, project_id)
-    require_task_plan(access.latest_plan, task.id)
+    require_task_plan(
+        access.latest_plan,
+        task.id,
+        allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
+    )
     if task.status not in {"in_progress", "pending_submission"}:
         raise ApiError(409, "TASK_STATE_CONFLICT", "This task is not accepting new evidence.")
     validate_criteria(
@@ -418,7 +428,11 @@ def decide_evidence(
         )
     if decision == "adopted":
         task = task_in_project(session, row.task_id, project_id)
-        require_task_plan(access.latest_plan, task.id)
+        require_task_plan(
+            access.latest_plan,
+            task.id,
+            allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
+        )
         if row.status not in {"candidate", "pending_confirmation"} or row.source_changed:
             raise ApiError(
                 409, "EVIDENCE_STATE_CONFLICT", "Only an unchanged candidate can be adopted."
@@ -519,7 +533,11 @@ def batch_adopt_evidence(
                 409, "EVIDENCE_STATE_CONFLICT", "Only an unchanged candidate can be adopted."
             )
         task = task_in_project(session, row.task_id, project_id)
-        require_task_plan(access.latest_plan, task.id)
+        require_task_plan(
+            access.latest_plan,
+            task.id,
+            allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
+        )
         criteria = list(
             session.scalars(
                 select(EvidenceCriterion.criterion_id).where(

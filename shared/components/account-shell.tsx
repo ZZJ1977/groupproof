@@ -14,6 +14,7 @@ import { authClient, ApiError, type SessionDTO } from "@/shared/auth/auth-client
 import { useMe } from "@/shared/auth/use-me";
 import { deriveProgress, ProgressStatusChip } from "@/shared/auth/registration-progress";
 import { returnTargetFromSearch } from "@/shared/auth/return-to";
+import { StepWizard } from "@/shared/components/lux/StepWizard";
 import { cn } from "@/shared/lib/utils";
 
 const STEPS = [
@@ -182,13 +183,44 @@ function RegistrationNavigation({ screen }: { screen: number }) {
     );
   }
 
+  const selectedIndex = Math.max(
+    0,
+    STEPS.findIndex((step) => step.screen === screen),
+  );
+  let contiguousDone = 0;
+  while (contiguousDone < progress.stages.length && progress.stages[contiguousDone]?.complete) {
+    contiguousDone += 1;
+  }
+  const progressRatio =
+    contiguousDone >= STEPS.length
+      ? 1
+      : contiguousDone === STEPS.length - 1
+        ? (STEPS.length - 2) / (STEPS.length - 1)
+        : contiguousDone / (STEPS.length - 1);
+
   return (
     <section aria-label={t("steps.title")}>
       <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2.5">
         <h2 className="text-sm font-medium text-[var(--gp-ink-soft)]">{t("steps.title")}</h2>
         <ProgressStatusChip statusKey={progress.statusKey} statusTone={progress.statusTone} />
       </div>
-      <nav aria-label={t("menuAccount")}>
+      <nav aria-label={t("menuAccount")} className="space-y-3">
+        <StepWizard
+          ariaLabel={t("steps.title")}
+          activeIndex={selectedIndex}
+          progressRatio={progressRatio}
+          steps={STEPS.map((step) => {
+            const stage = progress.stages.find((item) => item.id === step.id);
+            const selected = step.screen === screen;
+            return {
+              id: step.id,
+              label: t(`steps.${step.shortKey}`),
+              href: step.href,
+              status: stage?.complete ? "done" : selected ? "current" : step.optional ? "optional" : "todo",
+              isCurrent: selected,
+            };
+          })}
+        />
       <ol className="grid grid-cols-2 gap-2 sm:gap-2.5 lg:grid-cols-4">
         {STEPS.map((step) => {
           const stage = progress.stages.find((item) => item.id === step.id);

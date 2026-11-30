@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { AlertCircle, KeyRound, Link2, Mail, RotateCw, ShieldCheck } from "lucide-react";
 import { Feedback, Panel, StatusBadge } from "@/shared/components/common";
 import { Button } from "@/shared/components/ui/button";
@@ -610,6 +610,8 @@ const STATE_KEYS = [
 ] as const;
 
 function StatusPanel({ session, me, refetch }: { session: SessionDTO; me: MeDTO; refetch: () => unknown }) {
+  const locale = useLocale();
+  const colon = locale === "en" ? ": " : "：";
   const t = useTranslations("account.status");
   const tEmail = useTranslations("account.email");
   const tc = useTranslations("common");
@@ -661,7 +663,7 @@ function StatusPanel({ session, me, refetch }: { session: SessionDTO; me: MeDTO;
                 <p className="text-xs leading-5 text-[#6f7f95]">{t("applicationNote")}</p>
                 {me.teacherApplication?.status === "rejected" && me.teacherApplication.reason && (
                   <Feedback tone="warning">
-                    {t("applicationReason")}：{me.teacherApplication.reason}
+                    {t("applicationReason")}{colon}{me.teacherApplication.reason}
                   </Feedback>
                 )}
                 {error && <Feedback tone="error">{error}</Feedback>}
@@ -710,7 +712,7 @@ function StatusPanel({ session, me, refetch }: { session: SessionDTO; me: MeDTO;
               <div className="flex items-center gap-2 text-xs text-[#52627b]">
                 <AlertCircle size={14} className="shrink-0 text-[#c78a1c]" />
                 <span>
-                  {t("academicTitle")}：{t(`academic.${me.registration.academicIdentityStatus}`)}
+                  {t("academicTitle")}{colon}{t(`academic.${me.registration.academicIdentityStatus}`)}
                 </span>
               </div>
             </div>

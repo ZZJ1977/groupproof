@@ -7,6 +7,7 @@ import { fetchWithSession } from "@/shared/lib/api-client";
 import { apiConfig } from "@/shared/lib/api-config";
 import { CApiError, createCClient } from "@/shared/daily-inbox/c-client";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 
 type Option = { id: string; title: string };
 type Risk = {
@@ -203,7 +204,9 @@ export function RiskApiPage({ projectId, embedded = false }: { projectId: string
                 </span>
               ))}
               {milestones.length > 4 && (
-                <span className="text-xs text-slate-400">+{milestones.length - 4} 个里程碑</span>
+                <span className="text-xs text-slate-400">
+                  {tr("+{0} 个里程碑", { 0: milestones.length - 4 })}
+                </span>
               )}
             </div>
           )}
@@ -227,19 +230,23 @@ export function RiskApiPage({ projectId, embedded = false }: { projectId: string
             </span>
             <span className="h-3.5 w-px bg-slate-200" aria-hidden="true" />
             <span className="text-slate-600">
-              活跃 <strong className="font-mono text-slate-900">{summary.total}</strong>
+              {tr("活跃")}{" "}
+              <strong className="font-mono text-slate-900">{summary.total}</strong>
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-rose-700">
-              高 <strong className="font-mono">{summary.high}</strong>
+              {tr("高")}{" "}
+              <strong className="font-mono">{summary.high}</strong>
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-amber-700">
-              中 <strong className="font-mono">{summary.medium}</strong>
+              {tr("中")}{" "}
+              <strong className="font-mono">{summary.medium}</strong>
             </span>
             <span className="text-slate-300">·</span>
             <span className="text-sky-700">
-              低 <strong className="font-mono">{summary.low}</strong>
+              {tr("低")}{" "}
+              <strong className="font-mono">{summary.low}</strong>
             </span>
           </div>
 
@@ -456,7 +463,7 @@ export function RiskApiPage({ projectId, embedded = false }: { projectId: string
                         <StatusBadge tone={sm.tone} label={sm.label} />
                       </button>
                       <div className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-                        <span>{risk.events.length} 条记录</span>
+                        <span>{tr("{0} 条记录", { 0: risk.events.length })}</span>
                         <button
                           type="button"
                           onClick={() => setExpandedId(isExpanded ? null : risk.id)}
@@ -502,7 +509,7 @@ export function RiskApiPage({ projectId, embedded = false }: { projectId: string
                         {risk.events.length > 0 && (
                           <details className="rounded-lg bg-white px-3 py-2 text-slate-600">
                             <summary className="cursor-pointer font-medium text-slate-700">
-                              变化历史（{risk.events.length}）
+                              {tr("变化历史（{0}）", { 0: risk.events.length })}
                             </summary>
                             <ul className="mt-1.5 space-y-1">
                               {risk.events.map((event) => (

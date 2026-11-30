@@ -77,7 +77,8 @@
       "withdrawn": "已撤回",
       "not_started": "待开始",
       "archived": "已归档",
-      "expired": "已过期"
+      "expired": "已过期",
+      "ended": "已结束"
     },
     "saveState": {
       "dirty": "未保存",
@@ -537,8 +538,8 @@
     },
     "adminItems": {
       "overview": "管理总览",
-      "users": "用户管理",
-      "teacherVerifications": "教师审核",
+      "users": "学生管理",
+      "teacherVerifications": "教师管理",
       "courses": "课程管理",
       "logs": "系统日志",
       "aiUsage": "AI 使用情况",
@@ -561,6 +562,7 @@
       "retry": "重试"
     },
     "searchPlaceholder": "搜索课程、项目或任务...",
+    "adminSearchPlaceholder": "搜索学生、教师、学号或课程...",
     "searchNoResult": "无匹配结果",
     "searching": "正在搜索…",
     "searchError": "搜索暂不可用，请稍后重试",

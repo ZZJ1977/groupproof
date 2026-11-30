@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type DragEvent, type FormEvent } fr
 import { AlertCircle, CheckCircle2, FileArchive, FileSpreadsheet, FileText, Image as ImageIcon, Loader2, Upload, X } from "lucide-react";
 import { CApiError } from "@/shared/daily-inbox/c-client";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 import { courseFilesApi } from "@/shared/daily-inbox/c-course-files-client";
 import { DirectPutFallbackError, sendFile, sendFileDirect, uploadAccept, verifyFile } from "@/shared/daily-inbox/c-storage-upload";
 import { formatBytes } from "@/student/execution/file-preview";
@@ -206,7 +207,7 @@ export function FileUploadForm({ scope, scopeId, target, saved, denied, onCancel
     <form className={bare ? "space-y-4" : "my-4 space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"} onSubmit={submit}>
       <fieldset disabled={busy} className="space-y-4">
         <legend className={hideLegend ? "sr-only" : "text-sm font-semibold text-slate-900"}>
-          {target ? "上传新版本 · " + target.name : "上传文件"}
+          {target ? tr("上传新版本 · {0}", { 0: target.name }) : "上传文件"}
         </legend>
 
         <div className="space-y-1.5">
@@ -334,7 +335,12 @@ export function FileUploadForm({ scope, scopeId, target, saved, denied, onCancel
         {review && review !== "required" && (
           <p role="status" className="flex items-start gap-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
             <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-sky-600" />
-            <span>当前最新版本为 v{review.latest_version_no}（{review.latestName}）。确认后将追加所选文件。</span>
+            <span>
+              {tr("当前最新版本为 v{0}（{1}）。确认后将追加所选文件。", {
+                0: review.latest_version_no,
+                1: review.latestName,
+              })}
+            </span>
           </p>
         )}
 

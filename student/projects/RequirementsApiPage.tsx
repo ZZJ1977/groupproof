@@ -3,12 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Bot, CheckCheck, GitCompare, History, Network, PenLine, Search } from "lucide-react";
+import { AlertTriangle, Bot, CheckCheck, GitCompare, History, Network, PenLine, Search, Upload } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, StatusBadge } from "@/shared/components/common";
 import { BApiError } from "@/student/api/b-client";
 import { bManageApi, type BRequirementDetail } from "@/student/api/b-manage";
+import { bPlanningApi } from "@/student/api/b-planning";
 import { bProjectsApi } from "@/student/api/b-projects";
 import { bRequirementsApi, type BPriority } from "@/student/api/b-requirements";
+import { MaterialsImportDrawer } from "@/student/projects/MaterialsImportPanel";
 import { BaselineStep, ConflictsStep, RequirementsStep, RunStatus } from "@/student/projects/RequirementsSteps";
 import { useUrlFilters } from "@/shared/lib/use-url-filters";
 import { useWorkspace } from "@/shared/lib/workspace";
@@ -29,6 +31,8 @@ const filterSchema = {
   page: { kind: "int", default: 1, min: 1 },
   req: { kind: "string" },
   tab: { kind: "enum", values: ["detail", "versions", "trace"], default: "detail" },
+  section: { kind: "enum", values: ["work", "conflicts", "baseline"], default: "work" },
+  init: { kind: "string" },
 } as const;
 const PAGE_SIZE = 20;
 
@@ -43,7 +47,10 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
   const { userId } = useWorkspace();
   const cache = useQueryClient();
   const { filters, setFilters, clearFilters } = useUrlFilters(filterSchema);
-  const [workspaceSection, setWorkspaceSection] = useState<"work" | "conflicts" | "baseline">("work");
+  const workspaceSection = filters.section;
+  const setWorkspaceSection = (next: "work" | "conflicts" | "baseline") =>
+    setFilters({ section: next === "work" ? null : next });
+  const [materialsOpen, setMaterialsOpen] = useState(false);
   const [draft, setDraft] = useState({ code: filters.code, q: filters.q });
   const [batchNotice, setBatchNotice] = useState<Notice>();
   const [batchConfirming, setBatchConfirming] = useState(false);
@@ -59,8 +66,10 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
     page: filters.page,
     page_size: PAGE_SIZE,
   };
+  const overview = useQuery({ queryKey: ["b-project-overview", userId, projectId], queryFn: () => bProjectsApi.overview(projectId), ...queryPolicy });
   const list = useQuery({ queryKey: ["b-req-list", userId, projectId, query], queryFn: () => bManageApi.list(projectId, query), ...queryPolicy });
   const board = useQuery({ queryKey: ["b-requirements", userId, projectId], queryFn: () => bRequirementsApi.board(projectId), ...queryPolicy });
+  const unified = useQuery({ queryKey: ["b-unified-planning", userId, projectId], queryFn: () => bPlanningApi.getUnifiedStatus(projectId), ...queryPolicy });
 
   const pages = list.data ? Math.max(1, Math.ceil(list.data.total / PAGE_SIZE)) : 1;
   const editableDraft = board.data?.editable !== false;
@@ -68,60 +77,46 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
   const aiCount = board.data?.requirements.filter((r) => r.origin === "ai" && !r.excluded).length ?? 0;
   const moduleCount = board.data?.modules.length ?? list.data?.modules.length ?? 0;
   const reqTotal = list.data?.total ?? board.data?.requirements.length ?? 0;
-  const draftReqCount = board.data?.requirements.filter((r) => !r.excluded && r.status === "draft").length ?? 0;
 
   const invalidateAll = () => {
-    for (const name of ["b-requirements", "b-req-list", "b-checklist", "b-baseline", "b-project-setup", "b-project-overview", "b-plan", "b-tasks", "b-milestones"]) {
+    for (const name of ["b-unified-planning", "b-requirements", "b-req-list", "b-checklist", "b-baseline", "b-project-setup", "b-project-overview", "b-plan", "b-tasks", "b-milestones"]) {
       void cache.invalidateQueries({ queryKey: [name, userId, projectId] });
     }
   };
 
-  const handleBatchConfirmAll = async () => {
-    if (!board.data || batchConfirming) return;
-    if (board.data.open_conflicts > 0) {
+  const initBanner: Notice =
+    filters.init === "ai_done"
+      ? { tone: "success", text: tr("项目与初始资料已创建，AI 已生成规划草案，请核对后在「规划确认」一次确认生效。") }
+      : filters.init === "ai_unavailable"
+        ? { tone: "warning", text: tr("项目与初始资料已创建成功，但 AI 服务当前暂不可用；你可以稍后点击「AI 一键生成」或先手动整理需求。") }
+        : filters.init === "ai_failed"
+          ? { tone: "warning", text: tr("项目与初始资料已创建，但自动 AI 生成未能完成，请点击「AI 一键生成」重试。") }
+          : filters.init === "materials_done"
+            ? { tone: "success", text: tr("项目与初始资料已上传成功，点击「AI 一键生成规划草案」即可生成规划草案。") }
+            : filters.init === "materials_partial"
+              ? { tone: "warning", text: tr("项目已创建，部分初始资料上传失败，可通过右上角「上传/导入资料」补充。") }
+              : undefined;
+
+  const handleQuickSubmitUnified = async () => {
+    if (batchConfirming) return;
+    if ((board.data?.open_conflicts ?? 0) > 0) {
       setWorkspaceSection("conflicts");
-      setBatchNotice({ tone: "warning", text: tr("还有 {0} 个未解决的冲突，请先处理冲突再一键确认需求。", { 0: board.data.open_conflicts }) });
+      setBatchNotice({ tone: "warning", text: tr("还有 {0} 个未解决的冲突，请先处理冲突再发起确认。", { 0: board.data?.open_conflicts ?? 0 }) });
       return;
     }
     setBatchConfirming(true);
     setBatchNotice(undefined);
     try {
-      const [checklist, overview] = await Promise.all([
-        bRequirementsApi.checklist(projectId),
-        bProjectsApi.overview(projectId),
-      ]);
-      if (!checklist.in_scope.trim()) {
-        const modNames = board.data.modules.map((m) => m.name).filter(Boolean).slice(0, 6).join("、");
-        const autoScope = modNames
-          ? tr("覆盖 {0} 等功能模块的核心需求实现与验收交付。", { 0: modNames })
-          : tr("覆盖当前已整理的全部功能需求实现与验收交付。");
-        await bRequirementsApi.saveScope(projectId, { in_scope: autoScope, out_of_scope: checklist.out_of_scope }, checklist.scope_version);
-      }
-      const fallbackOwner = overview.members.find((m) => m.id === userId)?.id ?? overview.members[0]?.id ?? null;
-      if (fallbackOwner) {
-        const unassignedModules = board.data.modules.filter((m) => !m.owner?.id);
-        for (const mod of unassignedModules) {
-          await bRequirementsApi.updateModule(projectId, mod, { owner_id: fallbackOwner });
-        }
-      }
-      const uncheckedManual = checklist.items.filter((item) => item.kind === "manual" && !item.passed);
-      for (const item of uncheckedManual) {
-        await bRequirementsApi.check(projectId, item.key, true);
-      }
-      if (overview.is_leader) {
-        const res = await bRequirementsApi.submit(projectId);
-        invalidateAll();
-        if (res.status === "frozen") {
-          setBatchNotice({ tone: "success", text: tr("已一键确认全部需求，需求基线 v{0} 已冻结。", { 0: res.version_no }) });
-        } else {
-          setWorkspaceSection("baseline");
-          setBatchNotice({ tone: "success", text: tr("已完成核对并提交基线 v{0}，等待其余组员确认。", { 0: res.version_no }) });
-        }
-      } else {
-        invalidateAll();
-        setWorkspaceSection("baseline");
-        setBatchNotice({ tone: "info", text: tr("已完成前置检查项准备，请由组长在「基线确认」提交全员确认。") });
-      }
+      const res = await bPlanningApi.submitUnifiedPlanning(projectId, { auto_rebalance: true });
+      invalidateAll();
+      setWorkspaceSection("baseline");
+      setBatchNotice({
+        tone: "success",
+        text:
+          res.state === "frozen"
+            ? tr("基线与任务分工已生效，团队现在可以直接开始执行任务。")
+            : tr("已发起确认（基线 + 分工），等待有分工的成员确认。"),
+      });
     } catch (error) {
       invalidateAll();
       setBatchNotice({ tone: "error", text: errorText(error) });
@@ -134,20 +129,32 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
     <PageHeader
       title={tr("需求工作区")}
       actions={<div className="flex flex-wrap items-center gap-2">
-        {board.data && editableDraft && draftReqCount > 0 && (
+        {unified.data?.can_submit && (
           <button
             type="button"
             className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             disabled={batchConfirming}
-            onClick={() => void handleBatchConfirmAll()}
+            onClick={() => void handleQuickSubmitUnified()}
           >
             <CheckCheck size={14} />
-            {batchConfirming ? tr("正在一键确认…") : tr("一键确认全部需求 ({0})", { 0: draftReqCount })}
+            {batchConfirming ? tr("正在提交确认…") : tr("发起确认（基线 + 分工）")}
           </button>
         )}
-        <Link href={`/projects/${projectId}/setup#project-materials`} className={compactSecondary}>{tr("添加资料")}</Link>
+        <button type="button" className={compactSecondary} onClick={() => setMaterialsOpen(true)}>
+          <Upload size={13} />
+          {tr("上传/导入资料")}
+        </button>
         <Link href={`/projects/${projectId}`} className={compactSecondary}>{tr("项目总览")}</Link>
       </div>}
+    />
+
+    <MaterialsImportDrawer
+      open={materialsOpen}
+      onOpenChange={setMaterialsOpen}
+      projectId={projectId}
+      courseId={overview.data?.course_id}
+      canEdit={editableDraft}
+      onChanged={invalidateAll}
     />
 
     <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -159,18 +166,32 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
             <StatusBadge tone="amber" label={String(board.data?.open_conflicts ?? 0)} />
           </button>
         )}
-        <button type="button" aria-pressed={workspaceSection === "baseline"} className="gp-segmented-item" onClick={() => setWorkspaceSection("baseline")}>{tr("基线确认")}</button>
+        <button type="button" aria-pressed={workspaceSection === "baseline"} className="gp-segmented-item" onClick={() => setWorkspaceSection("baseline")}>
+          {tr("规划确认")}
+          {unified.data?.state === "pending_confirmation" && <StatusBadge tone="amber" label={tr("待确认")} />}
+          {unified.data?.state === "frozen" && <StatusBadge tone="green" label={tr("已生效")} />}
+        </button>
       </div>
       <div className="flex items-center gap-3">
-        {board.data?.setup_status === "pending_confirmation" && workspaceSection !== "baseline" && (
+        {unified.data?.state === "pending_confirmation" && workspaceSection !== "baseline" && (
           <button type="button" className="text-xs font-semibold text-amber-700 hover:underline" onClick={() => setWorkspaceSection("baseline")}>
-            {tr("基线待确认 →")}
+            {tr("基线与分工待确认 →")}
           </button>
         )}
         <Link href={`/projects/${projectId}/tasks?view=plan`} className="gp-link text-xs font-medium">{tr("前往任务规划 →")}</Link>
       </div>
     </div>
 
+    {initBanner && (
+      <Feedback tone={initBanner.tone}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span>{initBanner.text}</span>
+          <button type="button" className="text-xs opacity-75 hover:opacity-100" onClick={() => setFilters({ init: null })}>
+            {tr("知道了")}
+          </button>
+        </div>
+      </Feedback>
+    )}
     {batchNotice && <Feedback tone={batchNotice.tone}>{batchNotice.text}</Feedback>}
     {board.isError && <div role="alert"><Feedback tone="error">{errorText(board.error)}</Feedback></div>}
     {workspaceSection === "conflicts" && (board.data?.open_conflicts ?? 0) === 0 ? <Feedback tone="info">{tr("当前没有待处理冲突。")}</Feedback> : null}
@@ -208,7 +229,7 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      {(!board.data || editableDraft) && <RequirementsStep projectId={projectId} />}
+      {(!board.data || editableDraft) && <RequirementsStep projectId={projectId} onOpenMaterials={() => setMaterialsOpen(true)} />}
 
       {showManageList && (
         <div className="grid gap-3.5 lg:h-[calc(100vh-230px)] lg:min-h-[480px] lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,1fr)]">
@@ -507,7 +528,7 @@ function TraceTab({ projectId, requirementId }: { projectId: string; requirement
       <p className="font-medium text-slate-900">{tr("任务：")}<Link className="gp-link" href={task.href}>{task.title}</Link></p>
       <ul className="mt-2 space-y-1.5 pl-2.5">{task.criteria.map((c) => <li key={c.id} className="border-l-2 border-slate-200 pl-2.5">
         <p className="text-slate-700">{tr("验收标准 {0}：{1} ", { 0: c.key, 1: c.text })}{c.needs_recheck && <StatusBadge tone="amber" label={tr("需要重新检查")} />}</p>
-        <p className="mt-1 text-[11px] text-slate-500">{tr("证据：")}{data.evidence_status === "unavailable" ? <Unavailable text={tr("暂不可用{0}", { 0: data.evidence_reason ? `（${data.evidence_reason}）` : "" })} /> : c.evidence.length === 0 ? <Unavailable text={tr("还没有证据")} /> : c.evidence.map((e) => <Link key={e.id} className="gp-link mr-2" href={e.href}>{e.title}</Link>)}</p>
+        <p className="mt-1 text-[11px] text-slate-500">{tr("证据：")}{data.evidence_status === "unavailable" ? <Unavailable text={data.evidence_reason ? tr("暂不可用（{0}）", { 0: data.evidence_reason }) : tr("暂不可用")} /> : c.evidence.length === 0 ? <Unavailable text={tr("还没有证据")} /> : c.evidence.map((e) => <Link key={e.id} className="gp-link mr-2" href={e.href}>{e.title}</Link>)}</p>
       </li>)}</ul>
       <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-500">{tr("验收结果：")}{task.verification.status === "unavailable" ? <Unavailable text={tr("暂不可用（验收服务未接入）")} /> : <Link className="gp-link" href={task.verification.href}>{task.verification.state ?? tr("查看")}</Link>}</p>
     </li>)}</ul>}

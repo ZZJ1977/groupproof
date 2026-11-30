@@ -1,13 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bot, CheckCheck, CheckCircle2, ChevronDown, ChevronRight, Lock, PenLine, Snowflake, Sparkles } from "lucide-react";
-import { Avatar, EmptyState, Feedback, StatusBadge } from "@/shared/components/common";
+import { Bot, CheckCircle2, ChevronDown, ChevronRight, PenLine, Sparkles, Upload } from "lucide-react";
+import { EmptyState, Feedback, StatusBadge } from "@/shared/components/common";
 import { BApiError } from "@/student/api/b-client";
-import { bProjectsApi } from "@/student/api/b-projects";
 import { bRequirementsApi, type BConflict, type BPriority, type BRequirement, type BRequirementsBoard } from "@/student/api/b-requirements";
+import { UnifiedPlanningConfirmPanel } from "@/student/projects/UnifiedPlanningConfirmPanel";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
@@ -31,7 +30,7 @@ function useBoard(projectId: string) {
     refetchInterval: (state) => (state.state.data?.latest_run?.status === "processing" ? 2000 : false),
   });
   const refresh = () => {
-    for (const name of ["b-requirements", "b-req-list", "b-checklist", "b-baseline", "b-project-setup", "b-project-overview", "b-plan", "b-tasks", "b-milestones", "b-suggestions"]) {
+    for (const name of ["b-unified-planning", "b-requirements", "b-req-list", "b-checklist", "b-baseline", "b-project-setup", "b-project-overview", "b-plan", "b-tasks", "b-milestones", "b-suggestions"]) {
       void cache.invalidateQueries({ queryKey: [name, userId, projectId] });
     }
   };
@@ -60,9 +59,30 @@ export function RunStatus({ board, compact = false }: { board: BRequirementsBoar
   }
   const s = (run.summary ?? {}) as Record<string, number | undefined>;
   const placeholder = run.is_placeholder ? tr("（当前是示例结果，接入真实 AI 后会替换）") : "";
-  const text = (s.tasks_added ?? 0) > 0 || (s.milestones_added ?? 0) > 0
-    ? tr("AI 全流程分析完成：已解析项目资料，生成 {0} 个模块、{1} 条需求、{2} 个里程碑与 {3} 项任务草案。{4}", { 0: s.modules_added ?? 0, 1: s.requirements_added ?? 0, 2: s.milestones_added ?? 0, 3: s.tasks_added ?? 0, 4: placeholder })
-    : tr("分析完成：新增 {0} 条需求、{1} 个冲突；保留人工新增或修改的 {2} 条。{3}", { 0: s.requirements_added ?? 0, 1: s.conflicts_added ?? 0, 2: s.requirements_kept ?? 0, 3: placeholder });
+  const isBlueprintRun =
+    s.modules_added !== undefined || s.milestones_added !== undefined || s.tasks_added !== undefined;
+  const milestonesAdded = s.milestones_added ?? 0;
+  const text = isBlueprintRun
+    ? milestonesAdded > 0
+      ? tr("AI 已生成规划草案：{0} 个模块、{1} 条需求、{2} 个里程碑、{3} 项任务。{4}", {
+          0: s.modules_added ?? 0,
+          1: s.requirements_added ?? 0,
+          2: milestonesAdded,
+          3: s.tasks_added ?? 0,
+          4: placeholder,
+        })
+      : tr("AI 已生成规划草案：{0} 个模块、{1} 条需求、{2} 项任务（未设置里程碑，可按需添加）。{3}", {
+          0: s.modules_added ?? 0,
+          1: s.requirements_added ?? 0,
+          2: s.tasks_added ?? 0,
+          3: placeholder,
+        })
+    : tr("分析完成：新增 {0} 条需求、{1} 个冲突；保留人工新增或修改的 {2} 条。{3}", {
+        0: s.requirements_added ?? 0,
+        1: s.conflicts_added ?? 0,
+        2: s.requirements_kept ?? 0,
+        3: placeholder,
+      });
   return compact ? <span className="text-xs text-emerald-700">{text}</span> : <Feedback tone="success">{text}</Feedback>;
 }
 
@@ -132,7 +152,7 @@ function RequirementRow({ projectId, row, board, onSaved }: { projectId: string;
 }
 
 /** Requirements workspace: AI analysis is optional and manual entry is always available. */
-export function RequirementsStep({ projectId }: { projectId: string }) {
+export function RequirementsStep({ projectId, onOpenMaterials }: { projectId: string; onOpenMaterials?: () => void }) {
   const tr = useUiText();
   const errorText = useBErrorMessage();
   const { query, refresh } = useBoard(projectId);
@@ -140,11 +160,27 @@ export function RequirementsStep({ projectId }: { projectId: string }) {
   const [moduleName, setModuleName] = useState("");
   const [draft, setDraft] = useState({ module_id: "", title: "", description: "", priority: "medium" as BPriority });
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
+  const [includeMilestones, setIncludeMilestones] = useState(true);
   const analyse = useMutation({ mutationFn: () => bRequirementsApi.analyse(projectId), onSuccess: () => { setNotice(undefined); refresh(); }, onError: (error) => setNotice({ tone: "error", text: errorText(error) }) });
   const blueprint = useMutation({
-    mutationFn: () => bRequirementsApi.generateBlueprint(projectId),
+    mutationFn: () => bRequirementsApi.generateBlueprint(projectId, { include_milestones: includeMilestones }),
     onSuccess: (res) => {
-      setNotice({ tone: "success", text: tr("AI 已解析项目资料：生成 {0} 个模块、{1} 条需求、{2} 个里程碑与 {3} 项任务草案，请核对后在“基线确认”和“任务 → 分工与规划”冻结。", { 0: res.modules_added, 1: res.requirements_added, 2: res.milestones_added, 3: res.tasks_added }) });
+      setNotice({
+        tone: "success",
+        text:
+          res.milestones_added > 0
+            ? tr("AI 已解析项目资料：生成 {0} 个模块、{1} 条需求、{2} 个里程碑与 {3} 项任务草案，核对后可在「规划确认」一次确认生效。", {
+                0: res.modules_added,
+                1: res.requirements_added,
+                2: res.milestones_added,
+                3: res.tasks_added,
+              })
+            : tr("AI 已解析项目资料：生成 {0} 个模块、{1} 条需求与 {2} 项任务草案（未设置里程碑，可按需添加），核对后可在「规划确认」一次确认生效。", {
+                0: res.modules_added,
+                1: res.requirements_added,
+                2: res.tasks_added,
+              }),
+      });
       refresh();
     },
     onError: (error) => setNotice({ tone: "error", text: errorText(error) }),
@@ -173,15 +209,32 @@ export function RequirementsStep({ projectId }: { projectId: string }) {
         <RunStatus board={board} />
       </div>
       {board.editable && (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" className={compactBtn} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => blueprint.mutate()}>
-            <Sparkles size={13} />
-            {blueprint.isPending ? tr("AI 正在生成全流程规划…") : tr("AI 一键生成需求·任务·里程碑")}
-          </button>
-          <button type="button" className={compactSecondary} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => analyse.mutate()}>
-            <Bot size={13} />
-            {board.latest_run ? tr("重新分析") : tr("开始分析")}
-          </button>
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenMaterials && (
+              <button type="button" className={compactSecondary} onClick={onOpenMaterials}>
+                <Upload size={13} />
+                {tr("上传/导入资料")}
+              </button>
+            )}
+            <button type="button" className={compactBtn} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => blueprint.mutate()}>
+              <Sparkles size={13} />
+              {blueprint.isPending ? tr("AI 正在生成全流程规划…") : tr("AI 一键生成规划草案")}
+            </button>
+            <button type="button" className={compactSecondary} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => analyse.mutate()}>
+              <Bot size={13} />
+              {board.latest_run ? tr("重新分析") : tr("开始分析")}
+            </button>
+          </div>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500">
+            <input
+              type="checkbox"
+              checked={includeMilestones}
+              disabled={running || blueprint.isPending}
+              onChange={(event) => setIncludeMilestones(event.target.checked)}
+            />
+            <span>{tr("同时生成阶段里程碑（选填）")}</span>
+          </label>
         </div>
       )}
     </div>
@@ -207,7 +260,7 @@ export function RequirementsStep({ projectId }: { projectId: string }) {
                   {isCollapsed ? <ChevronRight size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
                   {tr("{0}（{1} 条）", { 0: module.name, 1: module.requirement_count })}
                 </span>
-                {module.owner?.name && <span className="text-[11px] text-slate-500">{tr("负责人")}：{module.owner.name}</span>}
+                {module.owner?.name && <span className="text-[11px] text-slate-500">{tr("负责人：{0}", { 0: module.owner.name })}</span>}
               </button>
               {!isCollapsed && (
                 <>
@@ -327,298 +380,7 @@ export function ConflictsStep({ projectId }: { projectId: string }) {
   </div>;
 }
 
-/** Step 5 (B3-07/B3-08): scope, module owners, checklist, then everyone confirms. */
+/** Unified single confirmation (baseline + task plan) without tedious manual checkboxes. */
 export function BaselineStep({ projectId }: { projectId: string }) {
-  const tr = useUiText();
-  const errorText = useBErrorMessage();
-  const { userId } = useWorkspace();
-  const { query: boardQuery, refresh } = useBoard(projectId);
-  const overview = useQuery({ queryKey: ["b-project-overview", userId, projectId], queryFn: () => bProjectsApi.overview(projectId), ...queryPolicy });
-  const review = useQuery({ queryKey: ["b-checklist", userId, projectId], queryFn: () => bRequirementsApi.checklist(projectId), ...queryPolicy });
-  const baseline = useQuery({ queryKey: ["b-baseline", userId, projectId], queryFn: () => bRequirementsApi.current(projectId), ...queryPolicy });
-  const [scope, setScope] = useState<{ in_scope: string; out_of_scope: string } | null>(null);
-  const [notice, setNotice] = useState<Notice>();
-  const [comment, setComment] = useState("");
-  const [forceReason, setForceReason] = useState("");
-  const [quickBusy, setQuickBusy] = useState(false);
-
-  const onError = (error: unknown) => { setNotice({ tone: "error", text: errorText(error) }); refresh(); };
-  const saveScope = useMutation({ mutationFn: () => bRequirementsApi.saveScope(projectId, scope!, review.data!.scope_version), onSuccess: () => { setScope(null); setNotice({ tone: "success", text: tr("范围已保存") }); refresh(); }, onError });
-  const tick = useMutation({ mutationFn: ({ key, checked }: { key: string; checked: boolean }) => bRequirementsApi.check(projectId, key, checked), onSuccess: refresh, onError });
-  const setOwner = useMutation({ mutationFn: ({ moduleId, ownerId }: { moduleId: string; ownerId: string }) => bRequirementsApi.updateModule(projectId, boardQuery.data!.modules.find((m) => m.id === moduleId)!, { owner_id: ownerId || null }), onSuccess: refresh, onError });
-  const submit = useMutation({ mutationFn: () => bRequirementsApi.submit(projectId), onSuccess: (row) => { setNotice({ tone: "success", text: row.status === "frozen" ? tr("基线已冻结") : tr("已提交，等待组员确认") }); refresh(); }, onError });
-  const confirm = useMutation({ mutationFn: ({ decision }: { decision: "confirm" | "reject" }) => bRequirementsApi.confirm(projectId, baseline.data!.id, userId, decision, comment.trim() || undefined), onSuccess: (row) => { setNotice({ tone: "success", text: row.status === "frozen" ? tr("全部确认，基线已冻结") : row.status === "archived" ? tr("已退回，组长可以修改后重新提交") : tr("已确认，等待其他组员") }); refresh(); }, onError });
-  const force = useMutation({ mutationFn: () => bRequirementsApi.forceFreeze(projectId, baseline.data!.id, forceReason.trim()), onSuccess: () => { setNotice({ tone: "success", text: tr("已强制冻结，未确认的组员会收到通知") }); refresh(); }, onError });
-
-  if (boardQuery.isPending || overview.isPending || review.isPending || baseline.isPending) return <div role="status" className="gp-empty">{tr("正在加载基线…")}</div>;
-  const failed = [boardQuery, overview, review, baseline].find((q) => q.isError);
-  if (failed) return <div role="alert"><Feedback tone="error">{errorText(failed.error)}</Feedback></div>;
-
-  const board = boardQuery.data!;
-  const project = overview.data!;
-  const checklist = review.data!;
-  const current = baseline.data;
-
-  if (current?.status === "frozen") {
-    const reqCount = current.snapshot.requirements?.length ?? 0;
-    const modCount = current.snapshot.modules?.length ?? 0;
-    const confirmedCount = current.confirmations.filter((c) => c.status === "confirmed").length;
-    return <div className="space-y-3.5">
-      {notice && <Feedback tone={notice.tone}>{notice.text}</Feedback>}
-      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(300px,1fr)]">
-        <section className={`${cardClass} space-y-3.5 p-4`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600"><Snowflake size={16} /></span>
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">{tr("需求基线 v{0} 已冻结", { 0: current.version_no })}</h2>
-                <p className="text-xs text-slate-500">{tr("冻结于 {0}，共 {1} 条需求、{2} 个模块。之后修改需求要走变更流程。", { 0: current.frozen_at?.slice(0, 10), 1: reqCount, 2: modCount })}</p>
-              </div>
-            </div>
-            <StatusBadge tone="green" label={tr("基线已冻结")} />
-          </div>
-
-          <div className="grid grid-cols-3 divide-x divide-slate-100 rounded-xl border border-slate-100 bg-slate-50/70 py-2.5 text-center">
-            <div><p className="text-[11px] text-slate-500">{tr("冻结需求")}</p><p className="mt-0.5 text-base font-bold tabular-nums text-slate-900">{reqCount}</p></div>
-            <div><p className="text-[11px] text-slate-500">{tr("功能模块")}</p><p className="mt-0.5 text-base font-bold tabular-nums text-slate-900">{modCount}</p></div>
-            <div><p className="text-[11px] text-slate-500">{tr("已确认成员")}</p><p className="mt-0.5 text-base font-bold tabular-nums text-emerald-700">{confirmedCount}/{current.confirmations.length}</p></div>
-          </div>
-
-          {current.snapshot.scope?.in_scope && (
-            <div className="rounded-xl border border-slate-100 bg-white p-3 text-xs">
-              <p className="font-semibold text-slate-700">{tr("项目范围")}</p>
-              <p className="mt-1 whitespace-pre-wrap text-slate-600">{current.snapshot.scope.in_scope}</p>
-              {current.snapshot.scope.out_of_scope && <p className="mt-1 text-slate-400">{tr("不做范围")}：{current.snapshot.scope.out_of_scope}</p>}
-            </div>
-          )}
-
-          {current.snapshot.modules && current.snapshot.modules.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {current.snapshot.modules.map((mod) => (
-                <span key={mod.id} className="rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">{mod.name}</span>
-              ))}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <Link className={compactBtn} href={`/projects/${projectId}/tasks?view=plan`}>{tr("前往任务规划 →")}</Link>
-            <Link className={compactSecondary} href={`/projects/${projectId}`}>{tr("返回项目总览")}</Link>
-          </div>
-        </section>
-
-        <section className={`${cardClass} p-4`}>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-900">{tr("团队确认记录")}</h3>
-            <span className="text-xs text-slate-400">{confirmedCount}/{current.confirmations.length}</span>
-          </div>
-          <ul className="space-y-2">
-            {current.confirmations.map((c) => {
-              const name = c.user.name ?? tr("组员");
-              return (
-                <li key={c.user.id} className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2 text-xs">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <Avatar name={name} size={26} />
-                    <div className="min-w-0">
-                      <p className="truncate font-medium text-slate-900">{name}</p>
-                      {c.confirmed_at && <p className="text-[11px] text-slate-400">{c.confirmed_at.slice(0, 16).replace("T", " ")}</p>}
-                    </div>
-                  </div>
-                  <StatusBadge tone={c.status === "confirmed" ? "green" : "gray"} label={c.status === "confirmed" ? tr("已确认") : tr("未确认")} />
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      </div>
-    </div>;
-  }
-
-  if (current?.status === "draft") {
-    const mine = current.confirmations.find((c) => c.user.id === userId);
-    const confirmedCount = current.confirmations.filter((c) => c.status === "confirmed").length;
-    return <div className="space-y-3.5">
-      {notice && <Feedback tone={notice.tone}>{notice.text}</Feedback>}
-      <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,1fr)]">
-        <section className={`${cardClass} space-y-3.5 p-4`}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">{tr("需求基线 v{0} 等待确认", { 0: current.version_no })}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">{tr("还需确认：{0}", { 0: current.waiting_for.map((p) => p.name ?? tr("组员")).join("、") || tr("无") })}</p>
-            </div>
-            <StatusBadge tone="amber" label={`${confirmedCount}/${current.confirmations.length}`} />
-          </div>
-
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {current.confirmations.map((c) => {
-              const name = c.user.name ?? tr("组员");
-              return (
-                <li key={c.user.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2 text-xs">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Avatar name={name} size={24} />
-                    <span className="truncate font-medium text-slate-800">{name}</span>
-                  </div>
-                  <StatusBadge tone={c.status === "confirmed" ? "green" : c.status === "rejected" ? "red" : "amber"} label={c.status === "confirmed" ? tr("已确认") : c.status === "rejected" ? tr("已退回") : tr("待确认")} />
-                </li>
-              );
-            })}
-          </ul>
-
-          {mine?.status === "pending" && (
-            <div className="space-y-2 border-t border-slate-100 pt-3">
-              <label className={label} htmlFor="b-baseline-comment">{tr("意见（退回时必填）")}</label>
-              <textarea id="b-baseline-comment" className={input} rows={2} maxLength={2000} value={comment} onChange={(e) => setComment(e.target.value)} />
-              <div className="flex justify-end gap-2">
-                <button type="button" className={secondary} disabled={confirm.isPending || !comment.trim()} onClick={() => confirm.mutate({ decision: "reject" })}>{tr("退回")}</button>
-                <button type="button" className={button} disabled={confirm.isPending} onClick={() => confirm.mutate({ decision: "confirm" })}>{tr("确认基线")}</button>
-              </div>
-            </div>
-          )}
-        </section>
-
-        <div className="space-y-3.5">
-          <section className={`${cardClass} p-4`}>
-            <h3 className="mb-2 text-sm font-semibold text-slate-900">{tr("本次基线快照")}</h3>
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-2.5"><p className="text-slate-500">{tr("需求条目")}</p><p className="mt-0.5 text-base font-bold text-slate-900">{current.snapshot.requirements?.length ?? 0}</p></div>
-              <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-2.5"><p className="text-slate-500">{tr("功能模块")}</p><p className="mt-0.5 text-base font-bold text-slate-900">{current.snapshot.modules?.length ?? 0}</p></div>
-            </div>
-          </section>
-
-          {project.is_leader && current.waiting_for.length > 0 && (
-            <section className={`${cardClass} space-y-2.5 p-4`}>
-              <h3 className="text-sm font-semibold text-slate-900">{tr("组长强制冻结")}</h3>
-              <p className="text-xs text-slate-500">{tr("只在确实等不到确认时使用；未确认的组员会收到通知，原因会记入操作记录。")}</p>
-              <div>
-                <label className={label} htmlFor="b-force-reason">{tr("原因（必填）")}</label>
-                <textarea id="b-force-reason" className={input} rows={2} maxLength={2000} value={forceReason} onChange={(e) => setForceReason(e.target.value)} />
-              </div>
-              <div className="flex justify-end">
-                <button type="button" className={secondary} disabled={force.isPending || !forceReason.trim()} onClick={() => force.mutate()}>
-                  <Lock size={14} />{tr("强制冻结")}
-                </button>
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-    </div>;
-  }
-
-  const scopeForm = scope ?? { in_scope: checklist.in_scope, out_of_scope: checklist.out_of_scope };
-  const unassignedModules = board.modules.filter((m) => !m.owner?.id);
-  const uncheckedManual = checklist.items.filter((item) => item.kind === "manual" && !item.passed);
-
-  const handleQuickPrepare = async () => {
-    if (quickBusy) return;
-    setQuickBusy(true);
-    setNotice(undefined);
-    try {
-      if (!checklist.in_scope.trim()) {
-        const modNames = board.modules.map((m) => m.name).filter(Boolean).slice(0, 6).join("、");
-        const autoScope = modNames
-          ? tr("覆盖 {0} 等功能模块的核心需求实现与验收交付。", { 0: modNames })
-          : tr("覆盖当前已整理的全部功能需求实现与验收交付。");
-        await bRequirementsApi.saveScope(projectId, { in_scope: autoScope, out_of_scope: checklist.out_of_scope }, checklist.scope_version);
-      }
-      const fallbackOwner = project.members.find((m) => m.id === userId)?.id ?? project.members[0]?.id ?? null;
-      if (fallbackOwner) {
-        for (const mod of unassignedModules) {
-          await bRequirementsApi.updateModule(projectId, mod, { owner_id: fallbackOwner });
-        }
-      }
-      for (const item of uncheckedManual) {
-        await bRequirementsApi.check(projectId, item.key, true);
-      }
-      setNotice({ tone: "success", text: tr("已一键补全前置核对项，现在可以点击「请大家确认」提交基线。") });
-      refresh();
-    } catch (error) {
-      setNotice({ tone: "error", text: errorText(error) });
-      refresh();
-    } finally {
-      setQuickBusy(false);
-    }
-  };
-
-  return <div className="space-y-3.5">
-    {notice && <Feedback tone={notice.tone}>{notice.text}</Feedback>}
-    {current?.status === "archived" && <Feedback tone="warning">{tr("上一版基线 v{0} 被退回：{1}", { 0: current.version_no, 1: current.confirmations.find((c) => c.status === "rejected")?.comment ?? "" })}</Feedback>}
-    <div className="grid gap-3.5 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,1fr)]">
-      <div className="space-y-3.5">
-        <section className={`${cardClass} p-4`}>
-          <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">{tr("项目范围")}</h2>
-            {board.editable && <button type="button" className={compactSecondary} disabled={!scope || saveScope.isPending} onClick={() => saveScope.mutate()}>{tr("保存范围")}</button>}
-          </div>
-          <fieldset disabled={!board.editable} className="space-y-2.5">
-            <div><label className={label} htmlFor="b-scope-in">{tr("本项目要做什么（必填）")}</label><textarea id="b-scope-in" className={input} rows={2} maxLength={5000} value={scopeForm.in_scope} onChange={(e) => setScope({ ...scopeForm, in_scope: e.target.value })} /></div>
-            <div><label className={label} htmlFor="b-scope-out">{tr("明确不做什么（可选）")}</label><textarea id="b-scope-out" className={input} rows={2} maxLength={5000} value={scopeForm.out_of_scope} onChange={(e) => setScope({ ...scopeForm, out_of_scope: e.target.value })} /></div>
-          </fieldset>
-        </section>
-
-        <section className={`${cardClass} p-4`}>
-          <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">{tr("模块负责人")}</h2>
-            <span className="text-xs text-slate-400">{board.modules.length - unassignedModules.length}/{board.modules.length}</span>
-          </div>
-          {board.modules.length === 0 ? (
-            <p className="text-xs text-slate-500">{tr("还没有模块，请回到需求分析添加。")}</p>
-          ) : (
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {board.modules.map((m) => (
-                <li key={m.id} className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2 text-xs">
-                  <span className="truncate font-medium text-slate-800">{m.name}</span>
-                  <span>
-                    <label className="sr-only" htmlFor={`owner-${m.id}`}>{tr("{0} 负责人", { 0: m.name })}</label>
-                    <select id={`owner-${m.id}`} className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs" disabled={!board.editable || setOwner.isPending} value={m.owner?.id ?? ""} onChange={(e) => setOwner.mutate({ moduleId: m.id, ownerId: e.target.value })}>
-                      <option value="">{tr("未指定")}</option>
-                      {project.members.map((p) => <option key={p.id} value={p.id}>{p.name ?? tr("组员")}</option>)}
-                    </select>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      <section className={`${cardClass} flex flex-col justify-between p-4`}>
-        <div>
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">{tr("审核清单")}</h2>
-            {board.editable && !checklist.ready && (
-              <button
-                type="button"
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
-                disabled={quickBusy}
-                onClick={() => void handleQuickPrepare()}
-              >
-                <CheckCheck size={12} />
-                {quickBusy ? tr("处理中…") : tr("一键补全清单")}
-              </button>
-            )}
-          </div>
-          <ul className="space-y-2 text-xs">
-            {checklist.items.map((item) => (
-              <li key={item.key} className="flex items-start gap-2 rounded-lg border border-slate-100 bg-slate-50/40 px-2.5 py-2">
-                {item.kind === "manual"
-                  ? <input id={`check-${item.key}`} type="checkbox" className="mt-0.5" disabled={!board.editable || tick.isPending} checked={item.passed} onChange={(e) => tick.mutate({ key: item.key, checked: e.target.checked })} />
-                  : <span aria-hidden className={`mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-full ${item.passed ? "bg-emerald-500" : "bg-slate-300"}`} />}
-                <label htmlFor={item.kind === "manual" ? `check-${item.key}` : undefined} className={item.passed ? "text-slate-700" : "text-slate-500"}>
-                  {item.label}{item.passed ? "" : item.kind === "rule" ? tr("（未满足）") : ""}{item.detail ? `：${item.detail}` : ""}
-                </label>
-              </li>
-            ))}
-          </ul>
-        </div>
-        {board.editable && (
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-3">
-            {!project.is_leader && <span className="text-xs text-slate-500">{tr("由组长提交给大家确认")}</span>}
-            <button type="button" className={button} disabled={!checklist.ready || !project.is_leader || submit.isPending} title={!checklist.ready ? tr("审核清单还有未满足的项") : undefined} onClick={() => submit.mutate()}>
-              {tr("请大家确认")}
-            </button>
-          </div>
-        )}
-      </section>
-    </div>
-  </div>;
+  return <UnifiedPlanningConfirmPanel projectId={projectId} variant="full" showScopeEditor />;
 }

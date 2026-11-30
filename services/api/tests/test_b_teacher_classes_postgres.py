@@ -573,3 +573,28 @@ def test_t15_t16_milestone_progress_states_and_consistency(setup, b_engine):
     # Compare with B-8 list_milestones endpoint
     b8 = api.get(f"/api/v1/projects/{world.project_id}/milestones").json()["data"]["items"]
     assert [m["id"] for m in detail1["milestones"]] == [m["id"] for m in b8]
+
+
+def test_delete_empty_group_and_block_non_empty_group(setup):
+    api, world, *_ = setup
+    cid = world.course_id
+    api.as_user(world.teacher_id)
+
+    # Non-empty group with members cannot be deleted
+    blocked = api.delete(f"/api/v1/teacher/classes/{cid}/groups/{world.group_id}")
+    assert blocked.status_code == 409
+    assert blocked.json()["error"]["code"] == "GROUP_NOT_EMPTY"
+
+    # Create an empty group and delete it cleanly
+    created = api.post(
+        f"/api/v1/teacher/classes/{cid}/groups",
+        {"name": "待删空队"},
+    ).json()["data"]
+    empty_gid = created["id"]
+
+    deleted = api.delete(f"/api/v1/teacher/classes/{cid}/groups/{empty_gid}")
+    assert deleted.status_code == 200
+    assert deleted.json()["data"]["deleted"] is True
+
+    plaza = api.get(f"/api/v1/teacher/classes/{cid}/plaza").json()["data"]
+    assert all(g["id"] != empty_gid for g in plaza["groups"])

@@ -240,6 +240,8 @@ def test_adoption_respects_execution_guards(db, scope, sources, field, value, co
         "account": (scope.users["author"], "status"),
     }[field]
     setattr(obj, attr, value)
+    if field == "baseline":
+        scope.plan.status = "draft"
     db.flush()
     with pytest.raises(ApiError) as error:
         change(db, scope, sources)

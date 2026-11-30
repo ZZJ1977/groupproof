@@ -1,0 +1,16 @@
+{
+  "attribution": "Macau University of Science and Technology (MUST) · Software Engineering Course Project",
+  "title": "GroupProof",
+  "subtitle": "Evidence-Driven Group Project Collaboration Platform",
+  "badge": "Live Demo",
+  "kpis": [
+    "56+ Screens",
+    "3-Locale i18n · 1,244 Keys",
+    "Human-in-the-Loop AI",
+    "0% Commit-Spam Weight",
+    "Full-Stack Live"
+  ],
+  "showGithubRepo": false,
+  "githubRepo": "github.com/ZZJ1977/groupproof",
+  "starCta": false
+}

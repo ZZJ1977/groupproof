@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "next-intl";
 import {
   AlertCircle,
   ArrowRight,
@@ -26,6 +27,7 @@ import { fetchWithSession } from "@/shared/lib/api-client";
 import { apiConfig } from "@/shared/lib/api-config";
 import { CApiError } from "@/shared/daily-inbox/c-client";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 
 type VersionMeta = {
   authoring_mode?: string;
@@ -304,13 +306,22 @@ function ReportGenerationProgress({
             )}
             <p className={`text-xs font-semibold ${completed ? "text-emerald-900" : "text-slate-900"}`}>
               {completed
-                ? `新版结项报告${versionTag ? ` ${versionTag}` : ""} 已生成完成，已自动更新正文`
-                : `AI 正在后台撰写新版结项报告${versionTag ? `（${versionTag}）` : ""} · ${currentStep.shortLabel}`}
+                ? versionTag
+                  ? tr("新版结项报告 {0} 已生成完成，已自动更新正文", { 0: versionTag })
+                  : tr("新版结项报告已生成完成，已自动更新正文")
+                : versionTag
+                  ? tr("AI 正在后台撰写新版结项报告（{0}） · {1}", {
+                      0: versionTag,
+                      1: currentStep.shortLabel,
+                    })
+                  : tr("AI 正在后台撰写新版结项报告 · {0}", { 0: currentStep.shortLabel })}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
             <span className={completed ? "text-emerald-700" : "text-slate-500"}>
-              {completed ? `用时 ${elapsedSeconds}s` : `已用时 ${elapsedSeconds}s · 预计 20–45 秒`}
+              {completed
+                ? tr("用时 {0}s", { 0: elapsedSeconds })
+                : tr("已用时 {0}s · 预计 20–45 秒", { 0: elapsedSeconds })}
             </span>
             <span className={`font-semibold ${completed ? "text-emerald-700" : "text-sky-700"}`}>
               {progress}%
@@ -398,13 +409,17 @@ function ReportGenerationProgress({
           <div className="min-w-0">
             <h2 className="text-sm font-semibold text-slate-900">
               {completed
-                ? `结项报告${versionTag ? ` ${versionTag}` : ""} 已生成完成`
-                : `AI 正在撰写 7 章结项报告${versionTag ? `（${versionTag}）` : ""}`}
+                ? versionTag
+                  ? tr("结项报告 {0} 已生成完成", { 0: versionTag })
+                  : tr("结项报告已生成完成")
+                : versionTag
+                  ? tr("AI 正在撰写 7 章结项报告（{0}）", { 0: versionTag })
+                  : tr("AI 正在撰写 7 章结项报告")}
             </h2>
             <p className="mt-1 text-xs tabular-nums text-slate-500">
               {completed
-                ? `已完成全部章节撰写与校验 · 用时 ${elapsedSeconds}s`
-                : `已用时 ${elapsedSeconds}s · 预计 20–45 秒`}
+                ? tr("已完成全部章节撰写与校验 · 用时 {0}s", { 0: elapsedSeconds })
+                : tr("已用时 {0}s · 预计 20–45 秒", { 0: elapsedSeconds })}
             </p>
           </div>
         </div>
@@ -485,7 +500,7 @@ function ReportGenerationProgress({
             onClick={onViewPreviousVersion}
             className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-700 transition-colors hover:text-sky-900 hover:underline"
           >
-            先查看上一版（v{previousVersionNo}）
+            <span>{tr("先查看上一版（v{0}）", { 0: previousVersionNo })}</span>
             <ArrowRight size={12} />
           </button>
         )}
@@ -510,7 +525,7 @@ async function request<T>(url: string, method = "GET", body?: unknown): Promise<
       result,
       response.status,
       response.headers.get("X-Request-Id"),
-      `请求失败（HTTP ${response.status}）`,
+      tr("请求失败（HTTP {0}）", { 0: response.status }),
     );
   }
   return result.data as T;
@@ -529,7 +544,7 @@ async function downloadBinaryFromApi(url: string, fallbackFilename: string): Pro
       result,
       response.status,
       response.headers.get("X-Request-Id"),
-      `文件下载失败（HTTP ${response.status}）`,
+      tr("文件下载失败（HTTP {0}）", { 0: response.status }),
     );
   }
   const blob = await response.blob();
@@ -553,6 +568,8 @@ export function ReportApiPage({
   exportView?: boolean;
   embedded?: boolean;
 }) {
+  const locale = useLocale();
+  const intlLocale = locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
   const base = `/api/v1/projects/${projectId}/reports`;
   const [listing, setListing] = useState<Listing>({ status: "draft", versions: [], artifacts: [], downloads: [], reviews: [] });
   const [selected, setSelected] = useState<number | null>(null);
@@ -595,10 +612,12 @@ export function ReportApiPage({
       if (!failed && nextLatest && nextHasChapters) {
         setSelected(null);
         setCompletionState({ version: nextLatest.version, elapsed: finishedElapsed });
-        const aiTag = nextLatest.data?.meta?.authoring_mode === "ai" ? "（AI 深度撰写）" : "";
+        const isAi = nextLatest.data?.meta?.authoring_mode === "ai";
         setNotice((prev) =>
           !prev || prev.includes("正在后台")
-            ? `结项报告 v${nextLatest.version} 已撰写完成${aiTag}，已自动刷新正文。`
+            ? isAi
+              ? tr("结项报告 v{0} 已撰写完成（AI 深度撰写），已自动刷新正文。", { 0: nextLatest.version })
+              : tr("结项报告 v{0} 已撰写完成，已自动刷新正文。", { 0: nextLatest.version })
             : prev,
         );
       } else {
@@ -733,10 +752,10 @@ export function ReportApiPage({
 
   const teamMembersDisplay = useMemo(() => {
     if (meta?.team_members && meta.team_members.length > 0) {
-      return meta.team_members.join("、");
+      return meta.team_members.join(locale === "en" ? ", " : "、");
     }
-    return `${counts?.members ?? 0} 名成员`;
-  }, [counts?.members, meta?.team_members]);
+    return tr("{0} 名成员", { 0: counts?.members ?? 0 });
+  }, [counts?.members, locale, meta?.team_members]);
 
   const handleCanvasScroll = useCallback(() => {
     const container = canvasScrollRef.current;
@@ -800,11 +819,15 @@ export function ReportApiPage({
       setEditing("");
       setSelected(null);
       if (created.status !== "generating") {
-        const aiTag = created.data?.meta?.authoring_mode === "ai" ? "（AI 深度撰写）" : "";
+        const isAi = created.data?.meta?.authoring_mode === "ai";
         setNotice(
           initial
-            ? `首版 7 章结项报告（v${created.version}）已生成${aiTag}。`
-            : `已生成新版结项报告 v${created.version}${aiTag}。`,
+            ? isAi
+              ? tr("首版 7 章结项报告（v{0}）已生成（AI 深度撰写）。", { 0: created.version })
+              : tr("首版 7 章结项报告（v{0}）已生成。", { 0: created.version })
+            : isAi
+              ? tr("已生成新版结项报告 v{0}（AI 深度撰写）。", { 0: created.version })
+              : tr("已生成新版结项报告 v{0}。", { 0: created.version }),
         );
       }
     } catch (failure) {
@@ -836,8 +859,8 @@ export function ReportApiPage({
       const label = sectionHeadingLabels[sectionKey] ?? sectionKey;
       setNotice(
         updated.authoring_mode === "ai"
-          ? `AI 已重新润色「${label}」并保存为 v${updated.version}。`
-          : `已依据最新真实工程数据重新汇编「${label}」并保存为 v${updated.version}。`,
+          ? tr("AI 已重新润色「{0}」并保存为 v{1}。", { 0: label, 1: updated.version })
+          : tr("已依据最新真实工程数据重新汇编「{0}」并保存为 v{1}。", { 0: label, 1: updated.version }),
       );
     } catch (failure) {
       setError(apiErrorText(failure));
@@ -854,10 +877,14 @@ export function ReportApiPage({
     try {
       const link = await request<{ url: string; expires_at: string }>(`${base}/exports/${artifactId}/download-link`, "POST");
       const stem = safeFileStem(viewed?.data?.project_name);
-      const fallback = `${stem}-结项报告-v${versionNo ?? viewed?.version ?? 1}.${fmt ?? "pdf"}`;
+      const fallback = tr("{0}-结项报告-v{1}.{2}", {
+        0: stem,
+        1: versionNo ?? viewed?.version ?? 1,
+        2: fmt ?? "pdf",
+      });
       await downloadBinaryFromApi(link.url, fallback);
       await refresh();
-      setNotice(`已开始下载 ${(fmt ?? "pdf").toUpperCase()} 文档。`);
+      setNotice(tr("已开始下载 {0} 文档。", { 0: (fmt ?? "pdf").toUpperCase() }));
     } catch (failure) {
       setError(apiErrorText(failure));
     } finally {
@@ -875,9 +902,9 @@ export function ReportApiPage({
       if (format === "md") {
         await downloadBinaryFromApi(
           `${base}/versions/${versionNo}/markdown`,
-          `${stem}-结项报告-v${versionNo}.md`,
+          tr("{0}-结项报告-v{1}.md", { 0: stem, 1: versionNo }),
         );
-        setNotice(`已导出并开始下载 v${versionNo} Markdown (.md) 文档。`);
+        setNotice(tr("已导出并开始下载 v{0} Markdown (.md) 文档。", { 0: versionNo }));
         return;
       }
       const created = await request<{ id: string; status: string }>(`${base}/exports`, "POST", {
@@ -899,19 +926,31 @@ export function ReportApiPage({
       }
       if (status === "failed") {
         await refresh();
-        throw new CApiError(500, "REPORT_EXPORT_FAILED", exportError || `导出 ${format.toUpperCase()} 文档失败，请重试。`, null);
+        throw new CApiError(
+          500,
+          "REPORT_EXPORT_FAILED",
+          exportError || tr("导出 {0} 文档失败，请重试。", { 0: format.toUpperCase() }),
+          null,
+        );
       }
       if (status === "ready") {
         const link = await request<{ url: string; expires_at: string }>(
           `${base}/exports/${created.id}/download-link`,
           "POST",
         );
-        await downloadBinaryFromApi(link.url, `${stem}-结项报告-v${versionNo}.${format}`);
+        await downloadBinaryFromApi(
+          link.url,
+          tr("{0}-结项报告-v{1}.{2}", { 0: stem, 1: versionNo, 2: format }),
+        );
         await refresh();
-        setNotice(`已生成并开始下载 ${format.toUpperCase()} 标准文档。`);
+        setNotice(tr("已生成并开始下载 {0} 标准文档。", { 0: format.toUpperCase() }));
       } else {
         await refresh();
-        setNotice(`已提交后台导出 ${format.toUpperCase()} 文档，就绪后可在「版本历史 → 导出记录」下载。`);
+        setNotice(
+          tr("已提交后台导出 {0} 文档，就绪后可在「版本历史 → 导出记录」下载。", {
+            0: format.toUpperCase(),
+          }),
+        );
       }
     } catch (failure) {
       setError(apiErrorText(failure));
@@ -942,17 +981,20 @@ export function ReportApiPage({
             className={toolbarSelect}
           >
             {listing.versions.length === 0 && <option value="">尚未生成报告版本</option>}
-            {listing.versions.map((version) => (
-              <option key={version.id} value={version.version}>
-                v{version.version} ·{" "}
-                {version.status === "generating"
+            {listing.versions.map((version) => {
+              const versionModeLabel = tr(
+                version.status === "generating"
                   ? "AI 撰写中…"
                   : version.status === "failed"
                     ? "生成失败"
-                    : authoringLabel(version.data?.meta)}{" "}
-                · {version.created_at?.slice(0, 10) ?? ""}
-              </option>
-            ))}
+                    : authoringLabel(version.data?.meta),
+              );
+              return (
+                <option key={version.id} value={version.version}>
+                  {`v${version.version} · ${versionModeLabel} · ${version.created_at?.slice(0, 10) ?? ""}`}
+                </option>
+              );
+            })}
           </select>
 
           <StatusBadge tone={st.tone} label={st.label} />
@@ -966,7 +1008,7 @@ export function ReportApiPage({
             className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
           >
             <History size={13} />
-            版本历史
+            <span>{tr("版本历史")}</span>
             {listing.versions.length > 0 && (
               <span className="rounded-full bg-slate-100 px-1.5 py-0.2 font-mono text-[11px] text-slate-500">
                 {listing.versions.length}
@@ -1086,7 +1128,7 @@ export function ReportApiPage({
       {rewritingSection && (
         <div role="status" className="flex items-center gap-2 rounded-xl border border-sky-200/80 bg-sky-50/80 px-3.5 py-2 text-xs text-sky-800 print:hidden">
           <Sparkles size={14} className="shrink-0 animate-pulse text-sky-600" />
-          <span>AI 正在润色「{sectionHeadingLabels[rewritingSection] ?? rewritingSection}」…</span>
+          <span>{tr("AI 正在润色「{0}」…", { 0: sectionHeadingLabels[rewritingSection] ?? rewritingSection })}</span>
         </div>
       )}
       {listing.status === "submitted" && (
@@ -1164,8 +1206,13 @@ export function ReportApiPage({
           )}
           {viewed && sectionEntries.length > 0 && (
             <div className="mt-4 border-t border-slate-100 px-2 pt-3 text-[11px] leading-5 text-slate-400">
-              <p>共 {sectionEntries.length} 章 · 约 {totalChars.toLocaleString()} 字</p>
-              <p>快照版本 v{viewed.version}</p>
+              <p>
+                {tr("共 {0} 章 · 约 {1} 字", {
+                  0: sectionEntries.length,
+                  1: totalChars.toLocaleString(intlLocale),
+                })}
+              </p>
+              <p>{tr("快照版本 v{0}", { 0: viewed.version })}</p>
             </div>
           )}
         </aside>
@@ -1234,10 +1281,16 @@ export function ReportApiPage({
           ) : viewed && viewed.status === "failed" && !viewedHasContent ? (
             <div className="mx-auto flex max-w-[840px] min-h-[420px] flex-col items-center justify-center rounded-xl border border-slate-200/90 bg-white px-8 py-14 text-center shadow-xs">
               <AlertCircle size={28} className="mb-3 text-rose-400" />
-              <h2 className="text-base font-semibold text-slate-900">v{viewed.version} 结项报告生成失败</h2>
+              <h2 className="text-base font-semibold text-slate-900">
+                {tr("v{0} 结项报告生成失败", { 0: viewed.version })}
+              </h2>
               <p className="mt-2 max-w-md text-xs leading-6 text-slate-500">
-                后台生成任务未能完成，当前快照未写入正文。您可以点击下方按钮重新生成新版报告
-                {previousReadableVersion ? `，或先切换回上一版（v${previousReadableVersion.version}）查看。` : "。"}
+                {previousReadableVersion
+                  ? tr(
+                      "后台生成任务未能完成，当前快照未写入正文。您可以点击下方按钮重新生成新版报告，或先切换回上一版（v{0}）查看。",
+                      { 0: previousReadableVersion.version },
+                    )
+                  : tr("后台生成任务未能完成，当前快照未写入正文。您可以点击下方按钮重新生成新版报告。")}
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
                 <button
@@ -1258,7 +1311,7 @@ export function ReportApiPage({
                     }}
                     className={toolbarBtn}
                   >
-                    查看 v{previousReadableVersion.version}
+                    {tr("查看 v{0}", { 0: previousReadableVersion.version })}
                   </button>
                 )}
               </div>
@@ -1283,11 +1336,13 @@ export function ReportApiPage({
               <header className="mb-8">
                 <p className="mb-2 text-xs tracking-wide text-slate-400">
                   {meta?.course_name
-                    ? `${meta.course_name}${meta.semester ? ` · ${meta.semester}` : ""} · 课程小组项目结项报告`
-                    : "课程小组项目结项文档"}
+                    ? meta.semester
+                      ? tr("{0} · {1} · 课程小组项目结项报告", { 0: meta.course_name, 1: meta.semester })
+                      : tr("{0} · 课程小组项目结项报告", { 0: meta.course_name })
+                    : tr("课程小组项目结项文档")}
                 </p>
                 <h1 className="text-2xl font-bold leading-snug tracking-tight text-slate-900 sm:text-[26px]">
-                  {viewed.data.project_name || "项目"} 小组项目合作结项报告
+                  {tr("{0} 小组项目合作结项报告", { 0: viewed.data.project_name || tr("项目") })}
                 </h1>
 
                 <dl className="my-5 grid grid-cols-2 gap-x-5 gap-y-2.5 border-y border-slate-200 py-3.5 text-xs sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.75fr)_minmax(0,1.35fr)]">
@@ -1298,12 +1353,18 @@ export function ReportApiPage({
                   <div className="min-w-0">
                     <dt className="text-slate-400">任务完成情况</dt>
                     <dd className="mt-0.5 whitespace-nowrap font-medium text-slate-800">
-                      {counts?.completed_tasks ?? 0} / {counts?.tasks ?? 0} 项（{completionRate}%）
+                      {tr("{0} / {1} 项（{2}%）", {
+                        0: counts?.completed_tasks ?? 0,
+                        1: counts?.tasks ?? 0,
+                        2: completionRate,
+                      })}
                     </dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-slate-400">正式证据</dt>
-                    <dd className="mt-0.5 whitespace-nowrap font-medium text-slate-800">{counts?.evidence ?? 0} 条</dd>
+                    <dd className="mt-0.5 whitespace-nowrap font-medium text-slate-800">
+                      {tr("{0} 条", { 0: counts?.evidence ?? 0 })}
+                    </dd>
                   </div>
                   <div className="min-w-0">
                     <dt className="text-slate-400">版本与编制时间</dt>
@@ -1364,7 +1425,7 @@ export function ReportApiPage({
                       {editing === section ? (
                         <div className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50/50 p-3.5">
                           <textarea
-                            aria-label={`编辑${sectionHeadingLabels[section] ?? section}`}
+                            aria-label={tr("编辑{0}", { 0: sectionHeadingLabels[section] ?? section })}
                             className={`${input} bg-white font-mono text-xs leading-6`}
                             rows={12}
                             value={draft}
@@ -1465,7 +1526,7 @@ export function ReportApiPage({
                     : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
-                版本与审核（{listing.versions.length}）
+                {tr("版本与审核（{0}）", { 0: listing.versions.length })}
               </button>
               <button
                 type="button"
@@ -1476,7 +1537,7 @@ export function ReportApiPage({
                     : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
-                导出与下载（{listing.artifacts.length}）
+                {tr("导出与下载（{0}）", { 0: listing.artifacts.length })}
               </button>
             </div>
 
@@ -1573,7 +1634,7 @@ export function ReportApiPage({
                                       void mutate(
                                         `${base}/restore`,
                                         { version: version.version },
-                                        `已恢复至 v${version.version}。`,
+                                        tr("已恢复至 v{0}。", { 0: version.version }),
                                         "restore",
                                       )
                                     }
@@ -1590,7 +1651,9 @@ export function ReportApiPage({
                   </section>
 
                   <section className="border-t border-slate-100 pt-4">
-                    <h3 className="mb-2 font-semibold text-slate-700">提交与审核记录（{listing.reviews.length}）</h3>
+                    <h3 className="mb-2 font-semibold text-slate-700">
+                      {tr("提交与审核记录（{0}）", { 0: listing.reviews.length })}
+                    </h3>
                     {listing.reviews.length === 0 ? (
                       <p className="text-slate-400">暂无审核记录</p>
                     ) : (
@@ -1604,7 +1667,9 @@ export function ReportApiPage({
                               </span>
                             </div>
                             <p className="mt-1 text-slate-600">{item.reason}</p>
-                            <p className="mt-0.5 text-[11px] text-slate-400">操作人：{item.actor_name ?? item.actor_id}</p>
+                            <p className="mt-0.5 text-[11px] text-slate-400">
+                              {tr("操作人：{0}", { 0: item.actor_name ?? item.actor_id })}
+                            </p>
                           </li>
                         ))}
                       </ul>
@@ -1615,7 +1680,9 @@ export function ReportApiPage({
                 <>
                   {viewed && (
                     <section className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                      <p className="mb-2.5 font-semibold text-slate-800">快速导出当前版本（v{viewed.version}）</p>
+                      <p className="mb-2.5 font-semibold text-slate-800">
+                        {tr("快速导出当前版本（v{0}）", { 0: viewed.version })}
+                      </p>
                       <div className="grid grid-cols-3 gap-2">
                         <button
                           type="button"
@@ -1646,7 +1713,9 @@ export function ReportApiPage({
                   )}
 
                   <section>
-                    <h3 className="mb-2 font-semibold text-slate-700">历史导出文件（{listing.artifacts.length}）</h3>
+                    <h3 className="mb-2 font-semibold text-slate-700">
+                      {tr("历史导出文件（{0}）", { 0: listing.artifacts.length })}
+                    </h3>
                     {listing.artifacts.length === 0 ? (
                       <p className="rounded-lg bg-slate-50 py-6 text-center text-slate-400">暂无导出文件记录</p>
                     ) : (
@@ -1698,7 +1767,9 @@ export function ReportApiPage({
                   </section>
 
                   <section className="border-t border-slate-100 pt-4">
-                    <h3 className="mb-2 font-semibold text-slate-700">下载审计记录（{listing.downloads.length}）</h3>
+                    <h3 className="mb-2 font-semibold text-slate-700">
+                      {tr("下载审计记录（{0}）", { 0: listing.downloads.length })}
+                    </h3>
                     {listing.downloads.length === 0 ? (
                       <p className="text-slate-400">暂无下载记录</p>
                     ) : (

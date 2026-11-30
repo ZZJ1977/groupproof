@@ -6,6 +6,7 @@ import { Upload } from "lucide-react";
 import { EmptyState, PageHeader, Panel } from "@/shared/components/common";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/shared/components/ui/dialog";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/shared/components/ui/sheet";
+import { tr } from "@/shared/i18n/tr";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { formatDate } from "@/shared/lib/utils";
 import type { components } from "@/packages/domain/api.generated";
@@ -115,9 +116,14 @@ function FilesPage({ projectId, userId, query, updateQuery, selectedId, versionI
       const totalSkipped = (res.github_skipped ?? 0) + (res.feishu_skipped ?? 0) + (res.materials_skipped ?? 0);
       setNotice(
         totalAdded > 0
-          ? `已同步 ${totalAdded} 份资料（GitHub README ${ghAdded} 份 · 飞书群文档 ${fsAdded} 份 · 初始化资料 ${matAdded} 份）。`
+          ? tr("已同步 {0} 份资料（GitHub README {1} 份 · 飞书群文档 {2} 份 · 初始化资料 {3} 份）。", {
+              0: totalAdded,
+              1: ghAdded,
+              2: fsAdded,
+              3: matAdded,
+            })
           : totalSkipped > 0
-            ? `外部资料已是最新（共核对 ${totalSkipped} 份，无新增变更）。`
+            ? tr("外部资料已是最新（共核对 {0} 份，无新增变更）。", { 0: totalSkipped })
             : "同步完成，暂未发现可导入的新文档。"
       );
       await refresh();
@@ -169,7 +175,8 @@ function FilesPage({ projectId, userId, query, updateQuery, selectedId, versionI
         </ul>
         {(syncResult.missing_feishu_scopes?.length ?? 0) > 0 && (
           <p className="mt-2 text-xs text-amber-800">
-            缺少飞书只读权限：<code className="rounded bg-amber-100 px-1 py-0.5">{(syncResult.missing_feishu_scopes ?? []).join(", ")}</code>
+            <span>{tr("缺少飞书只读权限：")}</span>
+            <code className="rounded bg-amber-100 px-1 py-0.5">{(syncResult.missing_feishu_scopes ?? []).join(", ")}</code>
             {syncResult.feishu_auth_url && safeHttps(syncResult.feishu_auth_url) && (
               <>
                 {" · "}
@@ -327,11 +334,18 @@ function FileViewer({ projectId, userId, fileId, versionId, canManage, onSelectV
         <div className="min-w-0 flex-1">
           <SheetTitle className="truncate text-base font-semibold text-slate-900">{file?.name ?? "文件内容"}</SheetTitle>
           <SheetDescription className="truncate text-xs text-slate-500">
-            {active ? `v${active.version_no} · ${statuses[active.status]} · ${formatBytes(active.size_bytes)} · ${formatDate(active.created_at)}` : "正在读取文件信息…"}
+            {active
+              ? tr("v{0} · {1} · {2} · {3}", {
+                  0: active.version_no,
+                  1: statuses[active.status],
+                  2: formatBytes(active.size_bytes),
+                  3: formatDate(active.created_at),
+                })
+              : "正在读取文件信息…"}
           </SheetDescription>
         </div>
         {file && file.versions.length > 1 && active && <select aria-label="切换版本" className={toolbarField} value={active.id} onChange={(event) => selectVersion(event.target.value)}>
-          {file.versions.map((version) => <option key={version.id} value={version.id}>{`v${version.version_no}（${statuses[version.status]}）`}</option>)}
+          {file.versions.map((version) => <option key={version.id} value={version.id}>{tr("v{0} ({1})", { 0: version.version_no, 1: statuses[version.status] })}</option>)}
         </select>}
         {active && downloadAction}
         {previewUrl && <a className={toolbarButton} href={previewUrl} target="_blank" rel="noopener noreferrer">新窗口打开</a>}
@@ -350,23 +364,23 @@ function FileViewer({ projectId, userId, fileId, versionId, canManage, onSelectV
         {downloadLink.isError && !previewLink.isError && !denied && <ApiFailure error={downloadLink.error} retry={() => void downloadLink.refetch()} label="重新获取下载链接" />}
         {file && active && <section aria-label="版本与历史" className="rounded-md border border-slate-200">
           <button type="button" className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-medium text-slate-800" aria-expanded={historyOpen} aria-controls="file-version-history" onClick={() => setHistoryOpen((open) => !open)}>
-            <span>版本与历史</span><span aria-hidden="true" className="text-xs text-slate-500">{historyOpen ? "收起" : `共 ${file.versions.length} 个版本`}</span>
+            <span>版本与历史</span><span aria-hidden="true" className="text-xs text-slate-500">{historyOpen ? "收起" : tr("共 {0} 个版本", { 0: file.versions.length })}</span>
           </button>
           <div id="file-version-history" hidden={!historyOpen} className="space-y-3 border-t border-slate-200 p-3">
             {file.versions.map((version) => <article key={version.id}
               ref={version === referencedVersion ? referencedArticle : undefined}
               tabIndex={version === referencedVersion ? -1 : undefined}
-              aria-label={version === referencedVersion ? `证据引用的版本 v${version.version_no}` : undefined}
+              aria-label={version === referencedVersion ? tr("证据引用的版本 v{0}", { 0: version.version_no }) : undefined}
               className={`rounded-md border p-3 ${version === referencedVersion ? "border-blue-600 bg-blue-50" : "border-slate-200"}`}>
               {version === referencedVersion && <p className="mb-1 text-sm font-semibold text-blue-800">证据引用的版本</p>}
-              <strong>v{version.version_no} · {statuses[version.status]}</strong><p>{version.original_name}</p><p className="mb-2 text-xs text-slate-500">{formatDate(version.created_at)} · {formatBytes(version.size_bytes)}</p>
+              <strong>{tr("v{0} · {1}", { 0: version.version_no, 1: statuses[version.status] })}</strong><p>{version.original_name}</p><p className="mb-2 text-xs text-slate-500">{formatDate(version.created_at)} · {formatBytes(version.size_bytes)}</p>
               <FileVersionHistory version={version.version_no} decisions={decisionsByVersion?.get(version.id)} labels={actions} />
               <div className="flex flex-wrap gap-2">
-                {version.id !== active.id && <button className={apiButton} type="button" onClick={() => selectVersion(version.id)}>预览 v{version.version_no}</button>}
-                {canManage && version.status === "draft" && version.version_no === file.latest_version_no && <button className={apiButton} type="button" disabled={busy} onClick={() => { setCommand({ versionId: version.id, expected: file.lock_version, name: `v${version.version_no}`, reason: "" }); setOperationError(null); setNotice(""); }}>设为正式 v{version.version_no}</button>}
+                {version.id !== active.id && <button className={apiButton} type="button" onClick={() => selectVersion(version.id)}>{tr("预览 v{0}", { 0: version.version_no })}</button>}
+                {canManage && version.status === "draft" && version.version_no === file.latest_version_no && <button className={apiButton} type="button" disabled={busy} onClick={() => { setCommand({ versionId: version.id, expected: file.lock_version, name: `v${version.version_no}`, reason: "" }); setOperationError(null); setNotice(""); }}>{tr("设为正式 v{0}", { 0: version.version_no })}</button>}
               </div>
             </article>)}
-            {command && canManage && <Panel title={`确认将 ${command.name} 设为正式`}><p className="mb-3 text-sm">旧正式版本仍可在版本历史中查看。</p><label htmlFor="file-designation-reason">设为正式的原因</label><textarea id="file-designation-reason" className={`${apiInput} mt-1 block w-full`} maxLength={4000} value={command.reason} disabled={busy} onChange={(event) => setCommand({ ...command, reason: event.target.value })} /><div className="mt-3 flex gap-2"><button className={apiButton} disabled={busy} onClick={() => void designate()}>{busy ? "保存中…" : "确认设为正式"}</button><button className={apiButton} disabled={busy} onClick={() => setCommand(null)}>取消</button>{versionFailure(operationError) && <button className={apiButton} disabled={busy} onClick={() => void reviewLatest()}>刷新并核对版本</button>}</div></Panel>}
+            {command && canManage && <Panel title={tr("确认将 {0} 设为正式", { 0: command.name })}><p className="mb-3 text-sm">旧正式版本仍可在版本历史中查看。</p><label htmlFor="file-designation-reason">设为正式的原因</label><textarea id="file-designation-reason" className={`${apiInput} mt-1 block w-full`} maxLength={4000} value={command.reason} disabled={busy} onChange={(event) => setCommand({ ...command, reason: event.target.value })} /><div className="mt-3 flex gap-2"><button className={apiButton} disabled={busy} onClick={() => void designate()}>{busy ? "保存中…" : "确认设为正式"}</button><button className={apiButton} disabled={busy} onClick={() => setCommand(null)}>取消</button>{versionFailure(operationError) && <button className={apiButton} disabled={busy} onClick={() => void reviewLatest()}>刷新并核对版本</button>}</div></Panel>}
             {canManage && <FileUploadForm key={file.id} scope="project" scopeId={projectId} target={file} bare denied={fail}
               saved={() => { setNotice("文件草稿版本已保存。"); void detail.refetch(); onChanged(); }} />}
           </div>

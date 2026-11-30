@@ -141,6 +141,15 @@ class UploadInlineMaterial(Strict):
     title: str | None = Field(default=None, max_length=255)
 
 
+class ImportFilesToMaterials(Strict):
+    file_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class SkippedImportFileDTO(BaseModel):
+    file_id: str
+    reason: str
+
+
 class MaterialDTO(BaseModel):
     id: UUID
     kind: Literal["text", "file"]
@@ -151,6 +160,11 @@ class MaterialDTO(BaseModel):
     text: str | None = None
     created_by: PersonDTO | None
     created_at: datetime
+
+
+class ImportFilesResultDTO(BaseModel):
+    imported: list[MaterialDTO]
+    skipped: list[SkippedImportFileDTO]
 
 
 class SetupDTO(BaseModel):

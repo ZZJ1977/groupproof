@@ -8,25 +8,46 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, BookOpen, FolderPlus } from "lucide-react";
 import { Feedback, Panel } from "@/shared/components/common";
 import { bProjectsApi } from "@/student/api/b-projects";
+import {
+  INITIAL_MATERIALS_EMPTY,
+  InitialMaterialsSection,
+  runPostCreateMaterialsFlow,
+  type InitialMaterialsValue,
+} from "@/student/projects/InitialMaterialsSection";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, secondary } from "@/shared/lib/b-ui";
+import { useUiText } from "@/shared/i18n/use-ui-text";
 
 export function IndependentProjectPage() {
   const t = useTranslations("pages.independentProject");
+  const tr = useUiText();
   const errorText = useBErrorMessage();
   const router = useRouter();
   const cache = useQueryClient();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [materials, setMaterials] = useState<InitialMaterialsValue>(INITIAL_MATERIALS_EMPTY);
+  const [stage, setStage] = useState<"creating" | "uploading" | "generating">("creating");
   const create = useMutation({
-    mutationFn: () => bProjectsApi.createPersonal({ name: name.trim(), description: description.trim() || null }),
-    onSuccess: async (project) => {
+    mutationFn: async () => {
+      setStage("creating");
+      const project = await bProjectsApi.createPersonal({ name: name.trim(), description: description.trim() || null });
+      const postFlow = await runPostCreateMaterialsFlow(project.project_id, materials, setStage);
+      return { project, postFlow };
+    },
+    onSuccess: async ({ project, postFlow }) => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: ["c-home-summary"] }),
         cache.invalidateQueries({ queryKey: ["b-my-courses"] }),
         cache.invalidateQueries({ queryKey: ["b-project-overview"] }),
       ]);
-      router.push(`/projects/${project.project_id}`);
+      const pid = encodeURIComponent(project.project_id);
+      if (postFlow.hadMaterials) {
+        const qs = postFlow.initCode ? `?init=${encodeURIComponent(postFlow.initCode)}` : "";
+        router.push(`/projects/${pid}/requirements${qs}`);
+      } else {
+        router.push(`/projects/${pid}`);
+      }
     },
   });
   return (
@@ -76,10 +97,22 @@ export function IndependentProjectPage() {
               onChange={(event) => setDescription(event.target.value)}
             />
           </div>
+          <InitialMaterialsSection
+            idPrefix="independent-project"
+            value={materials}
+            onChange={setMaterials}
+            disabled={create.isPending}
+          />
           {create.isError && <div role="alert"><Feedback tone="error">{errorText(create.error)}</Feedback></div>}
           <div className="flex items-center justify-end gap-2 pt-1">
             <button type="submit" className={`${button} w-full sm:w-auto`} disabled={!name.trim() || create.isPending}>
-              {create.isPending ? t("creating") : t("title")}
+              {create.isPending
+                ? stage === "uploading"
+                  ? tr("正在上传初始资料…")
+                  : stage === "generating"
+                    ? tr("AI 正在生成草案…")
+                    : t("creating")
+                : t("title")}
             </button>
           </div>
         </form>

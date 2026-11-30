@@ -13,8 +13,11 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.db.models import (
+    BaselineConfirmation,
+    BaselineVersion,
     Course,
     CourseStaff,
+    PlanConfirmation,
     PlanVersion,
     Project,
     ProjectGroup,
@@ -56,6 +59,8 @@ class ProjectAccess:
     teacher: bool
     staff: bool
     latest_plan: PlanVersion | None = None
+    has_frozen_plan: bool = False
+    user_confirmed_planning: bool = False
 
 
 def get_project_access(
@@ -143,26 +148,112 @@ def get_project_access(
         .order_by(PlanVersion.version_no.desc())
         .limit(1)
     )
-    return ProjectAccess(project, course, member, leader, teacher, staff, latest_plan)
+    has_frozen_plan = bool(latest_plan is not None and latest_plan.status == "frozen") or (
+        session.scalar(
+            select(PlanVersion.id)
+            .where(PlanVersion.project_id == project.id, PlanVersion.status == "frozen")
+            .limit(1)
+        )
+        is not None
+    )
+    user_confirmed_planning = False
+    if project.setup_status == "pending_confirmation":
+        user_confirmed_planning = _user_confirmed_pending_planning(
+            session, project.id, user.id, latest_plan
+        )
+    return ProjectAccess(
+        project,
+        course,
+        member,
+        leader,
+        teacher,
+        staff,
+        latest_plan,
+        has_frozen_plan,
+        user_confirmed_planning,
+    )
 
 
-def task_in_frozen_plan(plan: PlanVersion | None, task_id: UUID) -> bool:
-    if plan is None or plan.status != "frozen" or not isinstance(plan.snapshot_json, dict):
+def _user_confirmed_pending_planning(
+    session: Session,
+    project_id: UUID,
+    user_id: UUID,
+    latest_plan: PlanVersion | None = None,
+) -> bool:
+    """Return True if the user confirmed their own baseline or plan allocation while pending."""
+    if latest_plan is None:
+        latest_plan = session.scalar(
+            select(PlanVersion)
+            .where(PlanVersion.project_id == project_id)
+            .order_by(PlanVersion.version_no.desc())
+            .limit(1)
+        )
+    if latest_plan is not None:
+        plan_conf = session.scalar(
+            select(PlanConfirmation.status).where(
+                PlanConfirmation.plan_version_id == latest_plan.id,
+                PlanConfirmation.user_id == user_id,
+            )
+        )
+        if plan_conf == "confirmed":
+            return True
+    latest_baseline = session.scalar(
+        select(BaselineVersion)
+        .where(BaselineVersion.project_id == project_id, BaselineVersion.status != "archived")
+        .order_by(BaselineVersion.version_no.desc())
+        .limit(1)
+    )
+    if latest_baseline is not None:
+        base_conf = session.scalar(
+            select(BaselineConfirmation.status).where(
+                BaselineConfirmation.baseline_version_id == latest_baseline.id,
+                BaselineConfirmation.user_id == user_id,
+            )
+        )
+        if base_conf == "confirmed":
+            return True
+    return False
+
+
+def _task_in_snapshot(plan: PlanVersion | None, task_id: UUID) -> bool:
+    if plan is None or not isinstance(plan.snapshot_json, dict):
         return False
     entries = plan.snapshot_json.get("tasks")
     if not isinstance(entries, list):
         return False
-    # Canonical seed uses UUID strings; structured task snapshots may retain an id.
     return any(
         (entry.get("id") if isinstance(entry, dict) else entry) == str(task_id) for entry in entries
     )
 
 
-def require_task_plan(plan: PlanVersion | None, task_id: UUID) -> None:
+def task_in_frozen_plan(plan: PlanVersion | None, task_id: UUID) -> bool:
     if plan is None or plan.status != "frozen":
-        raise ApiError(409, "PLAN_NOT_FROZEN", "Confirm and freeze the latest task plan first.")
-    if not task_in_frozen_plan(plan, task_id):
-        raise ApiError(409, "TASK_NOT_IN_PLAN", "This task is not in the confirmed plan snapshot.")
+        return False
+    return _task_in_snapshot(plan, task_id)
+
+
+def require_task_plan(
+    plan: PlanVersion | None, task_id: UUID, *, allow_confirmed_pending: bool = False
+) -> None:
+    if plan is not None and plan.status == "frozen":
+        if not task_in_frozen_plan(plan, task_id):
+            raise ApiError(
+                409, "TASK_NOT_IN_PLAN", "This task is not in the confirmed plan snapshot."
+            )
+        return
+    if (
+        allow_confirmed_pending
+        and plan is not None
+        and plan.status == "draft"
+        and isinstance(plan.snapshot_json, dict)
+        and plan.snapshot_json.get("submitted_for_confirmation")
+    ):
+        if not _task_in_snapshot(plan, task_id):
+            raise ApiError(
+                409, "TASK_NOT_IN_PLAN", "This task is not in the confirmed plan snapshot."
+            )
+        return
+    raise ApiError(409, "PLAN_NOT_FROZEN", "Confirm and freeze the latest task plan first.")
 
 
 def execution_permissions(
@@ -201,10 +292,36 @@ def require_verified_email(verified: bool) -> None:
         raise ApiError(403, "EMAIL_NOT_VERIFIED", "Verify your email before making changes.")
 
 
-def require_execution_write(project: Project, course: Course | None) -> None:
+def require_execution_write(
+    project: Project,
+    course: Course | None,
+    *,
+    session: Session | None = None,
+    user_id: UUID | None = None,
+    latest_plan: PlanVersion | None = None,
+    has_frozen_plan: bool = False,
+    user_confirmed: bool = False,
+) -> None:
     if project.lifecycle != "active":
         raise ApiError(403, "PROJECT_READ_ONLY", "This project is read-only.")
     if course is not None and course.status != "active":
         raise ApiError(403, "COURSE_READ_ONLY", "The course is not active.")
-    if project.setup_status != "frozen":
-        raise ApiError(409, "PROJECT_NOT_READY", "The project baseline is not frozen.")
+    if project.setup_status == "frozen":
+        return
+    if has_frozen_plan or (latest_plan is not None and latest_plan.status == "frozen"):
+        return
+    if session is not None:
+        frozen_plan = session.scalar(
+            select(PlanVersion.id)
+            .where(PlanVersion.project_id == project.id, PlanVersion.status == "frozen")
+            .limit(1)
+        )
+        if frozen_plan is not None:
+            return
+    if project.setup_status == "pending_confirmation":
+        if user_confirmed:
+            return
+        if session is not None and user_id is not None:
+            if _user_confirmed_pending_planning(session, project.id, user_id, latest_plan):
+                return
+    raise ApiError(409, "PROJECT_NOT_READY", "The project baseline is not frozen.")

@@ -27,12 +27,20 @@ export type BMilestoneDetail = BMilestone & {
   can_lead: boolean; files: BFileRef[];
 };
 export type BMilestoneMissing = { tasks: { id: string; code: string | null; title: string; state: string }[]; deliverables: { id: string; title: string }[] };
+export type BCreateMilestoneInput = { title: string; description?: string; deadline: string; deliverables?: string[] };
+export type BUpdateMilestoneInput = { title?: string; description?: string; deadline?: string; reason?: string };
 
 const id = encodeURIComponent;
 const base = (projectId: string, milestoneId?: string) => `/api/v1/projects/${id(projectId)}/milestones${milestoneId ? `/${id(milestoneId)}` : ""}`;
 export const bMilestonesApi = {
   list: (projectId: string) => bRequest<{ items: BMilestone[]; can_lead: boolean }>({ path: base(projectId) }),
   detail: (projectId: string, milestoneId: string) => bRequest<BMilestoneDetail>({ path: base(projectId, milestoneId) }),
+  createMilestone: (projectId: string, body: BCreateMilestoneInput) =>
+    bRequest<BMilestoneDetail>({ method: "POST", path: base(projectId), body }),
+  updateMilestone: (projectId: string, milestoneId: string, body: BUpdateMilestoneInput) =>
+    bRequest<BMilestoneDetail>({ method: "PATCH", path: base(projectId, milestoneId), body }),
+  deleteMilestone: (projectId: string, milestoneId: string) =>
+    bRequest<{ deleted: boolean; id: string }>({ method: "DELETE", path: base(projectId, milestoneId) }),
   addDeliverable: (projectId: string, milestoneId: string, title: string) =>
     bRequest<BMilestoneDetail>({ method: "POST", path: `${base(projectId, milestoneId)}/deliverables`, body: { title } }),
   check: (projectId: string, milestoneId: string, item: BDeliverable, done: boolean, fileId?: string | null) =>

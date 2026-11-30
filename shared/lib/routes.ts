@@ -26,6 +26,7 @@ const staticRoutes: Record<string, number> = {
   "/admin": 62,
   "/admin/users": 51,
   "/admin/teacher-verifications": 52,
+  "/admin/teacher-reviews": 52,
   "/admin/courses": 53,
   "/admin/logs": 54,
   "/admin/ai-usage": 55,

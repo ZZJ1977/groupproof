@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CApiError } from "@/shared/daily-inbox/c-client";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 import { fetchWithSession } from "@/shared/lib/api-client";
 import { apiConfig } from "@/shared/lib/api-config";
 
@@ -64,7 +65,7 @@ export function ContributionWeek7Panel({ projectId, memberId, tasks }: { project
       <select aria-label="正式证据" value={evidenceId} onChange={(event) => setEvidenceId(event.target.value)}><option value="">选择证据</option>{selectedTask?.evidence.map((item) => <option key={item.evidence_id} value={item.evidence_id}>{item.evidence_id}</option>)}</select>
       <textarea className="w-full rounded border p-2" aria-label="申诉理由" value={reason} onChange={(event) => setReason(event.target.value)} />
       <button disabled={busy || !taskId || !evidenceId || !reason.trim()} onClick={() => void save(`${base}/appeals`, { task_id: taskId, evidence_id: evidenceId, reason })}>提交申诉</button>
-      {appeals.map((appeal) => <p key={appeal.id}>{appeal.status} · 任务 {appeal.task_id} · 证据 {appeal.evidence_id} · {appeal.reason}</p>)}
+      {appeals.map((appeal) => <p key={appeal.id}>{tr("{0} · 任务 {1} · 证据 {2} · {3}", { 0: appeal.status, 1: appeal.task_id, 2: appeal.evidence_id, 3: appeal.reason })}</p>)}
     </section>
   </div>;
 }

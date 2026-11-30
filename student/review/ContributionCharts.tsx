@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLocale } from "next-intl";
 import { BarChart3, GitCommitHorizontal, GitPullRequest, MessageSquare, PieChart, Sparkles } from "lucide-react";
+import { getUiLocale, tr } from "@/shared/i18n/tr";
 import type { FeishuInsightCategory } from "@/student/execution/FeishuCollaborationInsights";
 import type { MemberAnalyticsRow, ProjectContributionAnalytics } from "@/student/review/contribution-analytics";
 
@@ -19,10 +21,14 @@ const FEISHU_CATEGORY_META: {
   { key: "blocker", label: "阻塞处理", color: "#d97706" },
 ];
 
-function formatCompact(n: number): string {
+function toIntlLocale(locale: string): string {
+  return locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
+}
+
+function formatCompact(n: number, intlLocale = toIntlLocale(getUiLocale())): string {
   if (n >= 100_000) return `${(n / 1000).toFixed(0)}k`;
   if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
-  return n.toLocaleString("zh-CN");
+  return n.toLocaleString(intlLocale);
 }
 
 function formatChurnCompact(n: number): string {
@@ -31,9 +37,9 @@ function formatChurnCompact(n: number): string {
   return String(n);
 }
 
-function formatSignedCompact(n: number): string {
-  if (n > 0) return `+${formatCompact(n)}`;
-  if (n < 0) return `-${formatCompact(Math.abs(n))}`;
+function formatSignedCompact(n: number, intlLocale = toIntlLocale(getUiLocale())): string {
+  if (n > 0) return `+${formatCompact(n, intlLocale)}`;
+  if (n < 0) return `-${formatCompact(Math.abs(n), intlLocale)}`;
   return "0";
 }
 
@@ -44,6 +50,7 @@ export function ContributionDistributionBar({
   members: MemberAnalyticsRow[];
   hasFormalSnapshot: boolean;
 }) {
+  const locale = useLocale();
   const [mode, setMode] = useState<ShareMode>(hasFormalSnapshot ? "formal" : "activity");
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -58,10 +65,18 @@ export function ContributionDistributionBar({
         value: effectiveMode === "formal" ? m.formalShare : m.activityShare,
         subLabel:
           effectiveMode === "formal"
-            ? `正式积分 ${m.taskCredit} · ${m.formalTasks.length} 项成果`
-            : `有效代码 +${formatChurnCompact(m.additions)}/-${formatChurnCompact(m.deletions)} · ${m.completedCount}/${m.assignedCount} 任务（参考：${m.commits} 提交 / 飞书 ${m.collabRecords} 条）`,
+            ? tr("正式积分 {0} · {1} 项成果", { 0: m.taskCredit, 1: m.formalTasks.length })
+            : tr("有效代码 +{0}/-{1} · {2}/{3} 任务（参考：{4} 提交 / 飞书 {5} 条）", {
+                0: formatChurnCompact(m.additions),
+                1: formatChurnCompact(m.deletions),
+                2: m.completedCount,
+                3: m.assignedCount,
+                4: m.commits,
+                5: m.collabRecords,
+              }),
       })),
-    [effectiveMode, members],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [effectiveMode, locale, members],
   );
 
   const totalValue = segments.reduce((acc, s) => acc + s.value, 0);
@@ -278,7 +293,7 @@ export function MemberComparisonChart({ members }: { members: MemberAnalyticsRow
                     member.commits > 0
                       ? Math.max(4, Math.round((member.commits / maxCommits) * 100))
                       : 0,
-                  text: `${member.commits} 次提交`,
+                  text: tr("{0} 次提交", { 0: member.commits }),
                   color: "#7c3aed",
                 },
                 {
@@ -287,7 +302,7 @@ export function MemberComparisonChart({ members }: { members: MemberAnalyticsRow
                     member.collabScore > 0
                       ? Math.max(4, Math.round((member.collabScore / maxCollab) * 100))
                       : 0,
-                  text: `${member.collabRecords} 条 · ${member.collabTopics} 结论`,
+                  text: tr("{0} 条 · {1} 结论", { 0: member.collabRecords, 1: member.collabTopics }),
                   color: "#d97706",
                 },
               ];
@@ -313,7 +328,7 @@ export function MemberComparisonChart({ members }: { members: MemberAnalyticsRow
                     {member.name.length > 5 ? `${member.name.slice(0, 5)}…` : member.name}
                   </text>
                   <text x={18} y={y0 + 53} fill="#64748b" fontSize={10}>
-                    综合 {member.activityShare.toFixed(1)}%
+                    {tr("综合 {0}%", { 0: member.activityShare.toFixed(1) })}
                   </text>
 
                   {/* 5 metric bars */}
@@ -365,6 +380,8 @@ export function ProjectStatusDonutPanel({
 }: {
   analytics: ProjectContributionAnalytics;
 }) {
+  const locale = useLocale();
+  const intlLocale = toIntlLocale(locale);
   const { taskStatusCounts, feishuInsights } = analytics;
   const slices = useMemo(
     () => [
@@ -448,7 +465,7 @@ export function ProjectStatusDonutPanel({
             项目交付概览
           </h2>
           <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
-            共 {totalTasks} 项任务
+            {tr("共 {0} 项任务", { 0: totalTasks })}
           </span>
         </div>
 
@@ -517,7 +534,7 @@ export function ProjectStatusDonutPanel({
             飞书 AI 协作结论分布
           </span>
           <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-slate-600">
-            {insightItems.length > 0 ? `共 ${insightItems.length} 项结论` : "暂未生成"}
+            {insightItems.length > 0 ? tr("共 {0} 项结论", { 0: insightItems.length }) : tr("暂未生成")}
           </span>
         </div>
 
@@ -533,7 +550,7 @@ export function ProjectStatusDonutPanel({
                 return (
                   <div
                     key={cat.label}
-                    title={`${cat.label}：${cat.count} 项 (${pct}%)`}
+                    title={tr("{0}：{1} 项 ({2}%)", { 0: cat.label, 1: cat.count, 2: pct })}
                     style={{
                       width: `${(cat.count / insightItems.length) * 100}%`,
                       backgroundColor: cat.color,
@@ -549,7 +566,7 @@ export function ProjectStatusDonutPanel({
                 return (
                   <span
                     key={cat.label}
-                    title={`${cat.label}：${cat.count} 项 (${pct}%)`}
+                    title={tr("{0}：{1} 项 ({2}%)", { 0: cat.label, 1: cat.count, 2: pct })}
                     className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-slate-200/80 bg-slate-50/80 px-2 py-0.5 text-[11px] text-slate-700"
                   >
                     <span
@@ -589,7 +606,7 @@ export function ProjectStatusDonutPanel({
                 netLines >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
               }`}
             >
-              净变动 {formatSignedCompact(netLines)}
+              {tr("净变动 {0}", { 0: formatSignedCompact(netLines, intlLocale) })}
             </span>
             <span className="rounded-full border border-violet-200/80 bg-violet-50/80 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-violet-700">
               {analytics.totalPullRequests} PR
@@ -606,14 +623,20 @@ export function ProjectStatusDonutPanel({
             >
               {analytics.totalAdditions > 0 && (
                 <div
-                  title={`新增代码 +${analytics.totalAdditions.toLocaleString("zh-CN")} 行 (${additionsPct}%)`}
+                  title={tr("新增代码 +{0} 行 ({1}%)", {
+                    0: analytics.totalAdditions.toLocaleString(intlLocale),
+                    1: additionsPct,
+                  })}
                   style={{ width: `${(analytics.totalAdditions / totalChurn) * 100}%` }}
                   className="h-full min-w-[4px] bg-emerald-500 first:rounded-l-full last:rounded-r-full"
                 />
               )}
               {analytics.totalDeletions > 0 && (
                 <div
-                  title={`删除代码 -${analytics.totalDeletions.toLocaleString("zh-CN")} 行 (${deletionsPct}%)`}
+                  title={tr("删除代码 -{0} 行 ({1}%)", {
+                    0: analytics.totalDeletions.toLocaleString(intlLocale),
+                    1: deletionsPct,
+                  })}
                   style={{ width: `${(analytics.totalDeletions / totalChurn) * 100}%` }}
                   className="h-full min-w-[4px] bg-rose-500 first:rounded-l-full last:rounded-r-full"
                 />
@@ -622,15 +645,15 @@ export function ProjectStatusDonutPanel({
             <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-emerald-700">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" />
-                +{formatCompact(analytics.totalAdditions)}
+                +{formatCompact(analytics.totalAdditions, intlLocale)}
                 <span className="font-normal text-slate-400">({additionsPct}%)</span>
               </span>
               <span className="whitespace-nowrap font-sans text-[11px] text-slate-400">
-                总变动 {formatCompact(totalChurn)} 行
+                {tr("总变动 {0} 行", { 0: formatCompact(totalChurn, intlLocale) })}
               </span>
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-rose-600">
                 <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />
-                -{formatCompact(analytics.totalDeletions)}
+                -{formatCompact(analytics.totalDeletions, intlLocale)}
                 <span className="font-normal text-slate-400">({deletionsPct}%)</span>
               </span>
             </div>
@@ -652,7 +675,7 @@ export function ProjectStatusDonutPanel({
               代码交付汇总
             </span>
             <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold tabular-nums text-slate-900">
-              {analytics.totalCommits} 提交
+              {tr("{0} 提交", { 0: analytics.totalCommits })}
             </span>
           </div>
           <div className="mt-2.5 grid grid-cols-3 gap-1.5">
@@ -670,7 +693,7 @@ export function ProjectStatusDonutPanel({
             </div>
             {analytics.unmatchedCommits > 0 ? (
               <div
-                title={`含 ${analytics.unmatchedCommits} 次未关联到在组账号的提交`}
+                title={tr("含 {0} 次未关联到在组账号的提交", { 0: analytics.unmatchedCommits })}
                 className="rounded-lg bg-white/80 px-2 py-1.5 text-center ring-1 ring-amber-200/70"
               >
                 <div className="whitespace-nowrap text-[10px] text-amber-700">未归属</div>
@@ -686,7 +709,7 @@ export function ProjectStatusDonutPanel({
                     netLines >= 0 ? "text-emerald-700" : "text-rose-600"
                   }`}
                 >
-                  {formatSignedCompact(netLines)}
+                  {formatSignedCompact(netLines, intlLocale)}
                 </div>
               </div>
             )}
@@ -700,7 +723,7 @@ export function ProjectStatusDonutPanel({
               飞书协作汇总
             </span>
             <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold tabular-nums text-slate-900">
-              {analytics.feishuTotalMessages} 条消息
+              {tr("{0} 条消息", { 0: analytics.feishuTotalMessages })}
             </span>
           </div>
           {insightItems.length > 0 ? (

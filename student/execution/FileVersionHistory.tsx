@@ -1,3 +1,4 @@
+import { tr } from "@/shared/i18n/tr";
 import { formatDate } from "@/shared/lib/utils";
 
 type Decision<Action extends string> = {
@@ -25,7 +26,7 @@ export function FileVersionHistory<Action extends string>({ version, decisions, 
 }) {
   if (!decisions?.length) return null;
   return (
-    <ul aria-label={`v${version} 操作历史`} className="my-2 space-y-1 text-sm">
+    <ul aria-label={tr("v{0} 操作历史", { 0: version })} className="my-2 space-y-1 text-sm">
       {decisions.map((decision) => (
         <li key={decision.id}>
           {labels[decision.action]} · {decision.reason} ·{" "}

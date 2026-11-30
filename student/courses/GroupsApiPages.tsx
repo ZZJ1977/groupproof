@@ -12,6 +12,7 @@ import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, dateOnly, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
 import { GroupMembershipChanges, RemoveMemberPanel } from "@/student/courses/MembershipApiPages";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning"; text: string } | undefined;
@@ -527,7 +528,7 @@ export function ChangeLeaderApiPage({ courseId, groupId }: { courseId: string; g
               <p>{tr("发起人：{0}", { 0: change.requested_by?.name ?? "—" })}</p>
               <p>{tr("新组长：")}<strong className="text-slate-900">{change.candidate?.name ?? "—"}</strong></p>
               <p>{tr("原因：{0}", { 0: change.reason })}</p>
-              <p className="text-slate-500">{tr("还需确认：{0}", { 0: change.waiting_for.map((p) => p.name ?? tr("组员")).join("、") || tr("无") })}</p>
+              <p className="text-slate-500">{tr("还需确认：{0}", { 0: change.waiting_for.map((p) => p.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、") || tr("无") })}</p>
             </div>
             {mustConfirm && (
               <div className="mt-3.5 flex justify-end gap-2">

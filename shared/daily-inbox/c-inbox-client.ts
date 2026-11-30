@@ -1,5 +1,6 @@
 import { createApiClient } from "@/shared/lib/api-client";
 import { CApiError } from "@/shared/daily-inbox/c-client";
+import { tr } from "@/shared/i18n/tr";
 import type { components, paths } from "@/packages/domain/api.generated";
 
 type Schema = components["schemas"];
@@ -13,7 +14,7 @@ function unwrap<T>(result: { data?: { data: T }; error?: unknown; response: Resp
   if (result.response.ok && envelope.data !== null && typeof envelope.data === "object" && !Object.hasOwn(envelope, "error") && typeof meta.request_id === "string") return envelope.data as T;
   const error = record(envelope.error);
   throw new CApiError(result.response.status, !result.response.ok && typeof error.code === "string" ? error.code : "INVALID_API_RESPONSE",
-    typeof error.message === "string" ? error.message : "通知服务暂不可用，请重试。", typeof meta.request_id === "string" ? meta.request_id : null);
+    typeof error.message === "string" ? error.message : tr("通知服务暂不可用，请重试。"), typeof meta.request_id === "string" ? meta.request_id : null);
 }
 
 /** Never navigate an arbitrary href returned by a notification source. */
@@ -41,11 +42,11 @@ export function createInboxClient(client = createApiClient()) {
     async notifications(query: NotificationQuery = {}) { return unwrap(await client.GET("/api/v1/me/notifications", { params: { query } })); },
     async actionItems(query: ActionItemQuery = {}) { return unwrap(await client.GET("/api/v1/me/action-items", { params: { query } })); },
     async markRead(id: string, body: Schema["MarkNotificationRead"], key: string) {
-      if (!uuid(id) || !uuid(body.snapshot_id)) throw new CApiError(422, "INVALID_RESOURCE_ID", "通知记录已变化，请刷新。", null);
+      if (!uuid(id) || !uuid(body.snapshot_id)) throw new CApiError(422, "INVALID_RESOURCE_ID", tr("通知记录已变化，请刷新。"), null);
       return unwrap(await client.POST("/api/v1/me/notifications/{notification_id}/read", { params: { path: { notification_id: id }, header: { "Idempotency-Key": key } }, body }));
     },
     async markAllRead(body: Schema["MarkAllNotificationsRead"], key: string) {
-      if (!uuid(body.snapshot_id)) throw new CApiError(422, "INVALID_RESOURCE_ID", "通知列表已变化，请刷新。", null);
+      if (!uuid(body.snapshot_id)) throw new CApiError(422, "INVALID_RESOURCE_ID", tr("通知列表已变化，请刷新。"), null);
       return unwrap(await client.POST("/api/v1/me/notifications/read-all", { params: { header: { "Idempotency-Key": key } }, body }));
     },
   };

@@ -17,6 +17,7 @@ import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, queryPolicy, secondary } from "@/shared/lib/b-ui";
 import { bCoursesApi } from "@/student/api/b-courses";
 import { bProjectsApi, type BAttachCourseResult } from "@/student/api/b-projects";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 import { useWorkspace } from "@/shared/lib/workspace";
 
@@ -147,10 +148,12 @@ export function AttachCourseControl({
               <Feedback tone="success">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 size={15} aria-hidden="true" />
-                  {tr("已移入课程并关联小组「{0}」", { 0: result.group_name })}
                   {result.members_synced > 0
-                    ? tr("（已自动同步 {0} 位同课程队友）", { 0: result.members_synced })
-                    : ""}
+                    ? tr("已移入课程并关联小组「{0}」（已自动同步 {1} 位同课程队友）", {
+                        0: result.group_name,
+                        1: result.members_synced,
+                      })
+                    : tr("已移入课程并关联小组「{0}」", { 0: result.group_name })}
                 </span>
               </Feedback>
               <DialogFooter>
@@ -214,12 +217,22 @@ export function AttachCourseControl({
                     }}
                     className="h-9 w-full rounded-lg border border-slate-200/90 bg-white px-3 text-xs text-slate-900 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15"
                   >
-                    {activeCourses.map((course) => (
-                      <option key={course.id} value={course.id}>
-                        {course.name}（{course.code} · {course.semester}）
-                        {course.group ? ` — ${tr("当前小组：{0}", { 0: course.group.name })}` : ""}
-                      </option>
-                    ))}
+                    {activeCourses.map((course) => {
+                      const openParen = getUiLocale() === "en" ? " (" : "（";
+                      const closeParen = getUiLocale() === "en" ? ")" : "）";
+                      return (
+                        <option key={course.id} value={course.id}>
+                          {course.group
+                            ? tr("{0}（{1} · {2}）— 当前小组：{3}", {
+                                0: course.name,
+                                1: course.code,
+                                2: course.semester,
+                                3: course.group.name,
+                              })
+                            : `${course.name}${openParen}${course.code} · ${course.semester}${closeParen}`}
+                        </option>
+                      );
+                    })}
                   </select>
                   <p className="text-[11px] text-slate-500">
                     {tr("若你在该课程已有未立项小组将自动复用；否则自动以当前项目名称创建小组并同步同课程队友。")}

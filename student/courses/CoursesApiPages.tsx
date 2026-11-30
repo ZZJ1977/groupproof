@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { ArrowRight, BookOpen, Calendar, CheckCircle2, Clock, Plus, Search, Users } from "lucide-react";
+import { ArrowRight, BookOpen, Calendar, Clock, Plus, Search, Users } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, StatusBadge } from "@/shared/components/common";
+import { StepPane, StepSuccessBadge, StepWizard } from "@/shared/components/lux/StepWizard";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import { useGpThemeScope } from "@/shared/components/ui/theme-scope";
 import { BApiError, newIdempotencyKey } from "@/student/api/b-client";
@@ -21,6 +22,7 @@ import { tr } from "@/shared/i18n/tr";
 import { cn } from "@/shared/lib/utils";
 import { TeacherFeedbackPill } from "@/teacher/components/TeacherFeedbackPill";
 import { TeacherSegmentedTabs } from "@/teacher/components/TeacherSegmentedTabs";
+import { teacherClassesApi, type TeacherClassSummary } from "@/teacher/api/teacher-client";
 
 const myCourseTabs = ["all", "active", "ended"] as const;
 const myCourseFilters = {
@@ -51,10 +53,54 @@ export function MyCoursesApiPage() {
     queryFn: () => bCoursesApi.myCourses({ tab: filters.tab, q: filters.q, page: filters.page, page_size: PAGE_SIZE }),
     ...queryPolicy,
   });
+  const teacherClasses = useQuery({
+    queryKey: ["b-teacher-classes", userId, "all", ""],
+    queryFn: () => teacherClassesApi.list("all", ""),
+    enabled: scope === "teacher" || isTeacher,
+    ...queryPolicy,
+  });
   const data = list.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
 
   if (scope === "teacher") {
+    type UnifiedTeacherCourse =
+      | { kind: "teaching"; item: TeacherClassSummary }
+      | { kind: "enrolled"; item: NonNullable<typeof data>["items"][number] };
+
+    const teachingItems = teacherClasses.data?.items ?? [];
+    const teachingIds = new Set(teachingItems.map((c) => c.id));
+    const enrolledExtras = (data?.items ?? []).filter((c) => !teachingIds.has(c.id));
+    const allUnified: UnifiedTeacherCourse[] = [
+      ...teachingItems.map((item): UnifiedTeacherCourse => ({ kind: "teaching", item })),
+      ...enrolledExtras.map((item): UnifiedTeacherCourse => ({ kind: "enrolled", item })),
+    ];
+
+    const teacherCounts = {
+      all: allUnified.length,
+      active: allUnified.filter((entry) => entry.item.status === "active").length,
+      ended: allUnified.filter((entry) => entry.item.status === "ended").length,
+    };
+
+    const keyword = filters.q.trim().toLowerCase();
+    const filteredUnified = allUnified.filter((entry) => {
+      if (filters.tab !== "all" && entry.item.status !== filters.tab) return false;
+      if (!keyword) return true;
+      const c = entry.item;
+      return (
+        c.name.toLowerCase().includes(keyword) ||
+        c.code.toLowerCase().includes(keyword) ||
+        c.semester.toLowerCase().includes(keyword) ||
+        c.college.toLowerCase().includes(keyword)
+      );
+    });
+
+    const teacherPages = Math.max(1, Math.ceil(filteredUnified.length / PAGE_SIZE));
+    const safePage = Math.min(filters.page, teacherPages);
+    const pagedUnified = filteredUnified.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+    const teacherLoading =
+      (teacherClasses.isPending && !teacherClasses.data) || (list.isPending && !teacherClasses.data);
+    const teacherError = teacherClasses.isError && list.isError ? teacherClasses.error : null;
+
     return (
       <div className="min-w-0 max-w-full space-y-5">
         <AnnouncementBanner />
@@ -65,7 +111,9 @@ export function MyCoursesApiPage() {
               <span className="truncate">{createIntent ? t("createCourseProjectTitle") : t("title")}</span>
             </h1>
             <p className="mt-1 text-xs text-[var(--gp-muted,#646a73)]">
-              {createIntent ? t("chooseProjectCourse") : t("description")}
+              {createIntent
+                ? t("chooseProjectCourse")
+                : tr("同步展示你已创建管理的教学班级与参与的课程。")}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -96,17 +144,20 @@ export function MyCoursesApiPage() {
             size="sm"
             ariaLabel={t("title")}
             activeId={filters.tab}
-            onChange={(key) => setFilters({ tab: key })}
+            onChange={(key) => setFilters({ tab: key, page: 1 })}
             items={myCourseTabs.map((key) => ({
               id: key,
-              label: data ? `${t(`tabs.${key}`)} ${data.counts[key]}` : t(`tabs.${key}`),
+              label:
+                teacherClasses.data || data
+                  ? `${t(`tabs.${key}`)} ${teacherCounts[key]}`
+                  : t(`tabs.${key}`),
             }))}
           />
           <form
             className="flex w-full max-w-sm items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              setFilters({ q: search.trim() });
+              setFilters({ q: search.trim(), page: 1 });
             }}
           >
             <label className="sr-only" htmlFor="b-course-search">
@@ -143,7 +194,7 @@ export function MyCoursesApiPage() {
           </div>
         )}
 
-        {list.isPending ? (
+        {teacherLoading ? (
           <div role="status" className="space-y-4">
             <span className="sr-only">{t("loading")}</span>
             {[0, 1].map((idx) => (
@@ -154,86 +205,201 @@ export function MyCoursesApiPage() {
               </div>
             ))}
           </div>
-        ) : list.isError ? (
+        ) : teacherError ? (
           <div className={cn(feishuCard, "flex flex-wrap items-center justify-between gap-3")}>
-            <TeacherFeedbackPill tone="error" message={errorText(list.error)} />
-            <Button type="button" variant="outline" size="sm" pill onClick={() => void list.refetch()}>
+            <TeacherFeedbackPill tone="error" message={errorText(teacherError)} />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              pill
+              onClick={() => {
+                void teacherClasses.refetch();
+                void list.refetch();
+              }}
+            >
               {ts("retry")}
             </Button>
           </div>
-        ) : data && data.items.length ? (
-          <div className="space-y-4">
-            {data.items.map((course) => (
-              <div key={course.id} className={cn(feishuCard, "gp-card-interactive min-w-0")}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <h2
-                      className="truncate text-base font-semibold text-[var(--gp-ink,#1f2329)]"
-                      title={course.name}
-                    >
-                      {course.name}
-                    </h2>
-                    <p className="mt-1 text-xs text-[var(--gp-muted,#646a73)]">
-                      {t("teacherLine", {
-                        teacher: course.teacher?.name ?? t("toBeAssigned"),
-                        code: course.code,
-                        semester: course.semester,
-                      })}
-                    </p>
-                  </div>
-                  <StatusBadge
-                    tone={course.status === "active" ? "green" : "gray"}
-                    label={
-                      course.status === "active"
-                        ? t("statusActive")
-                        : course.status === "ended"
-                          ? t("statusEnded")
-                          : t("statusNotStarted")
-                    }
-                  />
-                </div>
-                <div className="gp-tabular mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-[var(--gp-ink-soft,#4e5969)]">
-                  <span>{course.group ? t("currentGroup", { name: course.group.name }) : t("noGroup")}</span>
-                  <span>{t("formationDeadline", { date: dateOnly(course.formation_deadline, ts("notSet")) })}</span>
-                  <span>{t("projectDeadline", { date: dateOnly(course.project_deadline, ts("notSet")) })}</span>
-                  {course.pending_count > 0 && (
-                    <span className="rounded-full bg-[#fffbeb] px-2.5 py-0.5 font-medium text-[#b45309]">
-                      {t("pendingCount", { count: course.pending_count })}
-                    </span>
-                  )}
-                </div>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gp-border-subtle,#ebedf0)] pt-3 text-sm">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <Link
-                      href={`/courses/${course.id}/rules`}
-                      className="text-xs font-medium text-[var(--gp-ink-soft,#4e5969)] hover:text-[var(--gp-action,#3370ff)]"
-                    >
-                      {t("viewRules")}
-                    </Link>
-                    <Link
-                      href={`/courses/${course.id}/files`}
-                      className="text-xs font-medium text-[var(--gp-ink-soft,#4e5969)] hover:text-[var(--gp-action,#3370ff)]"
-                    >
-                      {t("viewFiles")}
-                    </Link>
-                  </div>
-                  <Link
-                    href={
-                      course.project
-                        ? `/projects/${course.project.id}`
-                        : course.group
-                          ? `/courses/${course.id}/projects/new`
-                          : `/courses/${course.id}/groups`
-                    }
-                    data-variant="tonal"
-                    className={buttonVariants({ variant: "tonal", size: "sm", pill: true })}
+        ) : pagedUnified.length ? (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {pagedUnified.map((entry) => {
+              if (entry.kind === "teaching") {
+                const cls = entry.item;
+                const groupedCount = Math.max(0, cls.student_count - cls.ungrouped_count);
+                return (
+                  <div
+                    key={cls.id}
+                    data-testid={`my-course-teaching-${cls.id}`}
+                    className={cn(feishuCard, "gp-card-interactive gp-rainbow-ring flex min-w-0 flex-col justify-between")}
                   >
-                    {course.project ? t("enterProject") : course.group ? t("createProject") : t("startGrouping")}
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </Link>
+                    <div>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2
+                              className="truncate text-base font-semibold text-[var(--gp-ink,#1f2329)]"
+                              title={cls.name}
+                            >
+                              {cls.name}
+                            </h2>
+                            <span className="rounded-full bg-[#e8f0fe] px-2 py-0.5 text-[11px] font-semibold text-[#1d4ed8]">
+                              {tr("授课班级")}
+                            </span>
+                          </div>
+                          <p className="mt-1 truncate text-xs text-[var(--gp-muted,#646a73)]">
+                            {[cls.semester, cls.college, cls.code].filter(Boolean).join(" · ")}
+                          </p>
+                        </div>
+                        <StatusBadge
+                          tone={cls.status === "active" ? "green" : "gray"}
+                          label={
+                            cls.status === "active"
+                              ? t("statusActive")
+                              : cls.status === "ended"
+                                ? t("statusEnded")
+                                : t("statusNotStarted")
+                          }
+                        />
+                      </div>
+
+                      <div className="gp-tabular mt-3.5 grid grid-cols-4 gap-2 rounded-[10px] bg-[#f8faff] px-3 py-2.5 text-center ring-1 ring-[#e6eefc]">
+                        <div>
+                          <div className="text-[11px] text-[var(--gp-muted,#646a73)]">{tr("学生总数")}</div>
+                          <div className="mt-0.5 text-sm font-bold text-[var(--gp-ink,#1f2329)]">{cls.student_count}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[var(--gp-muted,#646a73)]">{tr("已组队")}</div>
+                          <div className="mt-0.5 text-sm font-bold text-[#059669]">{groupedCount}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[var(--gp-muted,#646a73)]">{tr("未组队")}</div>
+                          <div className="mt-0.5 text-sm font-bold text-[#2563eb]">{cls.ungrouped_count}</div>
+                        </div>
+                        <div>
+                          <div className="text-[11px] text-[var(--gp-muted,#646a73)]">{tr("队伍数")}</div>
+                          <div className="mt-0.5 text-sm font-bold text-[var(--gp-ink,#1f2329)]">{cls.group_count}</div>
+                        </div>
+                      </div>
+
+                      {cls.pending_join_count > 0 && (
+                        <div className="mt-2.5">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#fffbeb] px-2.5 py-0.5 text-xs font-medium text-[#b45309]">
+                            <Clock size={12} aria-hidden="true" />
+                            {t("pendingCount", { count: cls.pending_join_count })}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gp-border-subtle,#ebedf0)] pt-3 text-sm">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <Link
+                          href={`/teacher/courses/${encodeURIComponent(cls.id)}/rules`}
+                          className="text-xs font-medium text-[var(--gp-ink-soft,#4e5969)] hover:text-[var(--gp-action,#3370ff)]"
+                        >
+                          {t("viewRules")}
+                        </Link>
+                        <Link
+                          href={`/teacher/courses/${encodeURIComponent(cls.id)}/files`}
+                          className="text-xs font-medium text-[var(--gp-ink-soft,#4e5969)] hover:text-[var(--gp-action,#3370ff)]"
+                        >
+                          {t("viewFiles")}
+                        </Link>
+                        <Link
+                          href={`/teacher/courses/${encodeURIComponent(cls.id)}/groups`}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1d4ed8] hover:underline"
+                        >
+                          <Users size={13} aria-hidden="true" />
+                          {tr("学生组队广场")}
+                        </Link>
+                      </div>
+                      <Link
+                        href={`/teacher/courses/${encodeURIComponent(cls.id)}`}
+                        data-variant="tonal"
+                        className={buttonVariants({ variant: "tonal", size: "sm", pill: true })}
+                      >
+                        {tr("班级首页")}
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              }
+
+              const course = entry.item;
+              return (
+                <div key={course.id} className={cn(feishuCard, "gp-card-interactive min-w-0")}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h2
+                        className="truncate text-base font-semibold text-[var(--gp-ink,#1f2329)]"
+                        title={course.name}
+                      >
+                        {course.name}
+                      </h2>
+                      <p className="mt-1 text-xs text-[var(--gp-muted,#646a73)]">
+                        {t("teacherLine", {
+                          teacher: course.teacher?.name ?? t("toBeAssigned"),
+                          code: course.code,
+                          semester: course.semester,
+                        })}
+                      </p>
+                    </div>
+                    <StatusBadge
+                      tone={course.status === "active" ? "green" : "gray"}
+                      label={
+                        course.status === "active"
+                          ? t("statusActive")
+                          : course.status === "ended"
+                            ? t("statusEnded")
+                            : t("statusNotStarted")
+                      }
+                    />
+                  </div>
+                  <div className="gp-tabular mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-[var(--gp-ink-soft,#4e5969)]">
+                    <span>{course.group ? t("currentGroup", { name: course.group.name }) : t("noGroup")}</span>
+                    <span>{t("formationDeadline", { date: dateOnly(course.formation_deadline, ts("notSet")) })}</span>
+                    <span>{t("projectDeadline", { date: dateOnly(course.project_deadline, ts("notSet")) })}</span>
+                    {course.pending_count > 0 && (
+                      <span className="rounded-full bg-[#fffbeb] px-2.5 py-0.5 font-medium text-[#b45309]">
+                        {t("pendingCount", { count: course.pending_count })}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--gp-border-subtle,#ebedf0)] pt-3 text-sm">
+                    <div className="flex flex-wrap items-center gap-4">
+                      <Link
+                        href={`/courses/${course.id}/rules`}
+                        className="text-xs font-medium text-[var(--gp-ink-soft,#4e5969)] hover:text-[var(--gp-action,#3370ff)]"
+                      >
+                        {t("viewRules")}
+                      </Link>
+                      <Link
+                        href={`/courses/${course.id}/files`}
+                        className="text-xs font-medium text-[var(--gp-ink-soft,#4e5969)] hover:text-[var(--gp-action,#3370ff)]"
+                      >
+                        {t("viewFiles")}
+                      </Link>
+                    </div>
+                    <Link
+                      href={
+                        course.project
+                          ? `/projects/${course.project.id}`
+                          : course.group
+                            ? `/courses/${course.id}/projects/new`
+                            : `/courses/${course.id}/groups`
+                      }
+                      data-variant="tonal"
+                      className={buttonVariants({ variant: "tonal", size: "sm", pill: true })}
+                    >
+                      {course.project ? t("enterProject") : course.group ? t("createProject") : t("startGrouping")}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </Link>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className={feishuCard}>
@@ -253,7 +419,7 @@ export function MyCoursesApiPage() {
           </div>
         )}
 
-        {data && pages > 1 && (
+        {teacherPages > 1 && (
           <nav
             aria-label={ts("pagination")}
             className="flex items-center justify-end gap-2 border-t border-[var(--gp-border-subtle,#ebedf0)] pt-4 text-xs text-[var(--gp-muted,#646a73)]"
@@ -263,19 +429,19 @@ export function MyCoursesApiPage() {
               variant="outline"
               size="sm"
               pill
-              disabled={filters.page <= 1}
-              onClick={() => setFilters({ page: filters.page - 1 })}
+              disabled={safePage <= 1}
+              onClick={() => setFilters({ page: safePage - 1 })}
             >
               {ts("prev")}
             </Button>
-            <span className="gp-tabular px-2">{ts("pagerOf", { page: filters.page, pages })}</span>
+            <span className="gp-tabular px-2">{ts("pagerOf", { page: safePage, pages: teacherPages })}</span>
             <Button
               type="button"
               variant="outline"
               size="sm"
               pill
-              disabled={filters.page >= pages}
-              onClick={() => setFilters({ page: filters.page + 1 })}
+              disabled={safePage >= teacherPages}
+              onClick={() => setFilters({ page: safePage + 1 })}
             >
               {ts("next")}
             </Button>
@@ -555,136 +721,136 @@ export function JoinCourseApiPage() {
     <div className="space-y-3.5 [&_.gp-page-header]:!mb-0">
       <PageHeader title={t("joinTitle")} />
       <div className="mx-auto max-w-2xl space-y-3.5">
-        <ol aria-label={t("steps")} className="flex flex-wrap justify-center gap-3 text-xs">
-          {[t("stepCode"), t("stepConfirm"), t("stepDone")].map((item, index) => (
-            <li
-              key={item}
-              aria-current={index === step ? "step" : undefined}
-              className={`rounded-full px-3 py-1 transition ${
-                index === step
-                  ? "bg-sky-50 font-semibold text-[var(--gp-action)] ring-1 ring-sky-200"
-                  : index < step
-                    ? "bg-emerald-50 font-medium text-emerald-700"
-                    : "bg-slate-100 text-slate-400"
-              }`}
-            >
-              {index + 1}. {item}
-            </li>
-          ))}
-        </ol>
+        <StepWizard
+          ariaLabel={t("steps")}
+          activeIndex={step}
+          steps={[
+            { id: "code", label: t("stepCode"), status: step > 0 ? "done" : "current", clickable: step === 1 && !join.isPending },
+            { id: "confirm", label: t("stepConfirm"), status: step > 1 ? "done" : step === 1 ? "current" : "todo", clickable: false },
+            { id: "done", label: t("stepDone"), status: step === 2 ? "current" : "todo", clickable: false },
+          ]}
+          onStepSelect={(index) => {
+            if (index === 0 && step === 1 && !join.isPending) {
+              setPreview(undefined);
+              setError(undefined);
+            }
+          }}
+        />
 
-        {step === 0 && (
-          <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
-            <h2 className="mb-3 text-sm font-bold text-slate-900">{t("codePanel")}</h2>
-            <label className={label} htmlFor="b-invite-code">{t("codeLabel")}</label>
-            <input
-              id="b-invite-code"
-              className={`${input} h-9`}
-              value={code}
-              disabled={lookup.isPending}
-              autoComplete="off"
-              onChange={(event) => {
-                setCode(event.target.value);
-                setError(undefined);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") submitCode();
-              }}
-            />
-            {error !== undefined && (
-              <p role="alert" className="mt-2.5 text-xs text-rose-600">
-                {errorText(error)}
-                {blockedByEmail && <Link className="ml-1 underline" href="/account">{t("goVerify")}</Link>}
-              </p>
-            )}
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                className={`${button} !min-h-9 !text-xs`}
-                disabled={lookup.isPending || blockedByEmail}
-                onClick={submitCode}
-              >
-                {lookup.isPending ? t("looking") : t("nextStep")} <ArrowRight size={14} />
-              </button>
-            </div>
-          </section>
-        )}
-
-        {step === 1 && preview && (
-          <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
-            <h2 className="mb-2.5 text-sm font-bold text-slate-900">{t("confirmPanel")}</h2>
-            <div>
-              <Row name={t("rowCourse")} value={preview.name} />
-              <Row name={t("rowCode")} value={`${preview.code} · ${preview.semester}`} />
-              <Row name={t("rowTeacher")} value={preview.teacher?.name ?? t("toBeAssigned")} />
-              <Row
-                name={t("rowGrouping")}
-                value={t("groupSize", {
-                  mode: preview.grouping_mode === "free" ? t("groupingFree") : t("groupingApproval"),
-                  min: preview.min_group_size,
-                  max: preview.max_group_size,
-                })}
-              />
-              <Row name={t("rowFormation")} value={day(preview.formation_deadline)} />
-              <Row name={t("rowProject")} value={day(preview.project_deadline)} />
-              <Row name={t("rowJoinMode")} value={preview.join_mode === "direct" ? t("joinDirect") : t("joinApproval")} />
-            </div>
-            {preview.already_member && <div className="mt-3"><Feedback tone="info">{t("alreadyMember")}</Feedback></div>}
-            {preview.pending_request_id && <div className="mt-3"><Feedback tone="warning">{t("requestPending")}</Feedback></div>}
-            {error !== undefined && <p role="alert" className="mt-2.5 text-xs text-rose-600">{errorText(error)}</p>}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                className={`${secondary} !min-h-9 !text-xs`}
-                onClick={() => {
-                  setPreview(undefined);
+        <StepPane step={step}>
+          {step === 0 && (
+            <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
+              <h2 className="mb-3 text-sm font-bold text-slate-900">{t("codePanel")}</h2>
+              <label className={label} htmlFor="b-invite-code">{t("codeLabel")}</label>
+              <input
+                id="b-invite-code"
+                className={`${input} h-9`}
+                value={code}
+                disabled={lookup.isPending}
+                autoComplete="off"
+                onChange={(event) => {
+                  setCode(event.target.value);
                   setError(undefined);
                 }}
-              >
-                {t("prevStep")}
-              </button>
-              {preview.already_member ? (
-                <Link href="/courses" className={`${button} !min-h-9 !text-xs`}>{t("viewMyCourses")}</Link>
-              ) : (
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") submitCode();
+                }}
+              />
+              {error !== undefined && (
+                <p role="alert" className="mt-2.5 text-xs text-rose-600">
+                  {errorText(error)}
+                  {blockedByEmail && <Link className="ml-1 underline" href="/account">{t("goVerify")}</Link>}
+                </p>
+              )}
+              <div className="mt-4 flex justify-end">
                 <button
                   type="button"
                   className={`${button} !min-h-9 !text-xs`}
-                  disabled={join.isPending || Boolean(preview.pending_request_id)}
-                  onClick={() => join.mutate()}
+                  disabled={lookup.isPending || blockedByEmail}
+                  onClick={submitCode}
                 >
-                  {join.isPending ? t("submitting") : preview.join_mode === "direct" ? t("confirmJoin") : t("submitRequest")}
+                  {lookup.isPending ? t("looking") : t("nextStep")} <ArrowRight size={14} />
                 </button>
-              )}
-            </div>
-          </section>
-        )}
+              </div>
+            </section>
+          )}
 
-        {step === 2 && result && preview && (
-          <section className="rounded-2xl border border-slate-200/85 bg-white p-6 text-center shadow-xs">
-            {result.status === "joined" ? (
-              <>
-                <CheckCircle2 size={36} className="mx-auto text-emerald-600" aria-hidden />
-                <h2 className="mt-3 text-lg font-semibold text-slate-900">{t("joined", { name: preview.name })}</h2>
-                <p className="mt-1.5 text-xs text-slate-500">{t("joinedNext")}</p>
-                <div className="mt-4 flex justify-center gap-2">
-                  <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("myCourses")}</Link>
-                  <Link href={`/courses/${result.course_id}/groups`} className={`${button} !min-h-9 !text-xs`}>
-                    {t("startGrouping")} <ArrowRight size={14} />
-                  </Link>
-                </div>
-              </>
-            ) : (
-              <>
-                <Clock size={36} className="mx-auto text-amber-500" aria-hidden />
-                <h2 className="mt-3 text-lg font-semibold text-slate-900">{t("requestSent")}</h2>
-                <p className="mt-1.5 text-xs text-slate-500">{t("requestSentDesc")}</p>
-                <div className="mt-4 flex justify-center">
-                  <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("backToMyCourses")}</Link>
-                </div>
-              </>
-            )}
-          </section>
-        )}
+          {step === 1 && preview && (
+            <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
+              <h2 className="mb-2.5 text-sm font-bold text-slate-900">{t("confirmPanel")}</h2>
+              <div>
+                <Row name={t("rowCourse")} value={preview.name} />
+                <Row name={t("rowCode")} value={`${preview.code} · ${preview.semester}`} />
+                <Row name={t("rowTeacher")} value={preview.teacher?.name ?? t("toBeAssigned")} />
+                <Row
+                  name={t("rowGrouping")}
+                  value={t("groupSize", {
+                    mode: preview.grouping_mode === "free" ? t("groupingFree") : t("groupingApproval"),
+                    min: preview.min_group_size,
+                    max: preview.max_group_size,
+                  })}
+                />
+                <Row name={t("rowFormation")} value={day(preview.formation_deadline)} />
+                <Row name={t("rowProject")} value={day(preview.project_deadline)} />
+                <Row name={t("rowJoinMode")} value={preview.join_mode === "direct" ? t("joinDirect") : t("joinApproval")} />
+              </div>
+              {preview.already_member && <div className="mt-3"><Feedback tone="info">{t("alreadyMember")}</Feedback></div>}
+              {preview.pending_request_id && <div className="mt-3"><Feedback tone="warning">{t("requestPending")}</Feedback></div>}
+              {error !== undefined && <p role="alert" className="mt-2.5 text-xs text-rose-600">{errorText(error)}</p>}
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  className={`${secondary} !min-h-9 !text-xs`}
+                  onClick={() => {
+                    setPreview(undefined);
+                    setError(undefined);
+                  }}
+                >
+                  {t("prevStep")}
+                </button>
+                {preview.already_member ? (
+                  <Link href="/courses" className={`${button} !min-h-9 !text-xs`}>{t("viewMyCourses")}</Link>
+                ) : (
+                  <button
+                    type="button"
+                    className={`${button} !min-h-9 !text-xs`}
+                    disabled={join.isPending || Boolean(preview.pending_request_id)}
+                    onClick={() => join.mutate()}
+                  >
+                    {join.isPending ? t("submitting") : preview.join_mode === "direct" ? t("confirmJoin") : t("submitRequest")}
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
+
+          {step === 2 && result && preview && (
+            <section className="rounded-2xl border border-slate-200/85 bg-white p-6 text-center shadow-xs">
+              {result.status === "joined" ? (
+                <>
+                  <StepSuccessBadge />
+                  <h2 className="mt-4 text-lg font-semibold text-slate-900">{t("joined", { name: preview.name })}</h2>
+                  <p className="mt-1.5 text-xs text-slate-500">{t("joinedNext")}</p>
+                  <div className="mt-4 flex justify-center gap-2">
+                    <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("myCourses")}</Link>
+                    <Link href={`/courses/${result.course_id}/groups`} className={`${button} !min-h-9 !text-xs`}>
+                      {t("startGrouping")} <ArrowRight size={14} />
+                    </Link>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <Clock size={36} className="mx-auto text-amber-500" aria-hidden />
+                  <h2 className="mt-3 text-lg font-semibold text-slate-900">{t("requestSent")}</h2>
+                  <p className="mt-1.5 text-xs text-slate-500">{t("requestSentDesc")}</p>
+                  <div className="mt-4 flex justify-center">
+                    <Link href="/courses" className={`${secondary} !min-h-9 !text-xs`}>{t("backToMyCourses")}</Link>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+        </StepPane>
       </div>
     </div>
   );

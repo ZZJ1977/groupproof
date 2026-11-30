@@ -72,6 +72,8 @@ class ExecutionScope:
     responsible_ids: list[UUID]
     dependency_ids: list[UUID]
     latest_plan: PlanVersion | None = None
+    has_frozen_plan: bool = False
+    user_confirmed_planning: bool = False
 
 
 class ExecutionRepository(Protocol):
@@ -174,6 +176,8 @@ class SqlExecutionRepository:
             responsible_ids=responsible_ids,
             dependency_ids=sorted((item.depends_on_task_id for item in dependencies), key=str),
             latest_plan=access.latest_plan,
+            has_frozen_plan=getattr(access, "has_frozen_plan", False),
+            user_confirmed_planning=getattr(access, "user_confirmed_planning", False),
         )
 
     def add_event(self, event: ProgressEvent) -> None:
@@ -229,12 +233,30 @@ def progress_projection(tasks: list[Task]) -> tuple[dict[UUID, int], int | None]
 
 
 def _is_writable(scope: ExecutionScope) -> bool:
-    return (
-        scope.project.lifecycle == "active"
-        and scope.project.setup_status == "frozen"
-        and (scope.course is None or scope.course.status == "active")
-        and task_in_frozen_plan(scope.latest_plan, scope.task.id)
-    )
+    if scope.project.lifecycle != "active":
+        return False
+    if scope.course is not None and scope.course.status != "active":
+        return False
+    if task_in_frozen_plan(scope.latest_plan, scope.task.id):
+        if (
+            scope.project.setup_status == "frozen"
+            or scope.has_frozen_plan
+            or (scope.latest_plan is not None and scope.latest_plan.status == "frozen")
+        ):
+            return True
+    if (
+        scope.project.setup_status == "pending_confirmation"
+        and scope.user_confirmed_planning
+        and scope.latest_plan is not None
+        and isinstance(scope.latest_plan.snapshot_json, dict)
+        and scope.latest_plan.snapshot_json.get("submitted_for_confirmation")
+    ):
+        entries = scope.latest_plan.snapshot_json.get("tasks")
+        if isinstance(entries, list) and any(
+            (e.get("id") if isinstance(e, dict) else e) == str(scope.task.id) for e in entries
+        ):
+            return True
+    return False
 
 
 def module_roots(tasks: list[Task], module_id: UUID) -> list[Task]:
@@ -373,8 +395,18 @@ class TaskExecutionService:
             scope = self.repository.load(task_id, user, lock=True)
             require_read(scope.permissions)
             require_verified_email(scope.permissions.email_verified)
-            require_execution_write(scope.project, scope.course)
-            require_task_plan(scope.latest_plan, scope.task.id)
+            require_execution_write(
+                scope.project,
+                scope.course,
+                latest_plan=scope.latest_plan,
+                has_frozen_plan=scope.has_frozen_plan,
+                user_confirmed=scope.user_confirmed_planning,
+            )
+            require_task_plan(
+                scope.latest_plan,
+                scope.task.id,
+                allow_confirmed_pending=scope.user_confirmed_planning,
+            )
             if not scope.permissions.can_start:
                 raise ApiError(403, "TASK_ASSIGNEE_REQUIRED", "Only a task assignee can start it.")
             # Repeating a successful start is a no-op, even with the original version.
@@ -413,8 +445,18 @@ class TaskExecutionService:
             scope = self.repository.load(task_id, user, lock=True)
             require_read(scope.permissions)
             require_verified_email(scope.permissions.email_verified)
-            require_execution_write(scope.project, scope.course)
-            require_task_plan(scope.latest_plan, scope.task.id)
+            require_execution_write(
+                scope.project,
+                scope.course,
+                latest_plan=scope.latest_plan,
+                has_frozen_plan=scope.has_frozen_plan,
+                user_confirmed=scope.user_confirmed_planning,
+            )
+            require_task_plan(
+                scope.latest_plan,
+                scope.task.id,
+                allow_confirmed_pending=scope.user_confirmed_planning,
+            )
             if not scope.permissions.can_update_progress:
                 raise ApiError(
                     403, "TASK_WRITE_DENIED", "Only an assignee or project leader can edit."
@@ -459,8 +501,18 @@ class TaskExecutionService:
                 return self.start(task_id, user, expected_version)
             require_read(scope.permissions)
             require_verified_email(scope.permissions.email_verified)
-            require_execution_write(scope.project, scope.course)
-            require_task_plan(scope.latest_plan, scope.task.id)
+            require_execution_write(
+                scope.project,
+                scope.course,
+                latest_plan=scope.latest_plan,
+                has_frozen_plan=scope.has_frozen_plan,
+                user_confirmed=scope.user_confirmed_planning,
+            )
+            require_task_plan(
+                scope.latest_plan,
+                scope.task.id,
+                allow_confirmed_pending=scope.user_confirmed_planning,
+            )
             if not (scope.permissions.can_update_progress or scope.permissions.staff):
                 raise ApiError(403, "TASK_WRITE_DENIED", "This actor cannot transition this task.")
             self._version(scope.task, expected_version)
@@ -550,8 +602,18 @@ class TaskSubmissionService:
             scope = self.repository.load(task_id, user, lock=True)
             require_read(scope.permissions)
             require_verified_email(scope.permissions.email_verified)
-            require_execution_write(scope.project, scope.course)
-            require_task_plan(scope.latest_plan, task_id)
+            require_execution_write(
+                scope.project,
+                scope.course,
+                latest_plan=scope.latest_plan,
+                has_frozen_plan=scope.has_frozen_plan,
+                user_confirmed=scope.user_confirmed_planning,
+            )
+            require_task_plan(
+                scope.latest_plan,
+                task_id,
+                allow_confirmed_pending=scope.user_confirmed_planning,
+            )
             if not scope.permissions.can_start:
                 raise ApiError(
                     403, "TASK_ASSIGNEE_REQUIRED", "Only a task assignee can prepare submission."

@@ -2,12 +2,31 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.modules.b.courses_schemas import PersonDTO, Strict
+
+
+class CreateMilestone(Strict):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    deadline: datetime | date
+    deliverables: list[str] = Field(default_factory=list, max_length=30)
+
+
+class UpdateMilestone(Strict):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    deadline: datetime | date | None = None
+    reason: str | None = Field(default=None, max_length=2000)
+
+
+class DeleteMilestoneDTO(BaseModel):
+    deleted: bool
+    id: str
 
 
 class AddDeliverable(Strict):

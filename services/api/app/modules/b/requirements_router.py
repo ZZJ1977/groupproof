@@ -27,6 +27,7 @@ from app.modules.b.requirements_schemas import (
     CreateModule,
     CreateRequirement,
     ForceFreeze,
+    GenerateBlueprintRequest,
     ResolveConflict,
     SaveScope,
     UpdateModule,
@@ -107,16 +108,24 @@ def generate_ai_blueprint(
     user: CurrentUser,
     key: IdempotencyKey,
     verification: Verification,
+    command: GenerateBlueprintRequest | None = None,
 ):
+    include_milestones = command.include_milestones if command is not None else True
+    payload = command.model_dump(mode="json") if command is not None else {}
     return _write(
         session,
         request,
         user,
         key,
         f"project.ai.blueprint:{project_id}",
-        {},
+        payload,
         lambda: ai_blueprint_service.generate_and_apply_blueprint(
-            session, user, project_id, verification, request=request
+            session,
+            user,
+            project_id,
+            verification,
+            include_milestones=include_milestones,
+            request=request,
         ),
         200,
     )

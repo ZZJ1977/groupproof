@@ -1,16 +1,19 @@
 "use client";
 
 import { cloneElement, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { useLocale } from "next-intl";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, BarChart3, ChevronDown, CircleAlert, Coins, Gauge, KeyRound, Layers3, ListFilter, RefreshCw, Zap } from "lucide-react";
 import { CApiError, createCClient } from "@/shared/daily-inbox/c-client";
 import { createGovernanceClient, type AccessQuery, type AuditQuery, type AuthAuditQuery, type CourseQuery, type SharedAuditQuery, type UsageQuery } from "@/admin/api/c-governance-client";
 import { useWorkspace } from "@/shared/lib/workspace";
 import type { components } from "@/packages/domain/api.generated";
-import { Badge, Box, Empty, Header, Metric, Notice, Table, formatDateTime } from "@/admin/components/primitives";
+import { Badge, Box, Empty, Header, Metric, Notice, Table, formatDateTime, intlLocale } from "@/admin/components/primitives";
 import styles from "@/admin/components/governance.module.css";
 import { useUrlQuery } from "@/shared/lib/use-url-query";
+import { apiErrorText } from "@/shared/i18n/api-error-text";
 import { tr } from "@/shared/i18n/tr";
+import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Schema = components["schemas"];
 const api = createGovernanceClient();
@@ -107,10 +110,10 @@ function message(error: Error | null) {
     const text = error.status === 401 ? "需要有效的管理员登录身份。"
       : error.status === 403 ? "当前账户无权执行此操作。"
         : error.status === 409 && error.code === "VERSION_CONFLICT" ? "记录已变更。请刷新详情后核对，再次提交；填写的理由已保留。"
-          : error.status === 503 ? "所需服务尚不可用，请稍后重试。" : error.message;
+          : error.status === 503 ? "所需服务尚不可用，请稍后重试。" : apiErrorText(error);
     return tr("{0}{1}", { 0: text, 1: error.requestId ? tr("（请求编号：{0}）", { 0: error.requestId }) : "" });
   }
-  return error?.message || "服务暂不可用，请重试。";
+  return error?.message ? apiErrorText(error) : tr("服务暂不可用，请重试。");
 }
 function ErrorBox({ error, retry, label = "重试" }: { error: Error | null; retry?: () => void; label?: string }) {
   return error ? <div role="alert"><p>{message(error)}</p>{retry && <button className={styles.button} type="button" onClick={retry}>{label}</button>}</div> : null;
@@ -490,7 +493,7 @@ function SharedLogsPage() {
     {data && <Box><Table><thead><tr><th>时间</th><th>操作</th><th>操作人</th><th>对象</th><th>详情</th></tr></thead><tbody>
       {data.items.map((row) => <tr key={row.id}><td>{formatDateTime(row.occurred_at)}</td><td>{row.action}</td>
         <td>{row.actor_id || "系统"} · {row.actor_role ? auditRoles[row.actor_role as keyof typeof auditRoles] ?? row.actor_role : "未记录角色"}</td><td>{row.target_type} / {row.target_id}</td><td><details>
-          <summary>查看操作详情</summary><p>执行结果：{({ success: "成功", failure: "失败", denied: "拒绝" } as Record<string, string>)[row.result] ?? row.result}</p><p>理由：{row.reason ?? "未记录"}</p>
+          <summary>查看操作详情</summary><p>{tr("执行结果：{0}", { 0: ({ success: "成功", failure: "失败", denied: "拒绝" } as Record<string, string>)[row.result] ?? row.result })}</p><p>{tr("理由：{0}", { 0: row.reason ?? "未记录" })}</p>
           <h3>变更前</h3><pre>{row.before === null ? "无可展示的快照" : JSON.stringify(row.before, null, 2)}</pre>
           <h3>变更后</h3><pre>{row.after === null ? "无可展示的快照" : JSON.stringify(row.after, null, 2)}</pre>
           {row.metadata_redacted && <small>仅显示可公开的变更字段。</small>}
@@ -502,18 +505,19 @@ function SharedLogsPage() {
 }
 
 export function MyAccessRequests({ userId }: { userId: string }) {
+  const tr = useUiText();
   const [open, setOpen] = useState(false);
   return (
-    <section aria-label="我的访问申请" className="overflow-hidden rounded-xl border border-border bg-white shadow-2xs">
+    <section aria-label={tr("我的访问申请")} className="overflow-hidden rounded-xl border border-border bg-white shadow-2xs">
       <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="hidden size-8 shrink-0 place-items-center rounded-lg bg-[var(--gp-action-soft)] text-primary sm:grid">
             <KeyRound size={15} aria-hidden="true" />
           </span>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-[var(--gp-ink)]">跨项目只读访问申请</h2>
+            <h2 className="text-sm font-semibold text-[var(--gp-ink)]">{tr("跨项目只读访问申请")}</h2>
             <p className="mt-0.5 text-[11px] leading-4 text-[var(--gp-ink-soft)]">
-              申请临时只读查看其他项目任务或证据，并追踪审批状态。
+              {tr("申请临时只读查看其他项目任务或证据，并追踪审批状态。")}
             </p>
           </div>
         </div>
@@ -523,7 +527,7 @@ export function MyAccessRequests({ userId }: { userId: string }) {
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          我的访问申请
+          {tr("我的访问申请")}
           <ChevronDown size={13} aria-hidden="true" className={`transition-transform ${open ? "rotate-180" : ""}`} />
         </button>
       </div>
@@ -537,6 +541,7 @@ export function MyAccessRequests({ userId }: { userId: string }) {
 }
 
 function ApplicantPanel({ userId }: { userId: string }) {
+  const tr = useUiText();
   const [page, setPage] = useState(1);
   const [kind, setKind] = useState<"task" | "evidence" | "project">("task");
   const [denied, setDenied] = useState<CApiError | null>(null);
@@ -552,36 +557,36 @@ function ApplicantPanel({ userId }: { userId: string }) {
     const form = new FormData(target);
     const projectId = inputValue(form, "project"), resourceId = kind === "project" ? projectId : inputValue(form, "resource");
     const expires = isoTime(inputValue(form, "expiry"));
-    if (!expires || Date.parse(expires) <= Date.now()) { setFeedback("请选择未来的截止时间。"); return; }
+    if (!expires || Date.parse(expires) <= Date.now()) { setFeedback(tr("请选择未来的截止时间。")); return; }
     const body: Schema["CreateAccessRequest"] = {
       scope: { project_id: projectId, resource_type: kind, resource_id: resourceId, operation: "read" },
       reason: inputValue(form, "reason"), expires_at: expires,
     };
     setFeedback("");
     void command.run(body, (key) => api.requestAccess(body, key), () => {
-      target.reset(); setKind("task"); setPage(1); setFeedback("申请已提交，等待管理员审批。");
+      target.reset(); setKind("task"); setPage(1); setFeedback(tr("申请已提交，等待管理员审批。"));
       void cache.invalidateQueries({ queryKey: ["c-own-access", userId] });
     });
   }
   if (denied) return <ErrorBox error={denied} retry={() => { setDenied(null); void list.refetch(); }} />;
   const idPattern = "[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}";
-  return <Box title="申请只读访问"><div className={styles.panelBody}>
+  return <Box title={tr("申请只读访问")}><div className={styles.panelBody}>
     <form onSubmit={submit}><fieldset disabled={command.busy} className={styles.filters}>
-      <Field label="申请范围"><select className={styles.select} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="task">任务</option><option value="evidence">证据</option><option value="project">整个项目</option></select></Field>
-      <Field label="所属项目 ID"><input className={styles.input} name="project" required pattern={idPattern} /></Field>
-      {kind !== "project" && <Field label={kind === "task" ? "任务 ID" : "证据 ID"}><input className={styles.input} name="resource" required pattern={idPattern} /></Field>}
-      <Field label="截止时间"><input className={styles.input} type="datetime-local" name="expiry" required /></Field>
-      <Field label="申请理由"><textarea className={styles.input} name="reason" maxLength={2000} required /></Field>
-      <button className={styles.primaryButton} type="submit">提交只读申请</button>
+      <Field label={tr("申请范围")}><select className={styles.select} value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="task">{tr("任务")}</option><option value="evidence">{tr("证据")}</option><option value="project">{tr("整个项目")}</option></select></Field>
+      <Field label={tr("所属项目 ID")}><input className={styles.input} name="project" required pattern={idPattern} /></Field>
+      {kind !== "project" && <Field label={kind === "task" ? tr("任务 ID") : tr("证据 ID")}><input className={styles.input} name="resource" required pattern={idPattern} /></Field>}
+      <Field label={tr("截止时间")}><input className={styles.input} type="datetime-local" name="expiry" required /></Field>
+      <Field label={tr("申请理由")}><textarea className={styles.input} name="reason" maxLength={2000} required /></Field>
+      <button className={styles.primaryButton} type="submit">{tr("提交只读申请")}</button>
     </fieldset></form>
     {feedback && <p role="status">{feedback}</p>}<ErrorBox error={command.error ?? list.error} />
-    <button className={styles.button} type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>刷新我的申请</button>
+    <button className={styles.button} type="button" disabled={list.isFetching} onClick={() => void list.refetch()}>{tr("刷新我的申请")}</button>
     {data && <><ul>{data.items.map((row) => {
       const scope = row.scope, base = `/projects/${scope.project_id}`;
       const href = scope.resource_type === "task" ? `${base}/tasks/${scope.resource_id}` : scope.resource_type === "evidence" ? `${base}/evidence?evidence=${scope.resource_id}` : `${base}/evidence`;
-      return <li key={row.id} className="my-2">{targetTypes[scope.resource_type]} {scope.resource_id} · {requestStatuses[row.status]} · {row.reason}
-        {row.status === "approved" && <> · {row.approval_expired ? "已到期" : <a className="gp-link" href={href}>查看获批范围</a>}</>}</li>;
-    })}</ul>{!data.items.length && <Empty>暂无访问申请</Empty>}<Pager page={page} total={data.total} change={setPage}/></>}
+      return <li key={row.id} className="my-2">{tr(targetTypes[scope.resource_type])} {scope.resource_id} · {tr(requestStatuses[row.status])} · {row.reason}
+        {row.status === "approved" && <> · {row.approval_expired ? tr("已到期") : <a className="gp-link" href={href}>{tr("查看获批范围")}</a>}</>}</li>;
+    })}</ul>{!data.items.length && <Empty>{tr("暂无访问申请")}</Empty>}<Pager page={page} total={data.total} change={setPage}/></>}
   </div></Box>;
 }
 
@@ -593,18 +598,18 @@ function LogsPage() {
   return <><div className={styles.actions} aria-label="日志来源"><button className={styles.button} type="button" aria-pressed={authentication} onClick={() => updateQuery({ source: "auth" })}>认证日志</button><button className={styles.button} type="button" aria-pressed={!authentication && !shared} onClick={() => updateQuery({ source: "business" })}>全站业务日志</button><button className={styles.button} type="button" aria-pressed={shared} onClick={() => updateQuery({ source: "shared" })}>共享服务操作记录</button></div>{authentication ? <AuthLogsPage /> : shared ? <SharedLogsPage /> : <BusinessLogsPage />}</>;
 }
 
-function costs(value: Record<string, string>) { return Object.entries(value).map(([currency, amount]) => `${currency} ${amount}`).join(" / ") || "无费用样本"; }
+function costs(value: Record<string, string>) { return Object.entries(value).map(([currency, amount]) => `${currency} ${amount}`).join(" / ") || tr("无费用样本"); }
 function metricCost(value: Record<string, string>, unpricedRequests = 0, requests = 0) {
   const formatted = Object.entries(value).map(([currency, amount]) => `${currency} ${amount}`).join(" · ");
   if (formatted) return formatted;
-  if (unpricedRequests > 0) return "未计价";
-  return requests > 0 ? "无费用样本" : "—";
+  if (unpricedRequests > 0) return tr("未计价");
+  return requests > 0 ? tr("无费用样本") : "—";
 }
-function number(value: number) { return new Intl.NumberFormat("zh-CN").format(value); }
+function number(value: number) { return new Intl.NumberFormat(intlLocale()).format(value); }
 function rate(value: number, total: number) { return total ? `${Math.round((value / total) * 100)}%` : "—"; }
 function UsageTable({ title, items }: { title: string; items: (Schema["UsageBreakdownDTO"] | Schema["UsageDayDTO"])[] }) {
   const hasSamples = items.some((item) => item.requests > 0 || item.succeeded > 0 || item.failed > 0 || item.input_tokens > 0 || item.output_tokens > 0 || Object.keys(item.cost_by_currency).length > 0);
-  return <Box title={title}>{hasSamples ? <Table><thead><tr><th>维度</th><th>请求数</th><th>成功 / 失败</th><th>输入 / 输出 Token</th><th>费用（按币种）</th></tr></thead><tbody>{items.map((item) => <tr key={"key" in item ? item.key : item.date}><td>{"key" in item ? item.key : item.date}</td><td>{item.requests}</td><td>{item.succeeded} / {item.failed}</td><td>{item.input_tokens} / {item.output_tokens}</td><td>{costs(item.cost_by_currency)}{item.unpriced_requests > 0 && ` · ${item.unpriced_requests} 次费用未记录`}{item.incomplete_token_records > 0 && ` · ${item.incomplete_token_records} 次 Token 不完整`}</td></tr>)}</tbody></Table> : <Empty>当前范围没有用量样本</Empty>}</Box>;
+  return <Box title={title}>{hasSamples ? <Table><thead><tr><th>维度</th><th>请求数</th><th>成功 / 失败</th><th>输入 / 输出 Token</th><th>费用（按币种）</th></tr></thead><tbody>{items.map((item) => <tr key={"key" in item ? item.key : item.date}><td>{"key" in item ? item.key : item.date}</td><td>{item.requests}</td><td>{item.succeeded} / {item.failed}</td><td>{item.input_tokens} / {item.output_tokens}</td><td>{costs(item.cost_by_currency)}{item.unpriced_requests > 0 && tr(" · {0} 次费用未记录", { 0: item.unpriced_requests })}{item.incomplete_token_records > 0 && tr(" · {0} 次 Token 不完整", { 0: item.incomplete_token_records })}</td></tr>)}</tbody></Table> : <Empty>当前范围没有用量样本</Empty>}</Box>;
 }
 function UsagePage() {
   const { userId } = useWorkspace(); const { query, updateQuery } = useUrlQuery();
@@ -641,9 +646,9 @@ function UsagePage() {
     {result.isFetching && <p role="status">正在读取用量…</p>}<ErrorBox error={result.error} retry={() => void result.refetch()} />
     {data && <>
       <div className={`${styles.metrics} ${styles.usageMetrics}`} aria-label="用量关键指标">
-        <Metric label="请求总数" value={number(data.requests)} hint={`${number(data.succeeded)} 次成功 · ${number(data.failed)} 次失败`} icon={Activity} />
+        <Metric label="请求总数" value={number(data.requests)} hint={tr("{0} 次成功 · {1} 次失败", { 0: number(data.succeeded), 1: number(data.failed) })} icon={Activity} />
         <Metric label="总费用" value={metricCost(data.cost_by_currency, data.unpriced_requests, data.requests)} hint="按币种累计已记录费用" icon={Coins} tone="green" />
-        <Metric label="总 Token" value={number(data.input_tokens + data.output_tokens)} hint={`输入 ${number(data.input_tokens)} · 输出 ${number(data.output_tokens)}`} icon={Layers3} tone="blue" />
+        <Metric label="总 Token" value={number(data.input_tokens + data.output_tokens)} hint={tr("输入 {0} · 输出 {1}", { 0: number(data.input_tokens), 1: number(data.output_tokens) })} icon={Layers3} tone="blue" />
         <Metric label="成功率" value={rate(data.succeeded, data.requests)} hint="按请求结果统计" icon={Gauge} tone="blue" />
         <Metric label="未计价记录" value={number(data.unpriced_requests)} hint={data.unpriced_requests ? "需要补充费用信息" : "计费记录完整"} icon={CircleAlert} tone={data.unpriced_requests ? "amber" : "green"} />
       </div>
@@ -653,15 +658,15 @@ function UsagePage() {
           <p>{tr("请求总数：{0} · 成功：{1} · 失败：{2}", { 0: data.requests, 1: data.succeeded, 2: data.failed })}</p>
           <p>{tr("输入 Token：{0} · 输出 Token：{1}", { 0: data.input_tokens, 1: data.output_tokens })}</p>
           <p>{tr("费用：{0}", { 0: costs(data.cost_by_currency) })}</p>
-          {data.unpriced_requests > 0 && <p>{data.unpriced_requests} 次调用尚无完整计费数据。</p>}
-          {data.incomplete_token_records > 0 && <p>{data.incomplete_token_records} 次调用的 Token 记录不完整。</p>}
+          {data.unpriced_requests > 0 && <p>{tr("{0} 次调用尚无完整计费数据。", { 0: data.unpriced_requests })}</p>}
+          {data.incomplete_token_records > 0 && <p>{tr("{0} 次调用的 Token 记录不完整。", { 0: data.incomplete_token_records })}</p>}
           <p>{data.aggregation_scope}</p>
         </div>
       </Box>
       <div className={styles.twoColumns}>
         <Box title="调用趋势" action={<Badge tone="blue">{tr("最近 {0} 天", { 0: days })}</Badge>}>
           <div className={styles.panelBody}>
-            <div className={styles.chartSummary}><span><strong>{number(data.requests)}</strong> 次请求</span><span><strong>{number(data.input_tokens + data.output_tokens)}</strong> Token</span></div>
+            <div className={styles.chartSummary}><span><strong>{number(data.requests)}</strong> {tr("次请求")}</span><span><strong>{number(data.input_tokens + data.output_tokens)}</strong> Token</span></div>
             {data.requests === 0 ? <Empty>当前筛选范围没有用量记录</Empty> : <div className={styles.usageChart} role="img" aria-label="按 UTC 日期统计的请求数趋势">{data.daily.map((item) => <div className={styles.usageBarColumn} key={item.date}><div className={styles.usageBarValue}>{item.requests || ""}</div><div className={styles.usageBarTrack}><div className={styles.usageBar} style={{ height: `${Math.max(item.requests ? 8 : 0, (item.requests / maxDailyRequests) * 100)}%` }} /></div><span>{item.date.slice(5)}</span></div>)}</div>}
           </div>
         </Box>
@@ -686,14 +691,14 @@ function UsagePage() {
         })}</div>
         <Table><thead><tr><th>业务场景</th><th>用途</th><th>请求</th><th>成功率</th><th>Token</th><th>费用</th></tr></thead><tbody>{usageScenarioDefinitions.map((scenario) => {
           const item = featureRows.find((row) => row.key === scenario.feature);
-          return <tr key={scenario.key}><td><strong>{scenario.label}</strong><div className={styles.rowMeta}>{item ? `功能键：${scenario.feature}` : scenario.feature === "match_evidence" ? "群聊同步本身不调用模型" : "当前范围暂无调用"}</div></td><td>{scenario.description}</td><td>{item ? number(item.requests) : "—"}</td><td>{item ? rate(item.succeeded, item.requests) : "—"}</td><td>{item ? number(item.input_tokens + item.output_tokens) : "—"}</td><td>{item ? costs(item.cost_by_currency) : "—"}</td></tr>;
+          return <tr key={scenario.key}><td><strong>{scenario.label}</strong><div className={styles.rowMeta}>{item ? tr("功能键：{0}", { 0: scenario.feature }) : scenario.feature === "match_evidence" ? "群聊同步本身不调用模型" : "当前范围暂无调用"}</div></td><td>{scenario.description}</td><td>{item ? number(item.requests) : "—"}</td><td>{item ? rate(item.succeeded, item.requests) : "—"}</td><td>{item ? number(item.input_tokens + item.output_tokens) : "—"}</td><td>{item ? costs(item.cost_by_currency) : "—"}</td></tr>;
         })}</tbody></Table>
         <div className={styles.panelBody}><p className={styles.chartNote}>群聊记录同步属于来源接入，会记录同步结果但不会产生 OpenRouter 费用。只有群聊内容进入证据匹配等 AI 流程后，才会计入模型用量。</p></div>
       </Box>
       <div className={styles.equalColumns}>
         <Box title="模型调用分析" action={<Badge tone="purple">OpenRouter</Badge>}>
           <div className={styles.panelBody}>
-            {!modelRows.length ? <Empty>当前范围没有模型调用记录</Empty> : <div className={styles.breakdownList}>{modelRows.map((item) => <div className={styles.breakdownRow} key={item.key}><div className={styles.breakdownHeader}><span className={styles.breakdownName}>{item.key}</span><strong>{number(item.requests)}</strong></div><div className={styles.breakdownTrack}><div className={styles.breakdownFill} style={{ width: `${(item.requests / maxModelRequests) * 100}%` }} /></div><div className={styles.breakdownMeta}><span>{rate(item.succeeded, item.requests)} 成功率</span><span>{number(item.input_tokens + item.output_tokens)} Token</span><span>{costs(item.cost_by_currency)}</span></div></div>)}</div>}
+            {!modelRows.length ? <Empty>当前范围没有模型调用记录</Empty> : <div className={styles.breakdownList}>{modelRows.map((item) => <div className={styles.breakdownRow} key={item.key}><div className={styles.breakdownHeader}><span className={styles.breakdownName}>{item.key}</span><strong>{number(item.requests)}</strong></div><div className={styles.breakdownTrack}><div className={styles.breakdownFill} style={{ width: `${(item.requests / maxModelRequests) * 100}%` }} /></div><div className={styles.breakdownMeta}><span>{tr("{0} 成功率", { 0: rate(item.succeeded, item.requests) })}</span><span>{number(item.input_tokens + item.output_tokens)} Token</span><span>{costs(item.cost_by_currency)}</span></div></div>)}</div>}
           </div>
         </Box>
         <Box title="功能分布" action={<BarChart3 size={18} aria-hidden="true" color="#1767e7" />}>
@@ -707,6 +712,7 @@ function UsagePage() {
 }
 
 export function GovernanceApiPage({ screen }: { screen: "courses" | "logs" | "ai-usage" | "access-requests" }) {
+  useLocale();
   const { userId } = useWorkspace();
   return <div className={styles.page} key={`${userId}:${screen}`}>{screen === "courses" ? <CoursesPage /> : screen === "logs" ? <LogsPage /> : screen === "ai-usage" ? <UsagePage /> : <AccessPage />}</div>;
 }

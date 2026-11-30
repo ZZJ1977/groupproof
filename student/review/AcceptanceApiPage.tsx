@@ -2,8 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocale } from "next-intl";
 import { CheckCircle2, ChevronDown, Clock, RefreshCw, ShieldCheck } from "lucide-react";
 import { Feedback, ProgressBar, StatusBadge } from "@/shared/components/common";
+import { StepWizard } from "@/shared/components/lux/StepWizard";
+import { getUiLocale, tr as trText } from "@/shared/i18n/tr";
+import { useUiText } from "@/shared/i18n/use-ui-text";
 import { CodeDiscoveredReviewCallout, TaskOriginBadge, type TaskOriginMeta } from "@/shared/components/TaskOriginBadge";
 import { button, input, label, secondary } from "@/shared/lib/b-ui";
 import { projectApi } from "@/shared/lib/c-project-api";
@@ -101,18 +105,19 @@ function cleanTextSegments(raw?: string | null): string[] {
 function formatCleanText(raw?: string | null): string {
   const segments = cleanTextSegments(raw);
   if (segments.length === 0) return "";
-  const joined = segments.join("；");
-  return /[。！？.!?]$/.test(joined) ? joined : `${joined}。`;
+  const isEn = getUiLocale() === "en";
+  const joined = segments.join(isEn ? "; " : "；");
+  return /[。！？.!?]$/.test(joined) ? joined : `${joined}${isEn ? "." : "。"}`;
 }
 
 function resolveMemberName(actorId: string, memberNames: Record<string, string>): string {
   const known = memberNames[actorId]?.trim();
   if (known) return known;
-  return `成员 #${actorId.slice(0, 6)}`;
+  return trText("成员 #{0}", { 0: actorId.slice(0, 6) });
 }
 
 function formatCompactTime(iso?: string | null): string {
-  if (!iso) return "时间未知";
+  if (!iso) return trText("时间未知");
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return iso.slice(5, 16).replace("T", " ");
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -143,6 +148,8 @@ async function request<T>(url: string, method = "GET", payload?: unknown, signal
 }
 
 export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: string; taskId: string; screen: 16 | 17 }) {
+  const locale = useLocale();
+  const tr = useUiText();
   const base = `/api/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`;
   const [check, setCheck] = useState<Check | null>(null);
   const [verification, setVerification] = useState<Verification | null>(null);
@@ -298,8 +305,8 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
       if (!signal?.aborted) {
         setNotice(
           result.status === "shares_incomplete"
-            ? `已记录确认；当前承担比例合计 ${result.share_total}%，请负责人调整至 100%。`
-            : "人工决定已保存",
+            ? tr("已记录确认；当前承担比例合计 {0}%，请负责人调整至 100%。", { 0: result.share_total })
+            : tr("人工决定已保存"),
         );
         setReason("");
         if (decision === "confirmed") setShowReconfirmForm(false);
@@ -380,14 +387,27 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
             {screen === 16 ? "证据完整性检查" : "任务验收"}
           </h1>
           {isCodeDiscovered && <TaskOriginBadge task={taskOrigin} />}
-          <div className="gp-segmented" role="navigation" aria-label="验收步骤">
-            <Link className="gp-segmented-item" data-active={screen === 16 ? "true" : undefined} href={`${taskHref}/evidence-check`}>
-              1. 证据完整性检查
-            </Link>
-            <Link className="gp-segmented-item" data-active={screen === 17 ? "true" : undefined} href={`${taskHref}/verification`}>
-              2. 自动验收与人工确认
-            </Link>
-          </div>
+          <StepWizard
+            compact
+            ariaLabel={tr("验收步骤")}
+            activeIndex={screen === 16 ? 0 : 1}
+            steps={[
+              {
+                id: "evidence-check",
+                label: tr("1. 证据完整性检查"),
+                href: `${taskHref}/evidence-check`,
+                status: screen === 17 ? "done" : "current",
+                isCurrent: screen === 16,
+              },
+              {
+                id: "verification",
+                label: tr("2. 自动验收与人工确认"),
+                href: `${taskHref}/verification`,
+                status: screen === 17 ? "current" : "todo",
+                isCurrent: screen === 17,
+              },
+            ]}
+          />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link className={compactBtn} href={`/projects/${projectId}/tasks`}>
@@ -465,7 +485,7 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                           <div className="flex flex-wrap items-center gap-1.5">
                             {item.evidence.map((ref) => (
                               <Link className={evidenceChipClass} key={ref.id} href={`/projects/${projectId}/evidence?evidence=${ref.id}`}>
-                                查看证据 (v{ref.version})
+                                {tr("查看证据 (v{0})", { 0: ref.version })}
                               </Link>
                             ))}
                           </div>
@@ -488,7 +508,13 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
             <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs xl:sticky xl:top-4">
               <h2 className="text-sm font-semibold text-slate-900">完整性核验</h2>
               <p className="mt-1.5 text-xs leading-5 text-slate-600">
-                覆盖率：{check ? `${check.covered_criteria}/${check.total_criteria}（${check.coverage_rate}%）` : "尚未检查"}。仅计入当前有效的正式证据。
+                {check
+                  ? tr("覆盖率：{0}/{1}（{2}%）。仅计入当前有效的正式证据。", {
+                      0: check.covered_criteria,
+                      1: check.total_criteria,
+                      2: check.coverage_rate,
+                    })
+                  : tr("覆盖率：尚未检查。仅计入当前有效的正式证据。")}
               </p>
               {check && (
                 <div className="mt-2.5">
@@ -591,14 +617,14 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                               <div className="flex flex-wrap items-center gap-1.5">
                                 {item.evidence.map((ref) => (
                                   <Link className={evidenceChipClass} key={ref.id} href={`/projects/${projectId}/evidence?evidence=${ref.id}`}>
-                                    查看证据 (v{ref.version})
+                                    {tr("查看证据 (v{0})", { 0: ref.version })}
                                   </Link>
                                 ))}
                               </div>
                             )}
                           </div>
                           <div className="flex shrink-0 items-center gap-1.5">
-                            {cm && <StatusBadge tone={cm.tone} label={`判断：${cm.label}`} />}
+                            {cm && <StatusBadge tone={cm.tone} label={tr("判断：{0}", { 0: cm.label })} />}
                             {hasDetail && (
                               <button
                                 type="button"
@@ -802,7 +828,9 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                     <Clock size={14} className="text-slate-400" />
                     <h2 className="text-sm font-semibold text-slate-900">验收历史</h2>
                   </div>
-                  <span className="text-[11px] text-slate-500">{history.length} 条 · 最新在前</span>
+                  <span className="text-[11px] text-slate-500">
+                    {tr("{0} 条 · 最新在前", { 0: history.length })}
+                  </span>
                 </div>
 
                 {history.length > 0 ? (
@@ -817,8 +845,11 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                                   ? `${resolveMemberName(d.actor_id, memberNames)} (${d.responsibility_share}%)`
                                   : resolveMemberName(d.actor_id, memberNames),
                               )
-                              .join("、")
-                          : `确认 ${entry.decisions.length}/${entry.responsible_ids.length}`;
+                              .join(locale === "en" ? ", " : "、")
+                          : tr("确认 {0}/{1}", {
+                              0: entry.decisions.length,
+                              1: entry.responsible_ids.length,
+                            });
 
                       return (
                         <article className="py-2 first:pt-0 last:pb-0" key={entry.id}>
@@ -857,7 +888,10 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
 
                               <div className="space-y-1">
                                 <p className="font-medium text-slate-700">
-                                  负责人确认（{entry.decisions.length}/{entry.responsible_ids.length}）
+                                  {tr("负责人确认（{0}/{1}）", {
+                                    0: entry.decisions.length,
+                                    1: entry.responsible_ids.length,
+                                  })}
                                 </p>
                                 {entry.decisions.length > 0 ? (
                                   entry.decisions.map((decision) => (
@@ -865,7 +899,10 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                                       <span className="font-medium text-slate-800">
                                         {resolveMemberName(decision.actor_id, memberNames)}
                                       </span>
-                                      ：{decision.decision === "confirmed" ? `确认（${decision.responsibility_share}%）` : "要求补充"}
+                                      {locale === "en" ? ": " : "："}
+                                      {decision.decision === "confirmed"
+                                        ? tr("确认（{0}%）", { 0: decision.responsibility_share })
+                                        : tr("要求补充")}
                                       {decision.reason ? ` · ${decision.reason}` : ""}
                                     </p>
                                   ))
@@ -881,7 +918,7 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-600" key={criterion.criterion_id}>
                                       <span className="text-slate-800">{criterion.text}</span>
                                       <span className="text-[11px] text-slate-500">
-                                        ({resultMeta[criterion.result ?? ""]?.label ?? criterion.result ?? "未判断"})
+                                        ({tr(resultMeta[criterion.result ?? ""]?.label ?? criterion.result ?? "未判断")})
                                       </span>
                                       {criterion.evidence.map((ref) => (
                                         <Link
@@ -889,7 +926,7 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                                           key={ref.id}
                                           href={`/projects/${projectId}/evidence?evidence=${ref.id}`}
                                         >
-                                          证据 v{ref.version}
+                                          {tr("证据 v{0}", { 0: ref.version })}
                                         </Link>
                                       ))}
                                       <Link
@@ -915,7 +952,7 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
                           onClick={() => setShowAllHistory(true)}
                           className="text-xs font-medium text-sky-700 hover:text-sky-800"
                         >
-                          展开其余 {hiddenHistoryCount} 条历史记录
+                          {tr("展开其余 {0} 条历史记录", { 0: hiddenHistoryCount })}
                         </button>
                       </div>
                     )}

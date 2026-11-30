@@ -7,10 +7,13 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   FileText,
   History,
   Lock,
   Plus,
+  Scale,
   Sparkles,
   Trash2,
   Unlock,
@@ -21,10 +24,12 @@ import { TaskOriginBadge } from "@/shared/components/TaskOriginBadge";
 import { BApiError } from "@/student/api/b-client";
 import { bPlanningApi, type BPlan, type BPlanIssue, type BPlanTask, type BTaskInput } from "@/student/api/b-planning";
 import type { BPriority } from "@/student/api/b-requirements";
+import { UnifiedPlanningConfirmPanel } from "@/student/projects/UnifiedPlanningConfirmPanel";
 import { useUrlFilters } from "@/shared/lib/use-url-filters";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning" | "info"; text: string; items?: string[] } | undefined;
@@ -50,7 +55,6 @@ const statusTone: Record<string, "blue" | "green" | "amber" | "red" | "gray"> = 
   pending_verification: "blue",
   completed: "green",
 };
-const confirmLabel = { confirmed: "已确认", stale: "分配有变化，需重新确认", pending: "未确认" } as const;
 const filterSchema = { task: { kind: "string" } } as const;
 const cardClass = "rounded-2xl border border-slate-200/85 bg-white shadow-xs";
 const compactBtn =
@@ -96,6 +100,7 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [issuesOpen, setIssuesOpen] = useState(true);
   const [tipDismissed, setTipDismissed] = useState(false);
+  const [suggestionsExpanded, setSuggestionsExpanded] = useState(false);
   const [rightTab, setRightTab] = useState<RightTab>("detail");
   const unlockInputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -108,25 +113,32 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
 
   const planKey = ["b-plan", userId, projectId];
   const plan = useQuery({ queryKey: planKey, queryFn: () => bPlanningApi.plan(projectId), ...queryPolicy });
-  const baselineReady = Boolean(plan.data && (plan.data.baseline_frozen || !plan.data.baseline_required));
+  const unified = useQuery({
+    queryKey: ["b-unified-planning", userId, projectId],
+    queryFn: () => bPlanningApi.getUnifiedStatus(projectId),
+    ...queryPolicy,
+  });
   const suggestions = useQuery({
     queryKey: ["b-plan-suggestions", userId, projectId],
     queryFn: () => bPlanningApi.suggestions(projectId),
-    enabled: baselineReady,
+    enabled: plan.isSuccess,
     ...queryPolicy,
   });
 
   const refresh = () =>
     Promise.all([
       client.invalidateQueries({ queryKey: planKey }),
+      client.invalidateQueries({ queryKey: ["b-unified-planning", userId, projectId] }),
       client.invalidateQueries({ queryKey: ["b-plan-suggestions", userId, projectId] }),
       client.invalidateQueries({ queryKey: ["b-tasks", userId, projectId] }),
+      client.invalidateQueries({ queryKey: ["b-requirements", userId, projectId] }),
+      client.invalidateQueries({ queryKey: ["b-project-overview", userId, projectId] }),
     ]);
   const fail = (error: unknown) => setNotice({ tone: "error", text: errorText(error), items: errorItems(error, tr) });
-  const freeze = useMutation({
-    mutationFn: (current: BPlan) => bPlanningApi.freeze(projectId, current),
+  const rebalance = useMutation({
+    mutationFn: () => bPlanningApi.rebalanceWeights(projectId),
     onSuccess: async () => {
-      setNotice({ tone: "success", text: tr("任务计划已冻结，全组都收到了通知。") });
+      setNotice({ tone: "success", text: tr("已一键将顶层任务权重配平到 100。") });
       await refresh();
     },
     onError: fail,
@@ -141,17 +153,6 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
     },
     onError: fail,
   });
-  const confirm = useMutation({
-    mutationFn: (current: BPlan) => bPlanningApi.confirm(projectId, current.my_task_versions),
-    onSuccess: async () => {
-      setNotice({ tone: "success", text: tr("已确认你的任务分配。") });
-      await refresh();
-    },
-    onError: async (error) => {
-      fail(error);
-      await refresh();
-    },
-  });
 
   if (plan.isPending) return <div role="status" className="gp-empty">{tr("正在加载任务计划…")}</div>;
   if (plan.isError) return <div role="alert"><Feedback tone="error">{errorText(plan.error)}</Feedback></div>;
@@ -159,8 +160,11 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
   const frozen = data.status === "frozen";
   const selected = data.tasks.find((t) => t.id === filters.task);
   const unassigned = data.tasks.filter((t) => t.assignees.length === 0).length;
-  const me = data.confirmations.find((c) => c.user.id === userId);
-  const confirmedCount = data.confirmations.filter((c) => c.state === "confirmed").length;
+  const unifiedMembers = (unified.data?.confirmations ?? []).filter((m) => m.required && m.status !== "exempt");
+  const confirmedCount = unified.data
+    ? unifiedMembers.filter((m) => m.status === "confirmed").length
+    : data.confirmations.filter((c) => c.state === "confirmed").length;
+  const confirmTotal = unified.data ? unifiedMembers.length : data.confirmations.length;
   const pendingSuggestionsCount = suggestions.data?.length ?? 0;
   const badge = data.status === "none" ? tr("还没有计划") : tr("计划 v{0} · {1}", { 0: data.version_no, 1: frozen ? tr("已冻结") : tr("草稿") });
 
@@ -191,9 +195,10 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {data.can_lead && data.status === "draft" && (
-            <button type="button" className={button} disabled={freeze.isPending} onClick={() => freeze.mutate(data)}>
-              <Lock size={14} />{tr("冻结计划")}
+          {!frozen && (unified.data?.can_submit || unified.data?.can_confirm || unified.data?.can_force_freeze) && (
+            <button type="button" className={button} onClick={() => setRightTab("confirm")}>
+              <Check size={14} />
+              {unified.data?.can_confirm ? tr("确认基线与我的分工") : tr("统一确认（基线 + 分工）")}
             </button>
           )}
           {data.can_lead && frozen && (
@@ -213,7 +218,7 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
           <Link href={`/projects/${projectId}/tasks?view=plan`} aria-current="page" data-active="true" className="gp-segmented-item">{tr("规划")}</Link>
         </nav>
 
-        <div className={`${cardClass} grid flex-1 grid-cols-2 divide-y divide-slate-100 px-3.5 py-2 md:max-w-2xl md:grid-cols-4 md:divide-x md:divide-y-0`}>
+        <div className={`${cardClass} grid flex-1 grid-cols-2 divide-y divide-slate-100 px-3.5 py-2 md:max-w-3xl md:grid-cols-4 md:divide-x md:divide-y-0`}>
           <div className="flex items-baseline justify-between gap-2 py-0.5 md:pr-3">
             <span className="text-xs text-slate-500">{tr("任务")}</span>
             <span className="text-sm font-bold tabular-nums text-slate-900">{data.tasks.length}</span>
@@ -222,13 +227,23 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
             <span className="text-xs text-slate-500">{tr("未分配负责人")}</span>
             <span className={`text-sm font-bold tabular-nums ${unassigned > 0 ? "text-amber-600" : "text-slate-900"}`}>{unassigned}</span>
           </div>
-          <div className="flex items-baseline justify-between gap-2 py-0.5 md:px-3">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 py-0.5 md:px-3">
             <span className="text-xs text-slate-500">{tr("顶层权重合计")}</span>
-            <span className="flex items-baseline gap-1">
+            <span className="flex items-center gap-1.5">
               <span className={`text-sm font-bold tabular-nums ${data.tasks.length > 0 && data.root_weight_total !== 100 ? "text-amber-600" : "text-slate-900"}`}>
                 {data.root_weight_total}
               </span>
-              <span className="hidden text-[10px] text-slate-400 xl:inline">{tr("冻结前必须是 100")}</span>
+              {data.can_edit && data.tasks.length > 0 && data.root_weight_total !== 100 && (
+                <button
+                  type="button"
+                  disabled={rebalance.isPending}
+                  onClick={() => rebalance.mutate()}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                >
+                  <Scale size={11} />
+                  {rebalance.isPending ? tr("配平中…") : tr("一键配平权重到 100")}
+                </button>
+              )}
             </span>
           </div>
           <div className="flex items-baseline justify-between gap-2 py-0.5 md:pl-3">
@@ -240,23 +255,12 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
 
       {!tipDismissed && (
         <div className="space-y-1.5">
-          {data.baseline_required && !data.baseline_frozen && (
-            <Feedback tone="warning">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  {tr("课程项目需要先确认需求基线，才能制定正式任务计划。")}
-                  <Link className="ml-2 underline" href={`/projects/${projectId}/requirements`}>{tr("前往需求工作区")}</Link>
-                </span>
-                <button type="button" className="text-xs opacity-70 hover:opacity-100" onClick={() => setTipDismissed(true)}>{tr("收起")}</button>
-              </div>
-            </Feedback>
-          )}
-          {!data.baseline_required && !data.baseline_frozen && (
+          {!frozen && (
             <Feedback tone="info">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  {tr("个人项目不要求冻结需求基线，可以直接制定任务计划。需求可随项目推进继续补充。")}
-                  <Link className="ml-2 underline" href={`/projects/${projectId}/requirements`}>{tr("整理需求（可选）")}</Link>
+                  {tr("草稿阶段可自由编辑任务、负责人与权重；核对完成后在右侧「统一确认」或需求页「规划确认」一次确认即可直接开工。")}
+                  <Link className="ml-2 underline" href={`/projects/${projectId}/requirements`}>{tr("查看需求工作区")}</Link>
                 </span>
                 <button type="button" className="text-xs opacity-70 hover:opacity-100" onClick={() => setTipDismissed(true)}>{tr("收起")}</button>
               </div>
@@ -413,7 +417,7 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
                           <TaskOriginBadge task={task} compact className="ml-1.5" />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                          {task.assignees.map((a) => a.name ?? tr("组员")).join("、") || (
+                          {task.assignees.map((a) => a.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、") || (
                             <span className="text-amber-700">{tr("未分配")}</span>
                           )}
                         </td>
@@ -464,15 +468,15 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
               className={tabClass(rightTab === "confirm")}
               onClick={() => setRightTab("confirm")}
             >
-              <span>{tr("分配确认")}</span>
+              <span>{tr("统一确认")}</span>
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-                  data.confirmations.length > 0 && confirmedCount === data.confirmations.length
+                  confirmTotal > 0 && confirmedCount === confirmTotal
                     ? "bg-emerald-50 text-emerald-700"
                     : "bg-slate-200/70 text-slate-600"
                 }`}
               >
-                {confirmedCount}/{data.confirmations.length}
+                {confirmedCount}/{confirmTotal}
               </span>
             </button>
             <button
@@ -482,7 +486,7 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
               className={tabClass(rightTab === "assist")}
               onClick={() => setRightTab("assist")}
             >
-              <span>{tr("AI 任务建议")} · {tr("版本")}</span>
+              <span>{tr("版本与建议")}</span>
               {pendingSuggestionsCount > 0 && (
                 <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-sky-700">
                   {pendingSuggestionsCount}
@@ -534,18 +538,19 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
                 <FrozenEmptyDetail
                   plan={data}
                   confirmedCount={confirmedCount}
+                  confirmTotal={confirmTotal}
                   onRequestUnlock={openUnlock}
                   onSwitchTab={setRightTab}
                 />
               ) : (
                 <div className="space-y-4">
-                  <ConfirmationsSection
-                    plan={data}
-                    me={me}
-                    confirmPending={confirm.isPending}
-                    onConfirm={() => confirm.mutate(data)}
+                  <UnifiedPlanningConfirmPanel
+                    projectId={projectId}
+                    variant="compact"
+                    showScopeEditor={false}
+                    onChanged={() => void refresh()}
                   />
-                  {baselineReady && (
+                  {pendingSuggestionsCount > 0 && (
                     <div className="border-t border-slate-100 pt-4">
                       <SuggestionsSection
                         projectId={projectId}
@@ -561,26 +566,48 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
             )}
 
             {rightTab === "confirm" && (
-              <ConfirmationsSection
-                plan={data}
-                me={me}
-                confirmPending={confirm.isPending}
-                onConfirm={() => confirm.mutate(data)}
+              <UnifiedPlanningConfirmPanel
+                projectId={projectId}
+                variant="compact"
+                showScopeEditor={false}
+                onChanged={() => void refresh()}
               />
             )}
 
             {rightTab === "assist" && (
               <div className="space-y-4">
-                {baselineReady && (
-                  <SuggestionsSection
-                    projectId={projectId}
-                    plan={data}
-                    list={suggestions}
-                    onNotice={setNotice}
-                    onChanged={refresh}
-                  />
-                )}
                 <PlanHistorySection plan={data} />
+                <div className="border-t border-slate-100 pt-3">
+                  {pendingSuggestionsCount > 0 || suggestionsExpanded ? (
+                    <SuggestionsSection
+                      projectId={projectId}
+                      plan={data}
+                      list={suggestions}
+                      onNotice={setNotice}
+                      onChanged={refresh}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setSuggestionsExpanded(true)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      <ChevronRight size={13} />
+                      <Sparkles size={12} />
+                      {tr("展开 AI 补充任务建议")}
+                    </button>
+                  )}
+                  {pendingSuggestionsCount === 0 && suggestionsExpanded && (
+                    <button
+                      type="button"
+                      onClick={() => setSuggestionsExpanded(false)}
+                      className="mt-2 inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-slate-700"
+                    >
+                      <ChevronDown size={12} />
+                      {tr("收起补充建议")}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </div>
@@ -593,11 +620,13 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
 function FrozenEmptyDetail({
   plan,
   confirmedCount,
+  confirmTotal,
   onRequestUnlock,
   onSwitchTab,
 }: {
   plan: BPlan;
   confirmedCount: number;
+  confirmTotal: number;
   onRequestUnlock: () => void;
   onSwitchTab: (tab: RightTab) => void;
 }) {
@@ -626,9 +655,9 @@ function FrozenEmptyDetail({
             className="flex flex-col items-start rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-left transition hover:border-slate-300 hover:bg-slate-50/70"
             onClick={() => onSwitchTab("confirm")}
           >
-            <span className="text-[11px] font-medium text-slate-500">{tr("分配确认")}</span>
+            <span className="text-[11px] font-medium text-slate-500">{tr("统一确认")}</span>
             <span className="mt-0.5 text-sm font-bold tabular-nums text-slate-900">
-              {confirmedCount}/{plan.confirmations.length}
+              {confirmedCount}/{confirmTotal}
             </span>
           </button>
           <button
@@ -951,72 +980,13 @@ function TaskReadOnlyDetail({
   );
 }
 
-function ConfirmationsSection({
-  plan,
-  me,
-  confirmPending,
-  onConfirm,
-}: {
-  plan: BPlan;
-  me: BPlan["confirmations"][number] | undefined;
-  confirmPending: boolean;
-  onConfirm: () => void;
-}) {
-  const tr = useUiText();
-  const confirmedCount = plan.confirmations.filter((c) => c.state === "confirmed").length;
-  return (
-    <div>
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-900">{tr("分配确认")}</h2>
-        <span className="text-xs tabular-nums text-slate-400">
-          {confirmedCount}/{plan.confirmations.length}
-        </span>
-      </div>
-      {plan.confirmations.length === 0 ? (
-        <p className="text-xs text-slate-400">{tr("暂无")}</p>
-      ) : (
-        <ul className="space-y-1.5 text-xs">
-          {plan.confirmations.map((c) => {
-            const name = c.user.name ?? tr("组员");
-            return (
-              <li
-                key={c.user.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 px-2.5 py-2"
-                data-testid="plan-confirmation"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <Avatar name={name} size={22} />
-                  <span className="truncate font-medium text-slate-800">{name}</span>
-                  <span className="text-[11px] text-slate-400">{tr("（{0} 个任务）", { 0: c.task_count })}</span>
-                </span>
-                <span
-                  className={`shrink-0 font-medium ${
-                    c.state === "confirmed" ? "text-emerald-700" : c.state === "stale" ? "text-amber-700" : "text-slate-500"
-                  }`}
-                >
-                  {tr(confirmLabel[c.state])}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      {me && plan.can_edit && me.state !== "confirmed" && (
-        <button type="button" className={`${button} mt-3 w-full`} disabled={confirmPending} onClick={onConfirm}>
-          <Check size={14} />{tr("确认我的分配")}
-        </button>
-      )}
-    </div>
-  );
-}
-
 function PlanHistorySection({ plan }: { plan: BPlan }) {
   const tr = useUiText();
   return (
     <div className="border-t border-slate-100 pt-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">
-          {tr("计划版本")} ({plan.history.length})
+          {tr("计划版本 ({0})", { 0: plan.history.length })}
         </h2>
         {plan.baseline_version_no && (
           <span className="text-[11px] text-slate-400">{tr("基于需求基线 v{0}", { 0: plan.baseline_version_no })}</span>
@@ -1032,7 +1002,10 @@ function PlanHistorySection({ plan }: { plan: BPlan }) {
               className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2"
             >
               <span className="font-medium text-slate-800">
-                v{h.version_no} · {h.status === "frozen" ? tr("已冻结") : h.status === "archived" ? tr("已解锁（历史）") : tr("草稿")}
+                {tr("v{0} · {1}", {
+                  0: h.version_no,
+                  1: h.status === "frozen" ? tr("已冻结") : h.status === "archived" ? tr("已解锁（历史）") : tr("草稿"),
+                })}
               </span>
               {h.frozen_at && (
                 <span className="font-mono text-[11px] text-slate-400">
@@ -1057,12 +1030,14 @@ function Checks({
   value,
   onChange,
   disabled,
+  emptyText,
 }: {
   legend: string;
   options: { id: string; name: string }[];
   value: string[];
   onChange: (next: string[]) => void;
   disabled: boolean;
+  emptyText?: string;
 }) {
   const tr = useUiText();
   return (
@@ -1072,7 +1047,7 @@ function Checks({
         {value.length > 0 && <span className="ml-1.5 font-normal text-slate-400">({value.length})</span>}
       </legend>
       {options.length === 0 ? (
-        <p className="text-xs text-slate-400">{tr("没有可选项")}</p>
+        <p className="text-xs text-slate-400">{emptyText ?? tr("没有可选项")}</p>
       ) : (
         <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
           {options.map((o) => (
@@ -1273,11 +1248,12 @@ function TaskEditor({
           disabled={readOnly}
         />
         <Checks
-          legend={tr("里程碑")}
+          legend={tr("里程碑（选填）")}
           options={plan.milestones}
           value={form.milestone_ids}
           onChange={(v) => set({ milestone_ids: v })}
           disabled={readOnly}
+          emptyText={tr("未设置里程碑（选填，不影响任务规划与执行）")}
         />
         <fieldset>
           <legend className={label}>{tr("验收标准（至少一条）")}</legend>

@@ -1,6 +1,7 @@
 "use client";
 
 import { CApiError } from "@/shared/daily-inbox/c-client";
+import { getUiLocale, tr } from "@/shared/i18n/tr";
 import { projectApi } from "@/shared/lib/c-project-api";
 import type { FeishuCollaborationInsights, FeishuInsightItem } from "@/student/execution/FeishuCollaborationInsights";
 import type { GithubActivityStats } from "@/student/execution/GithubStatsChart";
@@ -224,8 +225,8 @@ function extractModuleLetterFromTask(task: BTaskRow): { letter: string; weight: 
 function buildModuleLetterRegex(letter: string): RegExp {
   const L = letter.toUpperCase();
   const parts = [
-    `(?:模块|module|part)\\s*${L}(?![A-Za-z])`,
-    `(?<![A-Za-z])${L}\\s*(?:模块|端|部分|方向|任务)`,
+    ["(?:模块|module|part)\\s*", L, "(?![A-Za-z])"].join(""),
+    ["(?<![A-Za-z])", L, "\\s*(?:模块|端|部分|方向|任务)"].join(""),
   ];
   if (L !== "T") {
     parts.push(`(?<![A-Za-z0-9])${L}[-_]?\\d{1,2}(?![A-Za-z0-9])`);
@@ -235,7 +236,10 @@ function buildModuleLetterRegex(letter: string): RegExp {
 
 function buildSenderLetterMentionRegex(letter: string): RegExp {
   const L = letter.toUpperCase();
-  return new RegExp(`(?:群成员|成员|组员|同学)\\s*${L}(?![A-Za-z])|(?<![A-Za-z])${L}\\s*(?:同学|组员|成员)`, "i");
+  return new RegExp(
+    ["(?:群成员|成员|组员|同学)\\s*", L, "(?![A-Za-z])|(?<![A-Za-z])", L, "\\s*(?:同学|组员|成员)"].join(""),
+    "i",
+  );
 }
 
 function buildTaskCodeRegex(code: string): RegExp {
@@ -749,7 +753,8 @@ export async function fetchContributionAnalytics(projectId: string): Promise<Pro
   const feishuActivities =
     feishuActivitiesRes.status === "fulfilled" ? feishuActivitiesRes.value : null;
 
-  const projectName = context?.project?.name || overview?.name || "当前项目";
+  const projectName = context?.project?.name || overview?.name || tr("当前项目");
+  const defaultMemberName = tr("项目成员");
 
   // 1. Build canonical list of ALL active project members (never drop 0% formal members)
   const memberNameMap = new Map<string, string>();
@@ -757,18 +762,18 @@ export async function fetchContributionAnalytics(projectId: string): Promise<Pro
     if (m.id && m.title) memberNameMap.set(m.id, m.title);
   }
   for (const m of overview?.members ?? []) {
-    if (m.id && !memberNameMap.has(m.id)) memberNameMap.set(m.id, m.name || "项目成员");
+    if (m.id && !memberNameMap.has(m.id)) memberNameMap.set(m.id, m.name || defaultMemberName);
   }
   for (const m of snapshot?.members ?? []) {
-    if (m.user_id && !memberNameMap.has(m.user_id)) memberNameMap.set(m.user_id, m.name || "项目成员");
+    if (m.user_id && !memberNameMap.has(m.user_id)) memberNameMap.set(m.user_id, m.name || defaultMemberName);
   }
   for (const m of tasksData.members ?? []) {
-    if (m.id && !memberNameMap.has(m.id)) memberNameMap.set(m.id, m.name || "项目成员");
+    if (m.id && !memberNameMap.has(m.id)) memberNameMap.set(m.id, m.name || defaultMemberName);
   }
   if (memberNameMap.size === 0) {
     for (const t of tasksData.items) {
       for (const a of t.assignees) {
-        if (a.id && !memberNameMap.has(a.id)) memberNameMap.set(a.id, a.name || "项目成员");
+        if (a.id && !memberNameMap.has(a.id)) memberNameMap.set(a.id, a.name || defaultMemberName);
       }
     }
   }
@@ -891,7 +896,7 @@ export async function fetchContributionAnalytics(projectId: string): Promise<Pro
 
   // 5. Build rows for every active member
   const rawRows: Omit<MemberAnalyticsRow, "color" | "activityShare">[] = orderedIds.map((uid) => {
-    const name = memberNameMap.get(uid) ?? "项目成员";
+    const name = memberNameMap.get(uid) ?? defaultMemberName;
     const formal = snapshotByUser.get(uid);
     const assignedTasks = assignedTasksByUser.get(uid) ?? [];
     const formalTasks: ContributionTaskCredit[] = (formal?.tasks ?? []).map((ft) => {
@@ -968,6 +973,8 @@ export async function fetchContributionAnalytics(projectId: string): Promise<Pro
   const codeVolForRow = (r: Omit<MemberAnalyticsRow, "color" | "activityShare">) =>
     computeEffectiveCodeVolumeScore(r.additions, r.deletions);
 
+  const locale = getUiLocale();
+  const intlLocale = locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
   rawRows.sort((a, b) => {
     if (b.formalShare !== a.formalShare) return b.formalShare - a.formalShare;
     if (b.taskCredit !== a.taskCredit) return b.taskCredit - a.taskCredit;
@@ -976,7 +983,7 @@ export async function fetchContributionAnalytics(projectId: string): Promise<Pro
     if (b.weightedTaskProgress !== a.weightedTaskProgress) {
       return b.weightedTaskProgress - a.weightedTaskProgress;
     }
-    return a.name.localeCompare(b.name, "zh-CN");
+    return a.name.localeCompare(b.name, intlLocale);
   });
 
   // 6. Compute composite activity share:

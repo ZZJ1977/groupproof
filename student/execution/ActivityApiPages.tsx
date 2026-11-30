@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { GitBranchPlus, RefreshCw, Sparkles, X } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Avatar,
   DetailDrawer,
@@ -14,6 +14,7 @@ import {
   StateBlock,
   StatusBadge,
 } from "@/shared/components/common";
+import { tr } from "@/shared/i18n/tr";
 import { projectRequest } from "@/shared/lib/integration-request";
 import { listCodeDiscoveries } from "@/student/api/b-code-discoveries";
 import { CodeDiscoveryDrawer } from "@/student/projects/CodeDiscoveryDrawer";
@@ -135,6 +136,9 @@ export function ActivityApiPage({ projectId, sourceType }: { projectId: string; 
 }
 
 function ActivityPage({ projectId, sourceType, userId }: { projectId: string; sourceType: ActivitySourceType; userId: string }) {
+  const locale = useLocale();
+  const listSep = locale === "en" ? ", " : "、";
+  const semiSep = locale === "en" ? "; " : "；";
   const tCode = useTranslations("codeDiscovery");
   const { query, updateQuery } = useUrlQuery();
   const rawStatus = query.get("status");
@@ -482,7 +486,15 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
       await feishuInsightsQuery.refetch();
       setFeishuTabOverride("insights");
       setNotice(
-        `AI 已完成群聊协作分析：共分析 ${result.analyzed_messages} 条有效消息，提炼 ${result.items.length} 条协作结论${result.needs_human_review === false ? "" : "（需人工确认）"}。`,
+        result.needs_human_review === false
+          ? tr("AI 已完成群聊协作分析：共分析 {0} 条有效消息，提炼 {1} 条协作结论。", {
+              0: result.analyzed_messages,
+              1: result.items.length,
+            })
+          : tr("AI 已完成群聊协作分析：共分析 {0} 条有效消息，提炼 {1} 条协作结论（需人工确认）。", {
+              0: result.analyzed_messages,
+              1: result.items.length,
+            }),
       );
     } catch (error) {
       fail(error);
@@ -503,7 +515,12 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
         });
         await refresh();
         setNotice(
-          `已同步最新仓库数据（覆盖全部分支）：文件 ${result.files} 个、新增提交 ${result.commits ?? 0} 条、PR ${result.pulls ?? 0} 个、CI ${result.ci_runs ?? 0} 次。`,
+          tr("已同步最新仓库数据（覆盖全部分支）：文件 {0} 个、新增提交 {1} 条、PR {2} 个、CI {3} 次。", {
+            0: result.files,
+            1: result.commits ?? 0,
+            2: result.pulls ?? 0,
+            3: result.ci_runs ?? 0,
+          }),
         );
       } else {
         const result = await projectRequest<{ created?: number; seen?: number; messages?: number; chats?: number }>(
@@ -512,7 +529,11 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
         );
         await refresh();
         const syncedCount = typeof result.created === "number" ? result.created : result.messages;
-        setNotice(`已同步飞书协作记录${typeof syncedCount === "number" ? `（新增 ${syncedCount} 条消息）` : ""}，AI 协作结论正在后台更新。`);
+        setNotice(
+          typeof syncedCount === "number"
+            ? tr("已同步飞书协作记录（新增 {0} 条消息），AI 协作结论正在后台更新。", { 0: syncedCount })
+            : tr("已同步飞书协作记录，AI 协作结论正在后台更新。"),
+        );
       }
     } catch (error) {
       fail(error);
@@ -555,7 +576,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
       const failed = results.filter((result) => result.status === "failed").length;
       setNotice(
         failed
-          ? `${failed} 条摘要生成失败，其余结果仍可查看。`
+          ? tr("{0} 条摘要生成失败，其余结果仍可查看。", { 0: failed })
           : results.some((result) => result.status === "ready" && result.needs_human_review !== false)
             ? "本页摘要已生成，内容仍需人工确认。"
             : "本页摘要已生成并确认。",
@@ -707,7 +728,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
           {sourceType === "github" && autoAnalyzingIds.length > 0 && (
             <span className="gp-pill text-sky-700" role="status">
               <Sparkles size={12} className="animate-pulse" />
-              AI 自动分析中（剩余 {autoAnalyzingIds.length} 条）
+              {tr("AI 自动分析中（剩余 {0} 条）", { 0: autoAnalyzingIds.length })}
             </span>
           )}
           {sourceType === "github" && failedSummaryIds.length > 0 && (
@@ -716,7 +737,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
               disabled={Boolean(summaryBusy) || syncing || summaries.isFetching}
               onClick={() => void generatePageSummaries()}
             >
-              {summaryBusy === "batch" ? "重试中…" : `重试失败摘要 (${failedSummaryIds.length})`}
+              {summaryBusy === "batch" ? "重试中…" : tr("重试失败摘要 ({0})", { 0: failedSummaryIds.length })}
             </button>
           )}
           <button
@@ -772,7 +793,9 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                       )}
                       {connected?.kind === "feishu" && (
                         <span className="text-slate-700">
-                          {connected.items.length ? `已绑定 ${connected.items.length} 个飞书群` : "此项目尚未绑定飞书群。"}
+                          {connected.items.length
+                            ? tr("已绑定 {0} 个飞书群", { 0: connected.items.length })
+                            : "此项目尚未绑定飞书群。"}
                         </span>
                       )}
                       {connected?.kind === "github" &&
@@ -789,11 +812,11 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                                   {repo.owner}/{repo.repo}
                                 </a>
                                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600">
-                                  全部分支（默认 {repo.default_branch}）
+                                  {tr("全部分支（默认 {0}）", { 0: repo.default_branch })}
                                 </span>
                                 <span className="text-slate-500">
                                   {repo.last_synced_at
-                                    ? `仓库文件与开发活动上次同步 ${formatDate(repo.last_synced_at)}`
+                                    ? tr("仓库文件与开发活动上次同步 {0}", { 0: formatDate(repo.last_synced_at) })
                                     : "尚未同步仓库文件与开发活动"}
                                 </span>
                               </span>
@@ -910,7 +933,9 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                     className="gp-segmented-item"
                     onClick={() => setFeishuTabOverride("insights")}
                   >
-                    AI 协作结论{feishuInsightsQuery.data?.items.length ? ` (${feishuInsightsQuery.data.items.length})` : ""}
+                    {feishuInsightsQuery.data?.items.length
+                      ? tr("AI 协作结论（{0}）", { 0: feishuInsightsQuery.data.items.length })
+                      : "AI 协作结论"}
                   </button>
                   <button
                     type="button"
@@ -920,8 +945,11 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                     className="gp-segmented-item"
                     onClick={() => setFeishuTabOverride("messages")}
                   >
-                    原始聊天记录
-                    {rows ? ` (${rows.total})` : feishuInsightsQuery.data ? ` (${feishuInsightsQuery.data.total_messages})` : ""}
+                    {rows
+                      ? tr("原始聊天记录（{0}）", { 0: rows.total })
+                      : feishuInsightsQuery.data
+                        ? tr("原始聊天记录（{0}）", { 0: feishuInsightsQuery.data.total_messages })
+                        : "原始聊天记录"}
                   </button>
                 </div>
               )}
@@ -1181,9 +1209,9 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                     <section className="rounded-2xl border border-slate-200/85 bg-white shadow-xs">
                       <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2.5">
                         <h2 className="text-sm font-semibold text-slate-900">
-                          {sourceType === "github" ? "开发活动" : "协作记录"} · {rows.total}
+                          {tr(sourceType === "github" ? "开发活动 · {0}" : "协作记录 · {0}", { 0: rows.total })}
                         </h2>
-                        <span className="text-xs text-slate-400">第 {rows.page} 页</span>
+                        <span className="text-xs text-slate-400">{tr("第 {0} 页", { 0: rows.page })}</span>
                       </div>
 
                       {rows.items.length > 0 ? (
@@ -1234,13 +1262,13 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                                               <div className="mt-1 space-y-1 rounded-lg bg-sky-50/50 px-2.5 py-2 text-xs text-slate-600">
                                                 {summary.implementation && (
                                                   <p>
-                                                    <strong className="font-semibold text-slate-800">实现内容：</strong>
+                                                    <strong className="font-semibold text-slate-800">{tr("实现内容：")}</strong>
                                                     {summary.implementation}
                                                   </p>
                                                 )}
                                                 {summary.impact && (
                                                   <p>
-                                                    <strong className="font-semibold text-slate-700">影响范围：</strong>
+                                                    <strong className="font-semibold text-slate-700">{tr("影响范围：")}</strong>
                                                     {summary.impact}
                                                   </p>
                                                 )}
@@ -1248,12 +1276,12 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                                                   <div className="flex flex-wrap gap-1.5 pt-0.5 text-[11px]">
                                                     {summary.verification?.slice(0, 2).map((v) => (
                                                       <span key={v} className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
-                                                        验证：{v}
+                                                        {tr("验证：{0}", { 0: v })}
                                                       </span>
                                                     ))}
                                                     {summary.risks?.slice(0, 2).map((r) => (
                                                       <span key={r} className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-800">
-                                                        风险：{r}
+                                                        {tr("风险：{0}", { 0: r })}
                                                       </span>
                                                     ))}
                                                   </div>
@@ -1340,7 +1368,11 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                 title={record?.title ?? "记录详情"}
                 description={
                   record
-                    ? `${resolveAuthorName(record.author_id, record.author_name)} · ${kindLabels[record.kind] ?? record.kind} · ${formatDate(record.occurred_at)}`
+                    ? tr("{0} · {1} · {2}", {
+                        0: resolveAuthorName(record.author_id, record.author_name),
+                        1: kindLabels[record.kind] ?? record.kind,
+                        2: formatDate(record.occurred_at),
+                      })
                     : "正在读取来源快照…"
                 }
               >
@@ -1363,10 +1395,15 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                             <div className="flex flex-wrap items-center gap-2">
                               <StatusBadge label={summaryStatusLabel(selectedSummary)} tone={summaryTone(selectedSummary)} />
                               {selectedSummary.confidence !== null && selectedSummary.confidence !== undefined && (
-                                <span className="gp-pill">置信度 {Math.round(selectedSummary.confidence * 100)}%</span>
+                                <span className="gp-pill">
+                                  {tr("置信度 {0}%", { 0: Math.round(selectedSummary.confidence * 100) })}
+                                </span>
                               )}
                               <span className="text-slate-500">
-                                提交人：{resolveAuthorName(record.author_id, record.author_name, "未知")} · {formatDate(record.occurred_at)}
+                                {tr("提交人：{0} · {1}", {
+                                  0: resolveAuthorName(record.author_id, record.author_name, "未知"),
+                                  1: formatDate(record.occurred_at),
+                                })}
                               </span>
                             </div>
                             {selectedSummary.headline && <p className="text-sm font-semibold text-slate-900">{selectedSummary.headline}</p>}
@@ -1378,7 +1415,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                             )}
                             {selectedSummary.impact && (
                               <p className="leading-5 text-slate-600">
-                                <strong className="font-semibold text-slate-800">影响范围：</strong>
+                                <strong className="font-semibold text-slate-800">{tr("影响范围：")}</strong>
                                 {selectedSummary.impact}
                               </p>
                             )}
@@ -1404,13 +1441,13 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                             ) : null}
                             {selectedSummary.insufficient_context?.length ? (
                               <p className="rounded-lg bg-amber-50/70 px-3 py-2 text-amber-800">
-                                上下文不足：{selectedSummary.insufficient_context.join("；")}
+                                {tr("上下文不足：{0}", { 0: selectedSummary.insufficient_context.join(semiSep) })}
                               </p>
                             ) : null}
                             {selectedSummary.evidence?.length ? (
                               <details className="rounded-lg bg-slate-50 p-2.5">
                                 <summary className="cursor-pointer font-semibold text-slate-600">
-                                  代码与来源引证（{selectedSummary.evidence.length}）
+                                  {tr("代码与来源引证（{0}）", { 0: selectedSummary.evidence.length })}
                                 </summary>
                                 <ul className="mt-1.5 space-y-1.5 text-slate-600">
                                   {selectedSummary.evidence.map((item, index) => (
@@ -1457,8 +1494,9 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                     <Section title="来源详情">
                       <p className="text-sm leading-6 text-slate-700">{record.summary}</p>
                       <p className="mt-2 text-xs text-slate-500">
-                        {statuses[record.status]} · {taskName(record.task_id)}
-                        {record.snapshot_complete === false ? " · 当前快照不完整" : ""}
+                        {record.snapshot_complete === false
+                          ? tr("{0} · {1} · 当前快照不完整", { 0: statuses[record.status], 1: taskName(record.task_id) })
+                          : tr("{0} · {1}", { 0: statuses[record.status], 1: taskName(record.task_id) })}
                       </p>
                       {safeHttps(record.source_url, sourceType === "github") && (
                         <a
@@ -1479,10 +1517,13 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                       </details>
                       {record.suggested_task_ids.length > 0 && (
                         <p className="mt-2.5 text-xs text-slate-700">
-                          关联建议：
-                          {record.suggested_task_ids.map((id) => access.tasks.find((task) => task.id === id)?.title).filter(Boolean).join("、") ||
-                            "暂无可读任务"}
-                          （需人工确认）
+                          {tr("关联建议：{0}（需人工确认）", {
+                            0:
+                              record.suggested_task_ids
+                                .map((id) => access.tasks.find((task) => task.id === id)?.title)
+                                .filter(Boolean)
+                                .join(listSep) || tr("暂无可读任务"),
+                          })}
                         </p>
                       )}
                       {record.snapshot_complete === false && (
@@ -1504,7 +1545,10 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                             {attachment.name || attachment.kind} ·{" "}
                             {attachment.verified ? (
                               <span className="break-all">
-                                已核验 · {attachment.size_bytes} 字节 · SHA-256 {attachment.sha256}
+                                {tr("已核验 · {0} 字节 · SHA-256 {1}", {
+                                  0: attachment.size_bytes,
+                                  1: attachment.sha256,
+                                })}
                               </span>
                             ) : (
                               <button
@@ -1532,7 +1576,12 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                           >
                             {record.evidence_id && isUuid(record.evidence_id) ? "查看关联证据并检查来源" : "到证据中心查找相关来源"}
                           </Link>
-                          {record.source_changed && <span> · 在证据详情中，由有权限的成员填写原因并主动检查；打开页面不会改变证据。</span>}
+                          {record.source_changed && (
+                            <>
+                              {" · "}
+                              <span>在证据详情中，由有权限的成员填写原因并主动检查；打开页面不会改变证据。</span>
+                            </>
+                          )}
                         </p>
                       )}
                     </Section>
@@ -1665,12 +1714,15 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                                   {actionLabels[decision.action]} · {decision.reason}
                                 </p>
                                 <p className="text-[11px] text-slate-500">
-                                  {formatDate(decision.created_at)} · 当时来源：{snapshotText(decision.source_snapshot, "title") || "未提供标题"} ·{" "}
-                                  {resolveAuthorName(
-                                    snapshotText(decision.source_snapshot, "author_id") || null,
-                                    snapshotText(decision.source_snapshot, "author_name"),
-                                    "未提供作者名称",
-                                  )}
+                                  {tr("{0} · 当时来源：{1} · {2}", {
+                                    0: formatDate(decision.created_at),
+                                    1: snapshotText(decision.source_snapshot, "title") || tr("未提供标题"),
+                                    2: resolveAuthorName(
+                                      snapshotText(decision.source_snapshot, "author_id") || null,
+                                      snapshotText(decision.source_snapshot, "author_name"),
+                                      "未提供作者名称",
+                                    ),
+                                  })}
                                 </p>
                               </div>
                             ))}

@@ -3,6 +3,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/shared/components/common";
 import { CodeDiscoveredReviewCallout, TaskOriginBadge, type TaskOriginMeta } from "@/shared/components/TaskOriginBadge";
+import { tr } from "@/shared/i18n/tr";
 import { isCodeDiscoveredTask, type BDiscoveredFrom } from "@/student/api/b-code-discoveries";
 import type { TaskVerification } from "@/student/api/c-task-verification";
 import { formatDate } from "@/shared/lib/utils";
@@ -81,13 +82,22 @@ export function TaskVerificationPanel({
               <article key={run.id} className="space-y-2.5 py-3 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900">
-                    {index === 0 ? "最近一次验收" : "历史验收"} · {run.created_at ? formatDate(run.created_at) : "时间未知"}
+                    {tr("{0} · {1}", {
+                      0: index === 0 ? "最近一次验收" : "历史验收",
+                      1: run.created_at ? formatDate(run.created_at) : "时间未知",
+                    })}
                   </h3>
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-slate-500">自动验收建议：{results[run.result]}</span>
+                    <span className="text-slate-500">{tr("自动验收建议：{0}", { 0: results[run.result] })}</span>
                     <StatusBadge
                       tone={run.invalidated_reason ? "red" : run.formal_outcome_id ? "green" : "amber"}
-                      label={run.invalidated_reason ? `已失效：${run.invalidated_reason}` : run.formal_outcome_id ? "已生成正式成果" : (statuses[run.status] ?? "待负责人确认")}
+                      label={
+                        run.invalidated_reason
+                          ? tr("已失效：{0}", { 0: run.invalidated_reason })
+                          : run.formal_outcome_id
+                            ? "已生成正式成果"
+                            : (statuses[run.status] ?? "待负责人确认")
+                      }
                     />
                   </div>
                 </div>
@@ -96,8 +106,14 @@ export function TaskVerificationPanel({
                   <div className="space-y-1 rounded-xl bg-slate-50/80 px-3 py-2 text-xs text-slate-700">
                     {run.decisions.map((decision) => (
                       <p key={decision.actor_id}>
-                        {members.find((member) => member.id === decision.actor_id)?.title ?? "负责人"} ·{" "}
-                        {decision.decision === "confirmed" ? `已确认，承担 ${decision.responsibility_share}%` : "要求补充证据"} · {decision.reason}
+                        {tr("{0} · {1} · {2}", {
+                          0: members.find((member) => member.id === decision.actor_id)?.title ?? "负责人",
+                          1:
+                            decision.decision === "confirmed"
+                              ? tr("已确认，承担 {0}%", { 0: decision.responsibility_share })
+                              : "要求补充证据",
+                          2: decision.reason,
+                        })}
                       </p>
                     ))}
                   </div>
@@ -108,7 +124,10 @@ export function TaskVerificationPanel({
                     <div key={criterion.criterion_id} className="rounded-xl border border-slate-200/75 bg-white px-3 py-2.5 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h4 className="font-semibold text-slate-900">{criterion.text}</h4>
-                        <StatusBadge tone={resultTones[criterion.result]} label={`逐项建议：${results[criterion.result]}`} />
+                        <StatusBadge
+                          tone={resultTones[criterion.result]}
+                          label={tr("逐项建议：{0}", { 0: results[criterion.result] })}
+                        />
                       </div>
                       {criterion.reason && <p className="mt-1 whitespace-pre-wrap text-slate-600">{criterion.reason}</p>}
                       {criterion.remediation && <p className="mt-1 whitespace-pre-wrap text-amber-800">{criterion.remediation}</p>}
@@ -116,7 +135,7 @@ export function TaskVerificationPanel({
                         <div className="mt-1.5 flex flex-wrap gap-2.5">
                           {criterion.evidence.map((evidence) => (
                             <Link key={evidence.id} className="gp-link" href={`/projects/${projectId}/evidence?evidence=${evidence.id}`}>
-                              查看证据（v{evidence.version}）
+                              {tr("查看证据（v{0}）", { 0: evidence.version })}
                             </Link>
                           ))}
                         </div>

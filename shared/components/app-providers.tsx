@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
@@ -36,8 +36,14 @@ export function AppProviders({
 }) {
   const router = useRouter();
   const [localeSwitchError, setLocaleSwitchError] = useState<string | null>(null);
-  setFormatLocale(locale);
-  setUiLocale(normalizeLocale(locale) ?? "zh-Hans");
+  const resolvedLocale = normalizeLocale(locale) ?? "zh-Hans";
+  setFormatLocale(resolvedLocale);
+  setUiLocale(resolvedLocale);
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = resolvedLocale;
+    }
+  }, [resolvedLocale]);
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: 0, refetchOnWindowFocus: false } } }),
   );
@@ -71,6 +77,9 @@ export function AppProviders({
         setLocaleSwitchError("common.language.syncFailed");
       }
       // 3) 刷新服务端文案；保持当前 URL/query/步骤与客户端状态（不重挂载表单）
+      if (typeof document !== "undefined") {
+        document.documentElement.lang = next;
+      }
       router.refresh();
     },
     [router],
@@ -78,7 +87,7 @@ export function AppProviders({
 
   return (
     <AppContext.Provider value={{ session: session ?? null, switchLocale, localeSwitchError }}>
-      <NextIntlClientProvider locale={normalizeLocale(locale) ?? "zh-Hans"} timeZone={timeZone} messages={messages}>
+      <NextIntlClientProvider locale={resolvedLocale} timeZone={timeZone} messages={messages}>
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       </NextIntlClientProvider>
     </AppContext.Provider>

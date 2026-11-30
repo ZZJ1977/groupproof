@@ -6,6 +6,7 @@ AI 输出始终保留 ``origin="ai"`` 与来源引用，且不自动冻结基线
 from __future__ import annotations
 
 import hashlib
+from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID, uuid4
 
@@ -16,11 +17,13 @@ from app.api.errors import ApiError
 from app.db.models import (
     FunctionalModule,
     Milestone,
+    Project,
     ProjectMember,
     Requirement,
     RequirementSourceReference,
     SourceReference,
     Task,
+    TaskAssignee,
     User,
 )
 from app.modules.a import permissions
@@ -43,7 +46,6 @@ from app.modules.b.models import (
     BProjectMaterial,
     BProjectSchedule,
     BRequirementMeta,
-    BTaskSuggestion,
 )
 from app.modules.b.planning_schemas import CriterionInput, TaskInput
 from app.modules.b.ports import VerificationPort
@@ -71,6 +73,86 @@ def _ai_req_key(title: str, module_name: str, material_id: UUID | None) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def auto_fill_scope_and_module_owners(session: Session, project: Project, actor_id: UUID) -> None:
+    """Auto-populate empty baseline in_scope and missing/invalid functional_modules.owner_id."""
+    active_members = list(
+        session.scalars(
+            select(ProjectMember)
+            .where(ProjectMember.project_id == project.id, ProjectMember.left_at.is_(None))
+            .order_by(ProjectMember.joined_at, ProjectMember.user_id)
+        )
+    )
+    active_ids = {m.user_id for m in active_members}
+    leader_id = next(
+        (m.user_id for m in active_members if m.role == "leader"),
+        active_members[0].user_id if active_members else None,
+    )
+
+    modules = list(
+        session.scalars(
+            select(FunctionalModule)
+            .where(FunctionalModule.project_id == project.id)
+            .order_by(FunctionalModule.sort_order, FunctionalModule.created_at)
+        )
+    )
+
+    # 1) Auto-fill b_baseline_scopes.in_scope when empty
+    scope_row = session.get(BBaselineScope, project.id)
+    if scope_row is None or not (scope_row.in_scope or "").strip():
+        desc = (project.description or "").strip()
+        if desc:
+            synthesized = desc[:5000]
+        elif modules:
+            mod_names = "、".join(m.name for m in modules[:12])
+            synthesized = f"围绕「{project.name}」完成以下核心模块的设计、开发与验收：{mod_names}。"
+        else:
+            synthesized = f"完成「{project.name}」规划范围内的全部核心任务与阶段交付。"
+        if scope_row is None:
+            session.add(
+                BBaselineScope(
+                    project_id=project.id,
+                    in_scope=synthesized,
+                    out_of_scope="",
+                    updated_by=actor_id,
+                )
+            )
+        else:
+            scope_row.in_scope = synthesized
+            scope_row.updated_by = actor_id
+            scope_row.lock_version += 1
+
+    # 2) Auto-assign missing/invalid module owners from most frequent task assignee -> leader
+    if leader_id is not None and modules:
+        task_rows = session.execute(
+            select(Task.module_id, TaskAssignee.user_id)
+            .join(TaskAssignee, TaskAssignee.task_id == Task.id)
+            .where(
+                Task.project_id == project.id,
+                TaskAssignee.role == "responsible",
+                TaskAssignee.unassigned_at.is_(None),
+            )
+        ).all()
+        counts_by_mod: dict[UUID, Counter[UUID]] = {}
+        for mod_id, uid in task_rows:
+            if uid in active_ids:
+                counts_by_mod.setdefault(mod_id, Counter())[uid] += 1
+        member_order = {m.user_id: idx for idx, m in enumerate(active_members)}
+        for mod in modules:
+            if mod.owner_id in active_ids:
+                continue
+            counter = counts_by_mod.get(mod.id)
+            if counter:
+                best_uid = min(
+                    counter.keys(),
+                    key=lambda uid: (-counter[uid], member_order.get(uid, 9999), str(uid)),
+                )
+                mod.owner_id = best_uid
+            else:
+                mod.owner_id = leader_id
+
+    session.flush()
+
+
 def generate_and_apply_blueprint(
     session: Session,
     user: User,
@@ -78,6 +160,7 @@ def generate_and_apply_blueprint(
     verification: VerificationPort,
     *,
     provider: AIProvider | None = None,
+    include_milestones: bool = True,
     request=None,
 ) -> BlueprintResultDTO:
     """读取项目已就绪的文字资料，由 AI 生成模块、需求、里程碑与任务分工草案。"""
@@ -306,143 +389,121 @@ def generate_and_apply_blueprint(
             scope_row.updated_by = user.id
             scope_row.lock_version += 1
 
-    # 4) 里程碑与交付物
+    # 4) 里程碑与交付物（选填：仅 include_milestones=True 且模型返回了里程碑时创建）
     existing_milestones = {
         m.title.strip(): m
         for m in session.scalars(select(Milestone).where(Milestone.project_id == project.id))
     }
     milestones_added = 0
-    ms_count_base = len(existing_milestones)
-    base_start = (
-        datetime.combine(schedule.start_date, time(23, 59, 0), tzinfo=UTC)
-        if schedule
-        else started_at
-    )
-    for idx, ms_item in enumerate(result.milestones, start=1):
-        title = ms_item.title.strip()[:200]
-        if not title or title in existing_milestones:
-            continue
-        fallback_dt = base_start + timedelta(days=7 * idx)
-        ms = Milestone(
-            id=uuid4(),
-            project_id=project.id,
-            title=title,
-            description=ms_item.description.strip() or None,
-            deadline=_parse_deadline(ms_item.deadline, fallback_dt),
-            status="not_started",
-            progress_percent=0,
-            sort_order=ms_count_base + idx,
+    if include_milestones and result.milestones:
+        ms_count_base = len(existing_milestones)
+        base_start = (
+            datetime.combine(schedule.start_date, time(23, 59, 0), tzinfo=UTC)
+            if schedule
+            else started_at
         )
-        session.add(ms)
-        session.flush()
-        for d_idx, d_title in enumerate(ms_item.deliverables):
-            clean_d = d_title.strip()[:200]
-            if not clean_d:
+        for idx, ms_item in enumerate(result.milestones, start=1):
+            title = ms_item.title.strip()[:200]
+            if not title or title in existing_milestones:
                 continue
-            session.add(
-                BMilestoneDeliverable(
-                    id=uuid4(),
-                    milestone_id=ms.id,
-                    project_id=project.id,
-                    title=clean_d,
-                    sort_order=d_idx,
-                    created_by=user.id,
-                )
+            fallback_dt = base_start + timedelta(days=7 * idx)
+            ms = Milestone(
+                id=uuid4(),
+                project_id=project.id,
+                title=title,
+                description=ms_item.description.strip() or None,
+                deadline=_parse_deadline(ms_item.deadline, fallback_dt),
+                status="not_started",
+                progress_percent=0,
+                sort_order=ms_count_base + idx,
             )
-        existing_milestones[title] = ms
-        milestones_added += 1
-    session.flush()
+            session.add(ms)
+            session.flush()
+            for d_idx, d_title in enumerate(ms_item.deliverables):
+                clean_d = d_title.strip()[:200]
+                if not clean_d:
+                    continue
+                session.add(
+                    BMilestoneDeliverable(
+                        id=uuid4(),
+                        milestone_id=ms.id,
+                        project_id=project.id,
+                        title=clean_d,
+                        sort_order=d_idx,
+                        created_by=user.id,
+                    )
+                )
+            existing_milestones[title] = ms
+            milestones_added += 1
+        session.flush()
 
-    # 5) 任务分工草案（独立项目直接写入任务计划草稿；课程项目基线未冻结前写入 AI 建议待采纳）
+    # 5) 任务分工草案（独立项目与课程项目统一直接写入任务计划草稿，不再分流到建议表）
     tasks_added = 0
     suggestions_added = 0
     existing_task_titles = {
         t.title.strip() for t in session.scalars(select(Task).where(Task.project_id == project.id))
     }
+    active_member_ids = set(planning_service._members(session, project.id))
+    plan = existing_plan or planning_service._new_draft(session, project, user, based_on=None)
 
-    if project.course_id is None:
-        plan = existing_plan or planning_service._new_draft(session, project, user, based_on=None)
-        for t_item in result.tasks:
-            t_title = t_item.title.strip()[:240]
-            if not t_title or t_title in existing_task_titles:
-                continue
-            mod = ensure_module(t_item.module)
-            linked_reqs = [
-                reqs_by_title[rt].id for rt in t_item.requirement_titles if rt in reqs_by_title
-            ]
-            if not linked_reqs and reqs_by_title:
-                first_in_mod = next(
-                    (r.id for r in reqs_by_title.values() if r.module_id == mod.id), None
-                )
-                if first_in_mod:
-                    linked_reqs = [first_in_mod]
-            linked_ms = [
+    for t_item in result.tasks:
+        t_title = t_item.title.strip()[:240]
+        if not t_title or t_title in existing_task_titles:
+            continue
+        mod = ensure_module(t_item.module)
+        linked_reqs = [
+            reqs_by_title[rt].id for rt in t_item.requirement_titles if rt in reqs_by_title
+        ]
+        if not linked_reqs and reqs_by_title:
+            first_in_mod = next(
+                (r.id for r in reqs_by_title.values() if r.module_id == mod.id), None
+            )
+            if first_in_mod:
+                linked_reqs = [first_in_mod]
+        linked_ms = (
+            [
                 existing_milestones[mt].id
                 for mt in t_item.milestone_titles
                 if mt in existing_milestones
             ]
-            cmd = TaskInput(
-                title=t_title,
-                description=t_item.description.strip(),
-                module_id=mod.id,
-                parent_task_id=None,
-                requirement_ids=linked_reqs,
-                assignee_ids=t_item.assignee_ids,
-                dependency_ids=[],
-                milestone_ids=linked_ms,
-                priority=t_item.priority,
-                weight=t_item.weight,
-                criteria=[CriterionInput(text=c) for c in t_item.acceptance_criteria],
-            )
-            planning_service._save(
-                session,
-                user,
-                project,
-                plan,
-                None,
-                cmd,
-                verification,
-                origin="ai",
-                request=request,
-            )
-            existing_task_titles.add(t_title)
-            tasks_added += 1
-    else:
-        for t_item in result.tasks:
-            t_title = t_item.title.strip()[:240]
-            if not t_title:
-                continue
-            req_id = next(
-                (reqs_by_title[rt].id for rt in t_item.requirement_titles if rt in reqs_by_title),
-                None,
-            )
-            if req_id is None and reqs_by_title:
-                req_id = next(iter(reqs_by_title.values())).id
-            if req_id is None:
-                continue
-            fp = hashlib.sha256(f"{req_id}|{t_title.lower()}".encode()).hexdigest()
-            exists = session.scalar(
-                select(BTaskSuggestion.id).where(
-                    BTaskSuggestion.project_id == project.id, BTaskSuggestion.fingerprint == fp
-                )
-            )
-            if exists is not None:
-                continue
-            session.add(
-                BTaskSuggestion(
-                    id=uuid4(),
-                    project_id=project.id,
-                    requirement_id=req_id,
-                    fingerprint=fp,
-                    title=t_title,
-                    description=t_item.description.strip(),
-                    acceptance_criteria=t_item.acceptance_criteria,
-                    provider=result.provider,
-                    is_placeholder=result.is_placeholder,
-                    created_by=user.id,
-                )
-            )
-            suggestions_added += 1
+            if include_milestones
+            else []
+        )
+        valid_assignees = [uid for uid in t_item.assignee_ids if uid in active_member_ids]
+        cmd = TaskInput(
+            title=t_title,
+            description=t_item.description.strip(),
+            module_id=mod.id,
+            parent_task_id=None,
+            requirement_ids=linked_reqs,
+            assignee_ids=valid_assignees,
+            dependency_ids=[],
+            milestone_ids=linked_ms,
+            priority=t_item.priority,
+            weight=t_item.weight,
+            criteria=[CriterionInput(text=c) for c in t_item.acceptance_criteria],
+        )
+        planning_service._save(
+            session,
+            user,
+            project,
+            plan,
+            None,
+            cmd,
+            verification,
+            origin="ai",
+            request=request,
+        )
+        existing_task_titles.add(t_title)
+        tasks_added += 1
+
+    # 6) 重新归一化所有草稿顶层计划任务权重，防止多次运行 AI 解析导致权重超过 100
+    planning_service._rebalance_plan_weights(
+        session, user, project, plan, request=request, record_event=False
+    )
+
+    # 7) 自动补齐空的项目范围说明与缺失的模块负责人
+    auto_fill_scope_and_module_owners(session, project, user.id)
 
     run.status = "succeeded"
     run.is_placeholder = result.is_placeholder
