@@ -109,10 +109,6 @@ export function StepWizard({
             </>
           );
 
-          const defaultAriaLabel =
-            step.ariaLabel ??
-            `${index + 1}. ${step.label}`;
-
           if (step.href) {
             return (
               <li
@@ -123,7 +119,7 @@ export function StepWizard({
                   href={step.href}
                   className="u042-link-step"
                   aria-current={isCurrent ? "step" : undefined}
-                  aria-label={defaultAriaLabel}
+                  aria-label={step.ariaLabel}
                   tabIndex={decorative ? -1 : undefined}
                 >
                   <span className={dotClass} aria-hidden="true">
@@ -145,7 +141,7 @@ export function StepWizard({
                   type="button"
                   className={dotClass}
                   aria-current={isCurrent ? "step" : undefined}
-                  aria-label={defaultAriaLabel}
+                  aria-label={step.ariaLabel ?? `Step ${index + 1}`}
                   onClick={() => onStepSelect?.(index, step)}
                 >
                   {dotInner}
@@ -154,7 +150,6 @@ export function StepWizard({
                 <span
                   className={dotClass}
                   aria-current={isCurrent ? "step" : undefined}
-                  aria-label={decorative ? undefined : defaultAriaLabel}
                 >
                   {dotInner}
                 </span>

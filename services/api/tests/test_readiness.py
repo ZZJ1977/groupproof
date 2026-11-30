@@ -9,7 +9,8 @@ from app import main
 @pytest.mark.parametrize(
     "revision, status",
     [
-        ("0048", 200),
+        ("0049", 200),
+        ("0048", 503),
         ("0047", 503),
         ("0046", 503),
         ("0045", 503),
