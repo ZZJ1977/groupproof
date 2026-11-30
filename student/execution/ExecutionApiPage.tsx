@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
+import { useLocale } from "next-intl";
 import { EmptyState, ProgressBar, StatusBadge } from "@/shared/components/common";
 import { CodeDiscoveredReviewCallout, TaskOriginBadge, type TaskOriginMeta } from "@/shared/components/TaskOriginBadge";
 import { useConfirmDialog } from "@/shared/components/ConfirmDialog";
@@ -81,6 +82,8 @@ export function ExecutionApiPage({ projectId, taskId, submission = false }: { pr
 }
 
 function ExecutionPage({ projectId, taskId, userId, submission }: { projectId: string; taskId: string; userId: string; submission: boolean }) {
+  const locale = useLocale();
+  const listSep = locale === "en" ? ", " : "、";
   const router = useRouter();
   const { query, updateQuery } = useUrlQuery();
   const tab = query.get("tab") && Object.hasOwn(tabs, query.get("tab")!) ? (query.get("tab") as keyof typeof tabs) : "overview";
@@ -351,7 +354,7 @@ function ExecutionPage({ projectId, taskId, userId, submission }: { projectId: s
         <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
           <h2 className="text-sm font-semibold text-slate-900">任务概览</h2>
           <p className="mt-2 text-sm text-slate-700">
-            {states[grantedTask.status]} · 进度 {grantedTask.progress}%
+            {tr("{0} · 进度 {1}%", { 0: states[grantedTask.status], 1: grantedTask.progress })}
           </p>
           {grantedTask.description && <p className="mt-2.5 whitespace-pre-wrap text-sm leading-6 text-slate-600">{grantedTask.description}</p>}
         </section>
@@ -411,8 +414,8 @@ function ExecutionPage({ projectId, taskId, userId, submission }: { projectId: s
               (() => {
                 const responsibleNames =
                   state.responsible_ids
-                    .map((id) => access.members.find((member) => member.id === id)?.title ?? "项目负责人")
-                    .join("、") || "未指派";
+                    .map((id) => access.members.find((member) => member.id === id)?.title ?? tr("项目负责人"))
+                    .join(listSep) || tr("未指派");
 
                 const noteSection = (
                   <div className="space-y-3.5">
@@ -622,11 +625,11 @@ function ExecutionPage({ projectId, taskId, userId, submission }: { projectId: s
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <dt className="text-slate-500">验收标准</dt>
-                        <dd className="font-mono font-semibold text-slate-800">{task.criteria.length} 条</dd>
+                        <dd className="font-mono font-semibold text-slate-800">{tr("{0} 条", { 0: task.criteria.length })}</dd>
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <dt className="text-slate-500">前置任务</dt>
-                        <dd className="font-mono font-semibold text-slate-800">{state.dependencies.length} 项</dd>
+                        <dd className="font-mono font-semibold text-slate-800">{tr("{0} 项", { 0: state.dependencies.length })}</dd>
                       </div>
                     </dl>
                     <p className="mt-3 border-t border-slate-100 pt-2.5 text-[11px] leading-5 text-slate-500">
@@ -673,11 +676,11 @@ function ExecutionPage({ projectId, taskId, userId, submission }: { projectId: s
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0 flex-1 space-y-1">
                           <div className="flex flex-wrap items-center gap-2 text-sm">
-                            <span className="font-semibold text-slate-900">任务：{task.title}</span>
+                            <span className="font-semibold text-slate-900">{tr("任务：{0}", { 0: task.title })}</span>
                             {isCodeDiscovered && <TaskOriginBadge task={taskOrigin} />}
                             <StatusBadge status={state.status} label={states[state.status]} />
                             <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
-                              状态：{states[state.status]} · 进度：{state.progress}%
+                              {tr("状态：{0} · 进度：{1}%", { 0: states[state.status], 1: state.progress })}
                             </span>
                           </div>
                           {(!submission || !submissionAllAiPassed) && (
@@ -842,8 +845,12 @@ function ExecutionPage({ projectId, taskId, userId, submission }: { projectId: s
                               <section className="rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
                                 <h2 className="mb-2.5 text-sm font-semibold text-slate-900">执行信息</h2>
                                 <div className="space-y-2 text-xs text-slate-700">
-                                  <p>项目进度：{state.project_progress === null ? "暂无可计算进度" : `${state.project_progress}%`}</p>
-                                  <p>负责人：{responsibleNames}</p>
+                                  <p>
+                                    {tr("项目进度：{0}", {
+                                      0: state.project_progress === null ? "暂无可计算进度" : `${state.project_progress}%`,
+                                    })}
+                                  </p>
+                                  <p>{tr("负责人：{0}", { 0: responsibleNames })}</p>
                                   <p className="text-slate-500">100% 进度不会自动完成任务。验收结论由验收服务提供。</p>
                                 </div>
                                 <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs">

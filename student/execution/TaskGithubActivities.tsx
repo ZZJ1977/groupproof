@@ -1,6 +1,7 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { GitCommitHorizontal } from "lucide-react";
 import type { components } from "@/packages/domain/api.generated";
+import { tr } from "@/shared/i18n/tr";
 import { formatDate } from "@/shared/lib/utils";
 import { ApiFailure, ApiPager, safeHttps } from "@/shared/lib/c-project-api";
 
@@ -27,7 +28,7 @@ export function TaskGithubActivities({
           <GitCommitHorizontal size={15} className="text-sky-600" />
           关联的 GitHub 活动
         </h2>
-        {page && inScope && <span className="font-mono text-xs text-slate-500">{page.total} 条</span>}
+        {page && inScope && <span className="font-mono text-xs text-slate-500">{tr("{0} 条", { 0: page.total })}</span>}
       </div>
       {query.isFetching && (
         <p role="status" className="text-xs text-slate-500">
@@ -54,11 +55,15 @@ export function TaskGithubActivities({
                           {row.title}
                         </a>
                       ) : (
-                        <span className="text-slate-600">{row.title} · 来源链接不可用</span>
+                        <span className="text-slate-600">{tr("{0} · 来源链接不可用", { 0: row.title })}</span>
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {row.kind} · {row.author_name || "未知作者"} · {formatDate(row.occurred_at)}
+                      {tr("{0} · {1} · {2}", {
+                        0: row.kind,
+                        1: row.author_name || "未知作者",
+                        2: formatDate(row.occurred_at),
+                      })}
                     </p>
                   </li>
                 );

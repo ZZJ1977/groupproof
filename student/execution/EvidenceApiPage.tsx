@@ -62,17 +62,24 @@ function SourceSnapshotContent({ snapshot, sourceType, projectId, taskId }: { sn
       (source.id == null || source.id === discussionId) && (source.project_id == null || source.project_id === projectId) &&
       <Link className="gp-link" href={`/projects/${projectId}/discussions?discussion=${discussionId}`}>查看原讨论串</Link>}
     {sourceType === "discussion" && source.is_important === false && <p className="my-2">此快照中的讨论已取消重要标记。</p>}
-    {sourceType === "feishu" && typeof source.version_no === "number" && <p className="my-2">飞书消息 v{source.version_no}</p>}
+    {sourceType === "feishu" && typeof source.version_no === "number" && <p className="my-2">{tr("飞书消息 v{0}", { 0: source.version_no })}</p>}
     {sourceType === "feishu" && source.preview_only === true && <p className="my-2">{attachments.length ? "此版本含尚未完整核验的来源。" : "来源仅返回消息摘要。完整程度以各版本保存的快照为准。"}</p>}
     {attachments.map((attachment, index) => <p key={index} className="my-2 break-all text-sm">
-      {typeof attachment.name === "string" ? attachment.name : "附件"} · {attachment.verified && typeof attachment.sha256 === "string" ? `SHA-256 ${attachment.sha256}` : "未核验"}
+      {tr("{0} · {1}", {
+        0: typeof attachment.name === "string" ? attachment.name : "附件",
+        1: attachment.verified && typeof attachment.sha256 === "string" ? `SHA-256 ${attachment.sha256}` : "未核验",
+      })}
     </p>)}
-    {sourceType === "screenshot" && source.provenance === "registered_project_file" && typeof source.mime_type === "string" && !["image/png", "image/jpeg"].includes(source.mime_type) && <p>原截图已被其他文件类型替换（{source.mime_type}）。</p>}
+    {sourceType === "screenshot" && source.provenance === "registered_project_file" && typeof source.mime_type === "string" && !["image/png", "image/jpeg"].includes(source.mime_type) && <p>{tr("原截图已被其他文件类型替换（{0}）。", { 0: source.mime_type })}</p>}
     <p className="whitespace-pre-wrap">{text || "该来源快照不包含可直接展示的文字。"}</p>
     {(sourceType === "file" || sourceType === "screenshot") && source.provenance === "registered_project_file" &&
       typeof source.file_id === "string" && isUuid(source.file_id) &&
       <Link className="gp-link" href={`/projects/${projectId}/files?file=${source.file_id}${fileVersionId ? `&version=${fileVersionId}` : ""}`}>
-        {fileVersionId ? `查看证据引用的文件版本${typeof source.version_no === "number" ? ` v${source.version_no}` : ""}` : "查看原文件"}
+        {fileVersionId
+          ? typeof source.version_no === "number"
+            ? tr("查看证据引用的文件版本 v{0}", { 0: source.version_no })
+            : "查看证据引用的文件版本"
+          : "查看原文件"}
       </Link>}
     {replies.length > 0 && <div className="mt-3"><h4 className="font-semibold">快照中的回复</h4>{replies.map((body, index) => <p key={index} className="my-2 whitespace-pre-wrap">{body}</p>)}</div>}
   </>;
@@ -137,21 +144,21 @@ function StructuredEvidenceDetails({
 
       {parsed.implementation && (
         <div>
-          <span className="font-semibold text-slate-900">实现内容：</span>
+          <span className="font-semibold text-slate-900">{tr("实现内容：")}</span>
           <span>{parsed.implementation}</span>
         </div>
       )}
 
       {parsed.impact && (
         <div>
-          <span className="font-semibold text-slate-900">影响范围：</span>
+          <span className="font-semibold text-slate-900">{tr("影响范围：")}</span>
           <span>{parsed.impact}</span>
         </div>
       )}
 
       {parsed.verification && (
         <div>
-          <span className="font-semibold text-slate-900">验证说明：</span>
+          <span className="font-semibold text-slate-900">{tr("验证说明：")}</span>
           <span>{parsed.verification}</span>
         </div>
       )}
@@ -166,7 +173,7 @@ function StructuredEvidenceDetails({
 
       {parsed.changedFiles.length > 0 && (
         <div className="space-y-1">
-          <div className="font-semibold text-slate-900">变动文件：</div>
+          <div className="font-semibold text-slate-900">{tr("变动文件：")}</div>
           <div className="flex flex-wrap gap-1.5">
             {parsed.changedFiles.map((filePath) => (
               <code key={filePath} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
@@ -179,7 +186,7 @@ function StructuredEvidenceDetails({
 
       {criterionIds.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-          <span className="font-semibold text-slate-900">对应标准：</span>
+          <span className="font-semibold text-slate-900">{tr("对应标准：")}</span>
           {criterionIds.map((cid) => (
             <span key={cid} className="rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-slate-700">
               {criterionTextById.get(cid) ?? "已关联标准"}
@@ -286,7 +293,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
         `quick-adopt-${entry.id}-v${entry.lock_version}-${Date.now()}`,
       );
       await refresh();
-      setNotice(`已采纳「${entry.title}」为正式证据，对应验收标准已计入有效覆盖。`);
+      setNotice(tr("已采纳「{0}」为正式证据，对应验收标准已计入有效覆盖。", { 0: entry.title }));
     } catch (next) {
       setError(next);
       if (accessFailure(next)) deny(next);
@@ -312,7 +319,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
         adopted += 1;
       }
       await refresh();
-      setNotice(`已采纳 ${adopted} 条正式证据；可点击「前往提交验收」完成最终验收确认。`);
+      setNotice(tr("已采纳 {0} 条正式证据；可点击「前往提交验收」完成最终验收确认。", { 0: adopted }));
     } catch (next) {
       setError(next);
       if (accessFailure(next)) deny(next);
@@ -373,7 +380,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
       {detail.isFetching && <p role="status">正在读取授权证据…</p>}
       {detail.isError && <ApiFailure error={detail.error} retry={() => void detail.refetch()} />}
       {record && <Panel title={record.title}>
-        <p className="mb-3 text-sm text-slate-600">{states[record.status]} · {sources[record.source_type]} · 只读</p>
+        <p className="mb-3 text-sm text-slate-600">{tr("{0} · {1} · 只读", { 0: states[record.status], 1: sources[record.source_type] })}</p>
         <StructuredEvidenceDetails
           title={record.title}
           description={record.description}
@@ -384,7 +391,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
         />
         {record.source_changed && <p className="mt-3 text-sm text-amber-800">来源已变化，原始快照保留。</p>}
         {record.source_snapshots.map((snapshot) => <details key={snapshot.id} className="my-2">
-          <summary>来源快照 v{snapshot.version_no} · {formatDate(snapshot.created_at)}</summary>
+          <summary>{tr("来源快照 v{0} · {1}", { 0: snapshot.version_no, 1: formatDate(snapshot.created_at) })}</summary>
           <SourceSnapshotContent snapshot={snapshot} sourceType={record.source_type} projectId={projectId} taskId={record.task_id} />
         </details>)}
         {record.decisions.map((decision) => <p key={decision.id}>{decisions[decision.decision]} · {formatDate(decision.created_at)} · {decision.reason}</p>)}
@@ -482,7 +489,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
 
         {selectedTask && selectedTask.criteria.length > 0 && rows && (
           <Panel
-            title={`任务交付标准与证据覆盖 · ${selectedTask.title}`}
+            title={tr("任务交付标准与证据覆盖 · {0}", { 0: selectedTask.title })}
             action={<div className="flex flex-wrap items-center gap-3 text-xs">
               <Link className="gp-link" href={`/projects/${projectId}/tasks?view=plan&task=${selectedTask.id}`}>查看/修改标准</Link>
               <Link className="gp-link font-medium" href={`/projects/${projectId}/tasks/${selectedTask.id}/submit`}>前往提交验收 →</Link>
@@ -494,11 +501,11 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
               return <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3.5 py-2 text-xs">
                   <div className="flex flex-wrap items-center gap-2 text-slate-600">
-                    <span>共 <strong className="text-slate-900">{selectedTask.criteria.length}</strong> 条交付标准</span>
+                    <span className="font-medium text-slate-900">{tr("共 {0} 条交付标准", { 0: selectedTask.criteria.length })}</span>
                     <span>·</span>
-                    <span>已有候选/代码证据 <strong className="text-sky-700">{evidencedCount}</strong> 条</span>
+                    <span className="font-medium text-sky-700">{tr("已有候选/代码证据 {0} 条", { 0: evidencedCount })}</span>
                     <span>·</span>
-                    <span>已采纳正式证据 <strong className="text-emerald-700">{confirmedCount}</strong> 条</span>
+                    <span className="font-medium text-emerald-700">{tr("已采纳正式证据 {0} 条", { 0: confirmedCount })}</span>
                   </div>
                   {adoptableTaskEvidences.length > 0 && (
                     <button
@@ -508,13 +515,16 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
                       onClick={() => void quickAdoptAllForTask()}
                     >
                       <CheckCircle2 size={13} />
-                      {quickAdoptBusy === "all" ? "正在批量采纳…" : `一键采纳全部候选证据 (${adoptableTaskEvidences.length})`}
+                      {quickAdoptBusy === "all" ? "正在批量采纳…" : tr("一键采纳全部候选证据 ({0})", { 0: adoptableTaskEvidences.length })}
                     </button>
                   )}
                 </div>
                 {confirmedCount === selectedTask.criteria.length ? (
                   <Feedback tone="success">
-                    全部 {selectedTask.criteria.length}/{selectedTask.criteria.length} 条交付标准均已有正式证据覆盖，可点击右上角「前往提交验收」完成任务验收。
+                    {tr("全部 {0}/{1} 条交付标准均已有正式证据覆盖，可点击右上角「前往提交验收」完成任务验收。", {
+                      0: selectedTask.criteria.length,
+                      1: selectedTask.criteria.length,
+                    })}
                   </Feedback>
                 ) : evidencedCount > confirmedCount ? (
                   <Feedback tone="info">
@@ -528,7 +538,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
                     return <li key={criterion.id} className="rounded-xl border border-slate-200/80 bg-white p-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex items-start gap-2">
-                          <span className="mt-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">标准 {index + 1}</span>
+                          <span className="mt-0.5 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600">{tr("标准 {0}", { 0: index + 1 })}</span>
                           <p className="text-sm font-medium text-slate-900">{criterion.text}</p>
                         </div>
                         {isConfirmed ? <StatusBadge tone="green" label="已采纳正式证据" />
@@ -757,11 +767,11 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
                       <StatusBadge tone={statusTones[item.status]} label={states[item.status]} />
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                      <span>任务：{taskTitle(item.task_id)}</span>
+                      <span>{tr("任务：{0}", { 0: taskTitle(item.task_id) })}</span>
                       <span>·</span>
-                      <span>负责人：{authorLabel(item.author_id)}</span>
+                      <span>{tr("负责人：{0}", { 0: authorLabel(item.author_id) })}</span>
                       <span>·</span>
-                      <span>来源：{sources[item.source_type]}</span>
+                      <span>{tr("来源：{0}", { 0: sources[item.source_type] })}</span>
                       <span>·</span>
                       <span>{formatDate(item.updated_at || item.created_at)}</span>
                     </div>
@@ -787,7 +797,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
                     )}
                     {activitySourceId && (
                       <Link className="gp-link" href={`/projects/${projectId}/${item.source_type === "github" ? "github" : "collaboration"}?record=${activitySourceId}`}>
-                        查看项目中的{sources[item.source_type]}记录
+                        {tr("查看项目中的{0}记录", { 0: sources[item.source_type] })}
                       </Link>
                     )}
                   </div>

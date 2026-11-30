@@ -1,5 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Panel } from "@/shared/components/common";
+import { tr } from "@/shared/i18n/tr";
 import type { TaskPlanVersion } from "@/student/api/c-task-plan-versions";
 import { formatDate } from "@/shared/lib/utils";
 import { apiButton } from "@/shared/lib/c-project-api";
@@ -14,7 +15,7 @@ export function TaskPlanHistory({ query }: { query: UseQueryResult<TaskPlanVersi
     {query.isSuccess && !query.isFetching && (query.data.length === 0 ? <p>暂无已保存的任务计划版本。</p> :
       query.data.map((version) => <details key={version.version_no} className="my-3">
         <summary>v{version.version_no} · {version.snapshot.title} · {formatDate(version.created_at)}</summary>
-        {version.created_by?.name && <p>保存人：{version.created_by.name}</p>}
+        {version.created_by?.name && <p>{tr("保存人：{0}", { 0: version.created_by.name })}</p>}
         {version.snapshot.description && <p className="whitespace-pre-wrap">{version.snapshot.description}</p>}
         <h3 className="mt-2 font-semibold">本版验收标准</h3>
         {version.snapshot.criteria.length ? <ul className="list-disc pl-5">{version.snapshot.criteria.map((criterion) =>

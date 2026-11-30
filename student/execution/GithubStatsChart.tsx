@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useLocale } from "next-intl";
 import { BarChart3, Calendar, ChevronDown, ChevronUp, GitCommitHorizontal, TrendingUp, Users } from "lucide-react";
 import { Avatar } from "@/shared/components/common";
+import { tr } from "@/shared/i18n/tr";
 import type { components } from "@/packages/domain/api.generated";
 
 export type GithubActivityStats = components["schemas"]["GithubActivityStatsDTO"];
@@ -17,10 +19,10 @@ const RANGE_OPTIONS: { key: GithubStatsRange; label: string }[] = [
   { key: "custom", label: "自定义" },
 ];
 
-function formatCompact(n: number): string {
+function formatCompact(n: number, localeTag: string): string {
   if (n >= 100_000) return `${(n / 1000).toFixed(0)}k`;
   if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
-  return n.toLocaleString("zh-CN");
+  return n.toLocaleString(localeTag);
 }
 
 function shortDate(isoDate: string): string {
@@ -34,8 +36,8 @@ function rangeTitlePrefix(range: GithubStatsRange, dateFrom?: string | null, dat
   if (range === "30d") return "近 30 天";
   if (range === "14d") return "近 14 天";
   if (range === "7d") return "近 7 天";
-  if (dateFrom && dateTo) return `${shortDate(dateFrom)} – ${shortDate(dateTo)} `;
-  return dayCount ? `近 ${dayCount} 天` : "自定义区间";
+  if (dateFrom && dateTo) return `${shortDate(dateFrom)} – ${shortDate(dateTo)}`;
+  return dayCount ? tr("近 {0} 天", { 0: dayCount }) : "自定义区间";
 }
 
 export function GithubStatsChart({
@@ -63,6 +65,8 @@ export function GithubStatsChart({
   selectedAuthorId?: string;
   onSelectAuthor?: (authorUserId: string | null, authorName: string) => void;
 }) {
+  const locale = useLocale();
+  const localeTag = locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
   const [mode, setMode] = useState<ChartMode>("commits");
   const [hoveredDay, setHoveredDay] = useState<number | null>(null);
   const [collapsed, setCollapsed] = useState(false);
@@ -120,7 +124,10 @@ export function GithubStatsChart({
     }
   }
 
-  const rangeLabelText = stats.date_from && stats.date_to ? `${stats.date_from} 至 ${stats.date_to}` : "全部已同步记录";
+  const rangeLabelText =
+    stats.date_from && stats.date_to
+      ? tr("{0} 至 {1}", { 0: stats.date_from, 1: stats.date_to })
+      : tr("全部已同步记录");
 
   return (
     <section
@@ -139,15 +146,18 @@ export function GithubStatsChart({
           <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
           <span className="inline-flex items-center gap-1 text-slate-600">
             <GitCommitHorizontal size={13} className="text-sky-600" />
-            <strong className="font-mono text-slate-900">{stats.total_commits.toLocaleString("zh-CN")}</strong> 次提交
+            <strong className="font-mono text-slate-900">
+              {tr("{0} 次提交", { 0: stats.total_commits.toLocaleString(localeTag) })}
+            </strong>
           </span>
-          <span className="font-mono font-semibold text-emerald-700">+{formatCompact(stats.total_additions)}</span>
-          <span className="font-mono font-semibold text-rose-600">-{formatCompact(stats.total_deletions)}</span>
+          <span className="font-mono font-semibold text-emerald-700">+{formatCompact(stats.total_additions, localeTag)}</span>
+          <span className="font-mono font-semibold text-rose-600">-{formatCompact(stats.total_deletions, localeTag)}</span>
           <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
           <span className="inline-flex items-center gap-1 text-slate-600">
             <Users size={12} className="text-slate-400" />
-            <strong className="font-mono text-slate-900">{contributors.length}</strong> 人 · PR {stats.total_pull_requests} · CI{" "}
-            {stats.total_ci_runs}
+            <strong className="font-mono text-slate-900">{tr("{0} 人", { 0: contributors.length })}</strong>
+            <span>·</span>
+            <span>{tr("PR {0} · CI {1}", { 0: stats.total_pull_requests, 1: stats.total_ci_runs })}</span>
           </span>
         </div>
 
@@ -254,7 +264,7 @@ export function GithubStatsChart({
 
           {stats.total_commits === 0 ? (
             <div className="mt-3 rounded-xl bg-slate-50/75 px-4 py-5 text-center text-xs text-slate-500">
-              所选时间范围（{rangeLabelText}）内暂无成员提交记录，可切换到「全部」或调整日期范围查看。
+              {tr("所选时间范围（{0}）内暂无成员提交记录，可切换到「全部」或调整日期范围查看。", { 0: rangeLabelText })}
             </div>
           ) : (
             <div className="mt-3 grid gap-4 border-t border-slate-100 pt-3 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
@@ -285,7 +295,7 @@ export function GithubStatsChart({
                       >
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex min-w-0 items-center gap-1.5">
-                            <Avatar name={c.author_name || "成"} size={22} />
+                            <Avatar name={c.author_name || tr("成员")} size={22} />
                             {clickable ? (
                               <button
                                 type="button"
@@ -301,20 +311,20 @@ export function GithubStatsChart({
                           <div className="flex shrink-0 items-center gap-2 font-mono text-[11px] tabular-nums">
                             {mode === "commits" ? (
                               <>
-                                <span className="font-semibold text-slate-800">{c.commits} 次</span>
+                                <span className="font-semibold text-slate-800">{tr("{0} 次", { 0: c.commits })}</span>
                                 <span className="text-slate-400">{share}%</span>
                                 {(c.additions > 0 || c.deletions > 0) && (
                                   <span className="hidden items-center gap-1 sm:inline-flex">
-                                    <span className="text-emerald-600">+{formatCompact(c.additions)}</span>
-                                    <span className="text-rose-500">-{formatCompact(c.deletions)}</span>
+                                    <span className="text-emerald-600">+{formatCompact(c.additions, localeTag)}</span>
+                                    <span className="text-rose-500">-{formatCompact(c.deletions, localeTag)}</span>
                                   </span>
                                 )}
                               </>
                             ) : (
                               <>
-                                <span className="font-semibold text-emerald-600">+{formatCompact(c.additions)}</span>
-                                <span className="font-semibold text-rose-500">-{formatCompact(c.deletions)}</span>
-                                <span className="text-slate-400">{c.commits} 次</span>
+                                <span className="font-semibold text-emerald-600">+{formatCompact(c.additions, localeTag)}</span>
+                                <span className="font-semibold text-rose-500">-{formatCompact(c.deletions, localeTag)}</span>
+                                <span className="text-slate-400">{tr("{0} 次", { 0: c.commits })}</span>
                               </>
                             )}
                           </div>
@@ -349,14 +359,15 @@ export function GithubStatsChart({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                     <TrendingUp size={13} className="text-[var(--gp-action)]" />
-                    {rangeTitlePrefix(range, stats.date_from, stats.date_to, daily.length)}
-                    {mode === "commits" ? "提交趋势" : "代码改动趋势"}
+                    {tr(mode === "commits" ? "{0}提交趋势" : "{0}代码改动趋势", {
+                      0: rangeTitlePrefix(range, stats.date_from, stats.date_to, daily.length),
+                    })}
                   </span>
                   {activeDay && (
                     <span className="rounded-full bg-white px-2 py-0.5 font-mono text-[11px] tabular-nums text-slate-600 shadow-2xs">
-                      {shortDate(activeDay.date)} · {activeDay.commits} 次 ·{" "}
-                      <span className="text-emerald-600">+{formatCompact(activeDay.additions)}</span>/
-                      <span className="text-rose-500">-{formatCompact(activeDay.deletions)}</span>
+                      {tr("{0} · {1} 次", { 0: shortDate(activeDay.date), 1: activeDay.commits })} ·{" "}
+                      <span className="text-emerald-600">+{formatCompact(activeDay.additions, localeTag)}</span>/
+                      <span className="text-rose-500">-{formatCompact(activeDay.deletions, localeTag)}</span>
                     </span>
                   )}
                 </div>
@@ -366,7 +377,9 @@ export function GithubStatsChart({
                     viewBox="0 0 360 128"
                     className="h-32 w-full overflow-visible"
                     role="img"
-                    aria-label={`${rangeTitlePrefix(range, stats.date_from, stats.date_to, daily.length)}${mode === "commits" ? "提交次数" : "代码改动"}趋势图`}
+                    aria-label={tr(mode === "commits" ? "{0}提交次数趋势图" : "{0}代码改动趋势图", {
+                      0: rangeTitlePrefix(range, stats.date_from, stats.date_to, daily.length),
+                    })}
                   >
                     {[0, 0.5, 1].map((ratio) => {
                       const y = 104 - ratio * 88;
@@ -460,8 +473,13 @@ export function GithubStatsChart({
 
                 <p className="mt-1.5 text-[11px] text-slate-400">
                   {stats.commits_with_stats < stats.total_commits
-                    ? `已统计 ${stats.commits_with_stats}/${stats.total_commits} 次提交代码行；再次同步可继续补全。`
-                    : `已完整覆盖全部 ${stats.total_commits} 次提交的代码行统计（已排除 Bot）。`}
+                    ? tr("已统计 {0}/{1} 次提交代码行；再次同步可继续补全。", {
+                        0: stats.commits_with_stats,
+                        1: stats.total_commits,
+                      })
+                    : tr("已完整覆盖全部 {0} 次提交的代码行统计（已排除 Bot）。", {
+                        0: stats.total_commits,
+                      })}
                 </p>
               </div>
             </div>

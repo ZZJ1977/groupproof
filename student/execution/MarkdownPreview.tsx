@@ -2,6 +2,7 @@
 
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { Maximize2, X } from "lucide-react";
+import { tr } from "@/shared/i18n/tr";
 
 /**
  * Small, dependency-free Markdown renderer.
@@ -170,7 +171,7 @@ function renderInline(text: string, depth = 0, keyPrefix = "i"): ReactNode[] {
       if (isImage) {
         const imgSrc = safeImageSrc(match[4]);
         if (!imgSrc) {
-          nodes.push(<Fragment key={key}>{`[图片：${label}]`}</Fragment>);
+          nodes.push(<Fragment key={key}>{tr("[图片：{0}]", { 0: label })}</Fragment>);
         } else {
           nodes.push(
             // eslint-disable-next-line @next/next/no-img-element -- dynamic markdown/signed image URL
@@ -239,7 +240,7 @@ function renderBlocks(
                 <button
                   type="button"
                   onClick={() => onOpenFigure?.({ src: imgSrc, alt: label })}
-                  aria-label={`放大查看：${label}`}
+                  aria-label={tr("放大查看：{0}", { 0: label })}
                   className="group/fig relative block w-full max-w-[760px] cursor-zoom-in overflow-hidden rounded-xl border border-slate-200/90 bg-white p-2 shadow-2xs transition-all hover:border-slate-300 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40 sm:p-3 print:cursor-default print:border-slate-200 print:p-0 print:shadow-none"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element -- dynamic markdown/signed vector SVG or image URL */}
@@ -264,7 +265,7 @@ function renderBlocks(
           }
           return (
             <p key={key} className="my-3 leading-7 text-slate-800">
-              {`[图片：${alt || imageOnly[2]}]`}
+              {tr("[图片：{0}]", { 0: alt || imageOnly[2] })}
             </p>
           );
         }

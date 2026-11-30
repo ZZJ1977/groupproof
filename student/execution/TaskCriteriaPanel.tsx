@@ -9,6 +9,7 @@ import { bTasksApi } from "@/student/api/b-tasks";
 import type { CriterionRecheck } from "@/student/api/c-criterion-rechecks";
 import type { components } from "@/packages/domain/api.generated";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 import { apiButton, projectApi, safeHttps } from "@/shared/lib/c-project-api";
 
 type EvidenceItem = components["schemas"]["EvidenceDTO"];
@@ -90,7 +91,9 @@ export function TaskCriteriaPanel({
       await onChanged();
       setNotice({
         tone: "success",
-        text: `已批量采纳 ${res.count} 条正式证据；若全部交付标准均已确认达标，可直接点击「全部标准达标 · 提交并完成任务」。`,
+        text: tr("已批量采纳 {0} 条正式证据；若全部交付标准均已确认达标，可直接点击「全部标准达标 · 提交并完成任务」。", {
+          0: res.count,
+        }),
       });
     } catch (err) {
       setNotice({ tone: "error", text: apiErrorText(err) });
@@ -111,7 +114,10 @@ export function TaskCriteriaPanel({
         idempotencyKey,
       );
       await onChanged();
-      setNotice({ tone: "success", text: `已采纳代码证据「${ev.title}」为正式证据，对应交付标准已确认达标。` });
+      setNotice({
+        tone: "success",
+        text: tr("已采纳代码证据「{0}」为正式证据，对应交付标准已确认达标。", { 0: ev.title }),
+      });
     } catch (err) {
       setNotice({ tone: "error", text: apiErrorText(err) });
     } finally {
@@ -163,16 +169,14 @@ export function TaskCriteriaPanel({
       {criteria.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/75 px-3 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-2 text-slate-600">
-            <span>
-              共 <strong className="font-mono text-slate-900">{criteria.length}</strong> 条
+            <span className="font-medium text-slate-900">{tr("共 {0} 条", { 0: criteria.length })}</span>
+            <span className="text-slate-300">·</span>
+            <span className="font-medium text-sky-700">
+              {tr("AI 通过 {0}/{1}", { 0: evidencedCount, 1: criteria.length })}
             </span>
             <span className="text-slate-300">·</span>
-            <span>
-              AI 通过 <strong className="font-mono text-sky-700">{evidencedCount}/{criteria.length}</strong>
-            </span>
-            <span className="text-slate-300">·</span>
-            <span>
-              已正式确认 <strong className="font-mono text-emerald-700">{confirmedCount}/{criteria.length}</strong>
+            <span className="font-medium text-emerald-700">
+              {tr("已正式确认 {0}/{1}", { 0: confirmedCount, 1: criteria.length })}
             </span>
           </div>
           {adoptableEvidences.length > 0 && (
@@ -183,7 +187,7 @@ export function TaskCriteriaPanel({
               onClick={() => void adoptAllEvidences()}
             >
               <CheckCircle2 size={12} />
-              {busyId === "adopt-all" ? "正在批量采纳…" : `仅批量采纳证据 (${adoptableEvidences.length})`}
+              {busyId === "adopt-all" ? "正在批量采纳…" : tr("仅批量采纳证据 ({0})", { 0: adoptableEvidences.length })}
             </button>
           )}
         </div>
@@ -191,7 +195,9 @@ export function TaskCriteriaPanel({
 
       {taskStatus === "completed" && criteria.length > 0 && (
         <div className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-900">
-          <p className="font-semibold">正式验收已通过（{confirmedCount}/{criteria.length}）· 任务已完成（100%）</p>
+          <p className="font-semibold">
+            {tr("正式验收已通过（{0}/{1}）· 任务已完成（100%）", { 0: confirmedCount, 1: criteria.length })}
+          </p>
           <p className="mt-0.5 text-emerald-700">全部交付标准均已由真实代码证据核验并完成人工确认。</p>
         </div>
       )}
@@ -201,8 +207,11 @@ export function TaskCriteriaPanel({
           <div className="min-w-0 flex-1 text-xs text-emerald-900">
             <p className="font-semibold">
               {allConfirmed
-                ? `全部 ${criteria.length}/${criteria.length} 条交付标准已由正式证据确认达标`
-                : `AI 自动验收结果：全部通过（${evidencedCount}/${criteria.length} 条标准已由代码实现覆盖）`}
+                ? tr("全部 {0}/{1} 条交付标准已由正式证据确认达标", { 0: criteria.length, 1: criteria.length })
+                : tr("AI 自动验收结果：全部通过（{0}/{1} 条标准已由代码实现覆盖）", {
+                    0: evidencedCount,
+                    1: criteria.length,
+                  })}
             </p>
             <p className="mt-0.5 text-emerald-700">
               {canConfirmComplete
@@ -235,7 +244,11 @@ export function TaskCriteriaPanel({
       {partialAiPassed && taskStatus !== "completed" && (
         <div className="mb-3">
           <Feedback tone="warning">
-            AI 自动验收结果：部分通过（已通过 {evidencedCount}/{criteria.length} 条，尚缺 {criteria.length - evidencedCount} 条代码证据）。
+            {tr("AI 自动验收结果：部分通过（已通过 {0}/{1} 条，尚缺 {2} 条代码证据）。", {
+              0: evidencedCount,
+              1: criteria.length,
+              2: criteria.length - evidencedCount,
+            })}
           </Feedback>
         </div>
       )}
@@ -312,7 +325,7 @@ export function TaskCriteriaPanel({
                             <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-700">
                               {leadColonIdx > 0 ? (
                                 <>
-                                  <strong className="font-semibold text-slate-800">{leadLine.slice(0, leadColonIdx + 1)}</strong>
+                                  <strong className="font-semibold text-slate-800">{tr(leadLine.slice(0, leadColonIdx + 1))}</strong>
                                   {leadLine.slice(leadColonIdx + 1)}
                                 </>
                               ) : (
@@ -335,7 +348,7 @@ export function TaskCriteriaPanel({
                                   const colonIdx = line.indexOf("：");
                                   return isDetail && colonIdx > 0 ? (
                                     <p key={lineIdx} className="text-xs leading-5 text-slate-700">
-                                      <strong className="font-semibold text-slate-800">{line.slice(0, colonIdx + 1)}</strong>
+                                      <strong className="font-semibold text-slate-800">{tr(line.slice(0, colonIdx + 1))}</strong>
                                       {line.slice(colonIdx + 1)}
                                     </p>
                                   ) : (
@@ -368,7 +381,10 @@ export function TaskCriteriaPanel({
                 <div className="mt-2 rounded-r-lg border-l-2 border-amber-500 bg-amber-50/50 py-1.5 pl-3 text-xs text-slate-700">
                   <strong className="text-amber-900">需要重新检查</strong>
                   <p className="mt-0.5">
-                    {titles.get(row.requirement_id) ?? "关联需求"} · 需求版本 {row.requirement_version_no}
+                    {tr("{0} · 需求版本 {1}", {
+                      0: titles.get(row.requirement_id) ?? "关联需求",
+                      1: row.requirement_version_no,
+                    })}
                   </p>
                   {row.reason && <p className="mt-0.5">{row.reason}</p>}
                   <p className="mt-0.5 text-slate-500">{row.verification_notified ? "已通知验收方" : "待通知验收方"}</p>
