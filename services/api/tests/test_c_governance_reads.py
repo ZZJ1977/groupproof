@@ -232,7 +232,40 @@ def test_audit_exact_filters_pagination_detail_and_metadata_only(db, scope):
     assert result["total"] == 4 and len(result["items"]) == 2
     assert result["items"][0].id == records[2].id
     assert audit_detail(db, scope.users["admin"], records[0].id, port).before == {"status": "draft"}
-    assert port.calls[0].actor_role == "admin" and port.calls[0].target_id == scope.course.id
+    assert port.calls[0].actor_role == "admin" and port.calls[0].target_id == str(scope.course.id)
+
+
+def test_audit_accepts_nullable_actor_role_reason_denied_and_extended_target_types(db, scope):
+    row = audit(
+        scope,
+        actor_id=None,
+        actor_role=None,
+        target_type="milestone_deliverable",
+        target_id="deliverable-legacy-1",
+        result="denied",
+        reason=None,
+        metadata_redacted=True,
+    )
+    port = ReadFixture(audit=[row])
+    result = audit_list(
+        db,
+        scope.users["admin"],
+        AuditFilters(
+            target_type="milestone_deliverable",
+            target_id="deliverable-legacy-1",
+            result="denied",
+        ),
+        port,
+    )
+    assert result["total"] == 1
+    (returned,) = result["items"]
+    assert returned.actor_id is None
+    assert returned.actor_role is None
+    assert returned.reason is None
+    assert returned.result == "denied"
+    assert returned.target_type == "milestone_deliverable"
+    assert returned.target_id == "deliverable-legacy-1"
+    assert returned.metadata_redacted is True
 
 
 @pytest.mark.parametrize(

@@ -6536,16 +6536,10 @@ export interface components {
         AuditRecord: {
             /** Action */
             action: string;
-            /**
-             * Actor Id
-             * Format: uuid
-             */
-            actor_id: string;
-            /**
-             * Actor Role
-             * @enum {string}
-             */
-            actor_role: "student" | "leader" | "teacher" | "ta" | "admin" | "system";
+            /** Actor Id */
+            actor_id: string | null;
+            /** Actor Role */
+            actor_role: ("student" | "leader" | "teacher" | "ta" | "admin" | "system") | null;
             /** After */
             after: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -6560,24 +6554,26 @@ export interface components {
              */
             id: string;
             /**
+             * Metadata Redacted
+             * @default false
+             */
+            metadata_redacted: boolean;
+            /**
              * Occurred At
              * Format: date-time
              */
             occurred_at: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
             /**
              * Result
              * @enum {string}
              */
-            result: "success" | "failure";
+            result: "success" | "failure" | "denied";
             /** Target Id */
-            target_id: string | null;
-            /**
-             * Target Type
-             * @enum {string}
-             */
-            target_type: "user" | "course" | "project" | "task" | "evidence" | "system";
+            target_id?: string | null;
+            /** Target Type */
+            target_type: string;
         };
         /** AuthAuditLogDTO */
         AuthAuditLogDTO: {
@@ -12895,10 +12891,10 @@ export interface operations {
                 actor_role?: ("student" | "leader" | "teacher" | "ta" | "admin" | "system") | null;
                 page?: number;
                 page_size?: number;
-                result?: ("success" | "failure") | null;
+                result?: ("success" | "failure" | "denied") | null;
                 since?: string | null;
                 target_id?: string | null;
-                target_type?: ("user" | "course" | "project" | "task" | "evidence" | "system") | null;
+                target_type?: string | null;
                 until?: string | null;
             };
             header?: {

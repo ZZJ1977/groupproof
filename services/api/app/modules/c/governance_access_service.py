@@ -5,6 +5,7 @@ from sqlalchemy import func, select, update
 
 from app.api.errors import ApiError
 from app.db.models import Project, Task, User
+from app.modules.a.audit import record_audit
 from app.modules.c.governance_common import claim, current_actor, event, finish, history_data, utc
 from app.modules.c.governance_models import AccessDecision, AccessRequest
 from app.modules.c.governance_ports import (
@@ -259,6 +260,25 @@ def decide_request(
             "reason": command.reason,
             "lock_version": row.lock_version,
         },
+    )
+    after_audit = {
+        "status": row.status,
+        "lock_version": row.lock_version,
+        "resource_type": row.scope_json.get("resource_type"),
+        "resource_id": row.scope_json.get("resource_id"),
+        "operation": row.scope_json.get("operation"),
+    }
+    if row.approved_expires_at is not None:
+        after_audit["expires_at"] = utc(row.approved_expires_at).isoformat()
+    record_audit(
+        session,
+        actor=actor,
+        action=f"access.{command.decision}",
+        target=("access_request", row.id),
+        project_id=row.project_id,
+        before={"status": before["status"], "lock_version": before["lock_version"]},
+        after=after_audit,
+        reason=command.reason,
     )
     session.flush()
     return finish(session, record, access_detail(session, row))

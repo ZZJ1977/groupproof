@@ -5887,6 +5887,24 @@ const catalog: Record<string, string> = {
  "已生成并开始下载 {0} 贡献数据分析报告。": "Generated and started downloading {0} contribution analytics report.",
  "已生成新版结项报告 v{0}。": "Generated new final report v{0}.",
  "已生成新版结项报告 v{0}（AI 深度撰写）。": "Generated new final report v{0} (AI deep writing).",
- "已用时 {0}s · 预计 20–45 秒": "Elapsed {0}s · Est. 20–45s"
+ "已用时 {0}s · 预计 20–45 秒": "Elapsed {0}s · Est. 20–45s",
+ "用户账号": "User Account",
+ "项目小组": "Project Group",
+ "里程碑交付物": "Milestone Deliverable",
+ "范围基线": "Scope Baseline",
+ "项目需求": "Project Requirement",
+ "需求冲突": "Requirement Conflict",
+ "访问申请": "Access Request",
+ "临时只读授权": "Temporary Read-Only Grant",
+ "GitHub 仓库绑定": "GitHub Repository Binding",
+ "飞书群绑定": "Feishu Chat Binding",
+ "飞书附件": "Feishu Attachment",
+ "课程申诉": "Course Appeal",
+ "课程资料夹": "Course Folder",
+ "入课申请": "Course Join Request",
+ "课程助教": "Course TA",
+ "小组邀请": "Group Invitation",
+ "换组长申请": "Leader Change Request",
+ "需求分析任务": "Requirement Analysis Run"
 };
 export default catalog;
