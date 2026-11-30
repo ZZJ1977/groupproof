@@ -205,7 +205,7 @@ export function ProjectSettingsApiPage({ projectId, reopenView }: { projectId: s
             重新开启历史
           </h2>
           <span className="inline-flex items-center rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-600">
-            {history.length} 条
+            {tr("{0} 条", { 0: history.length })}
           </span>
         </div>
         <div className="divide-y divide-slate-100 px-4 py-1 text-xs">

@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useLocale } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ExternalLink, GitBranch, RefreshCw } from "lucide-react";
 import { Feedback } from "@/shared/components/common";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
+import { tr } from "@/shared/i18n/tr";
 import type { components } from "@/packages/domain/api.generated";
 import { ProjectRequestError, integrationErrorText, projectRequest } from "@/shared/lib/integration-request";
 
@@ -16,6 +18,8 @@ type SyncResult = components["schemas"]["GithubSyncDTO"];
 export function GithubRepoBinding({ projectId, userId, canManage }: {
   projectId: string; userId: string; canManage: boolean;
 }) {
+  const locale = useLocale();
+  const intlLocale = locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
   const base = `/api/v1/a/projects/${projectId}/github`;
   const repos = useQuery({
     queryKey: ["project-integration-repos", userId, projectId],
@@ -46,7 +50,7 @@ export function GithubRepoBinding({ projectId, userId, canManage }: {
         setNotice("GitHub 仓库已绑定。");
       } else {
         const result = await projectRequest<SyncResult>(`${base}/sync`, { method: "POST" });
-        setNotice(`同步完成，读取 ${result.files} 个文件、${result.commits ?? 0} 条提交、${result.pulls ?? 0} 个合并请求和 ${result.ci_runs ?? 0} 次 CI 运行。`);
+        setNotice(tr("同步完成，读取 {0} 个文件、{1} 条提交、{2} 个合并请求和 {3} 次 CI 运行。", { 0: result.files, 1: result.commits ?? 0, 2: result.pulls ?? 0, 3: result.ci_runs ?? 0 }));
       }
       await repos.refetch();
     } catch (error) {
@@ -103,7 +107,7 @@ export function GithubRepoBinding({ projectId, userId, canManage }: {
         ) : connected ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            已连接 · {entries?.length}
+            {tr("已连接 · {0}", { 0: entries?.length })}
           </span>
         ) : entries?.length === 0 ? (
           <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">
@@ -146,12 +150,12 @@ export function GithubRepoBinding({ projectId, userId, canManage }: {
                       </a>
                     </div>
                     <span className="inline-flex shrink-0 items-center rounded-md border border-slate-200/80 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                      全部分支（默认 {repo.default_branch}）
+                      {tr("全部分支（默认 {0}）", { 0: repo.default_branch })}
                     </span>
                   </div>
                   <p className="mt-1 pl-4 text-xs text-slate-500">
                     {repo.last_synced_at
-                      ? `上次同步 ${new Date(repo.last_synced_at).toLocaleString("zh-CN")}`
+                      ? tr("上次同步 {0}", { 0: new Date(repo.last_synced_at).toLocaleString(intlLocale) })
                       : "尚未同步开发活动"}
                   </p>
                 </li>

@@ -19,7 +19,7 @@ import {
   MessageSquare,
   Users,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Avatar,
   EmptyState,
@@ -32,6 +32,7 @@ import {
 import { TaskOriginBadge } from "@/shared/components/TaskOriginBadge";
 import { useUrlQuery } from "@/shared/lib/use-url-query";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { getUiLocale, tr } from "@/shared/i18n/tr";
 import { ContributionWeek7Panel } from "@/student/review/ContributionWeek7Panel";
 import {
   ContributionDistributionBar,
@@ -59,10 +60,14 @@ const compactBtn =
 const compactPrimaryBtn =
   "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-transparent bg-[var(--gp-action)] px-3 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[var(--gp-action-hover)] disabled:cursor-not-allowed disabled:opacity-50";
 
-function formatCompact(n: number): string {
+function toIntlLocale(locale: string): string {
+  return locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
+}
+
+function formatCompact(n: number, intlLocale = toIntlLocale(getUiLocale())): string {
   if (n >= 100_000) return `${(n / 1000).toFixed(0)}k`;
   if (n >= 10_000) return `${(n / 1000).toFixed(1)}k`;
-  return n.toLocaleString("zh-CN");
+  return n.toLocaleString(intlLocale);
 }
 
 function ExportReportDropdown({
@@ -176,6 +181,8 @@ export function ContributionApiPage({
   projectId: string;
   memberId?: string;
 }) {
+  const locale = useLocale();
+  const intlLocale = toIntlLocale(locale);
   const tCode = useTranslations("codeDiscovery");
   const { query, updateQuery } = useUrlQuery();
   const activeTab: "analytics" | "report" = !memberId && query.get("tab") === "report" ? "report" : "analytics";
@@ -243,7 +250,7 @@ export function ContributionApiPage({
       word: "Word (.doc)",
       excel: "Excel (.xls)",
     };
-    setNotice(`已生成并开始下载 ${labelMap[format]} 贡献数据分析报告。`);
+    setNotice(tr("已生成并开始下载 {0} 贡献数据分析报告。", { 0: labelMap[format] }));
   }
 
   const snapshot = analytics?.snapshot ?? null;
@@ -255,10 +262,13 @@ export function ContributionApiPage({
   );
 
   const snapshotStatusSummary = useMemo(() => {
-    if (!snapshot) return "未计算";
-    if (snapshot.stale) return `待重算 (v${snapshot.version})`;
-    return isFrozen ? `已冻结 (v${snapshot.version})` : `草稿 (v${snapshot.version})`;
-  }, [isFrozen, snapshot]);
+    if (!snapshot) return tr("未计算");
+    if (snapshot.stale) return tr("待重算 (v{0})", { 0: snapshot.version });
+    return isFrozen
+      ? tr("已冻结 (v{0})", { 0: snapshot.version })
+      : tr("草稿 (v{0})", { 0: snapshot.version });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isFrozen, locale, snapshot]);
 
   return (
     <div className="space-y-3.5">
@@ -266,7 +276,11 @@ export function ContributionApiPage({
       <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <h1 className="text-xl font-bold tracking-tight text-slate-900">
-            {memberId ? `${selectedMember ? `${selectedMember.name} · ` : ""}成员贡献详情` : "贡献与结项报告"}
+            {memberId
+              ? selectedMember
+                ? tr("{0} · 成员贡献详情", { 0: selectedMember.name })
+                : tr("成员贡献详情")
+              : tr("贡献与结项报告")}
           </h1>
           {!memberId && (
             <div className="gp-segmented" role="tablist" aria-label="贡献与结项报告视图">
@@ -367,7 +381,7 @@ export function ContributionApiPage({
           {isFrozen && !memberId && (
             <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-emerald-200/85 bg-emerald-50/60 px-4 py-2.5 text-xs">
               <div className="flex flex-wrap items-center gap-2 text-slate-700">
-                <StatusBadge tone="green" label={`已冻结（v${snapshot?.version}）`} />
+                <StatusBadge tone="green" label={tr("已冻结（v{0}）", { 0: snapshot?.version })} />
                 <span>贡献快照已锁定，可以直接生成并提交正式结项报告。</span>
               </div>
               <button
@@ -389,7 +403,7 @@ export function ContributionApiPage({
                     <Award size={14} className="text-sky-600" />
                     <span className="text-slate-500">正式成果权重</span>
                     <span className="font-mono text-sm font-bold text-sky-700">{selectedMember.formalShare.toFixed(1)}%</span>
-                    <span className="text-slate-400">(积分 {selectedMember.taskCredit})</span>
+                    <span className="text-slate-400">{tr("(积分 {0})", { 0: selectedMember.taskCredit })}</span>
                     {(selectedMember.codeDiscoveredCredit ?? 0) > 0 && (
                       <span className="rounded-full border border-violet-200/80 bg-violet-50/90 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-violet-700">
                         {tCode("contributionMemberSplit", {
@@ -406,32 +420,41 @@ export function ContributionApiPage({
                     <span className="font-mono text-sm font-bold text-emerald-700">
                       {selectedMember.completedCount} / {selectedMember.assignedCount}
                     </span>
-                    <span className="text-slate-400">(加权 {selectedMember.weightedTaskProgress}%)</span>
+                    <span className="text-slate-400">{tr("(加权 {0}%)", { 0: selectedMember.weightedTaskProgress })}</span>
                   </div>
                   <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
                   <div className="flex items-center gap-1.5">
                     <GitCommitHorizontal size={14} className="text-violet-600" />
                     <span className="text-slate-500">GitHub</span>
-                    <span className="font-mono text-sm font-bold text-slate-900">{selectedMember.commits} 次</span>
-                    <span className="font-mono text-emerald-600">+{formatCompact(selectedMember.additions)}</span>
-                    <span className="font-mono text-rose-500">-{formatCompact(selectedMember.deletions)}</span>
+                    <span className="font-mono text-sm font-bold text-slate-900">{tr("{0} 次", { 0: selectedMember.commits })}</span>
+                    <span className="font-mono text-emerald-600">+{formatCompact(selectedMember.additions, intlLocale)}</span>
+                    <span className="font-mono text-rose-500">-{formatCompact(selectedMember.deletions, intlLocale)}</span>
                   </div>
                   <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
                   <div className="flex items-center gap-1.5">
                     <MessageSquare size={14} className="text-amber-600" />
                     <span className="text-slate-500">飞书协作</span>
                     <span className="font-mono text-sm font-bold text-slate-900">
-                      {selectedMember.collabRecords} 条
+                      {tr("{0} 条", { 0: selectedMember.collabRecords })}
                     </span>
                     <span className="text-slate-400">
-                      ({selectedMember.collabTopics} 项结论 · 综合 {selectedMember.activityShare.toFixed(1)}%)
+                      {tr("({0} 项结论 · 综合 {1}%)", {
+                        0: selectedMember.collabTopics,
+                        1: selectedMember.activityShare.toFixed(1),
+                      })}
                     </span>
                   </div>
                 </div>
 
                 <Section
-                  title={`${selectedMember.name} · 正式成果权重 ${selectedMember.formalShare.toFixed(1)}%`}
-                  description={`正式任务权重积分：${selectedMember.taskCredit}（快照版本：${snapshotStatusSummary}）`}
+                  title={tr("{0} · 正式成果权重 {1}%", {
+                    0: selectedMember.name,
+                    1: selectedMember.formalShare.toFixed(1),
+                  })}
+                  description={tr("正式任务权重积分：{0}（快照版本：{1}）", {
+                    0: selectedMember.taskCredit,
+                    1: snapshotStatusSummary,
+                  })}
                   surface
                 >
                   <div className="mb-3">
@@ -447,7 +470,7 @@ export function ContributionApiPage({
                               <TaskOriginBadge task={task} compact />
                             </div>
                             <span className="gp-pill">
-                              权重 {task.weight} · 有效占比 {task.responsibility_share}%
+                              {tr("权重 {0} · 有效占比 {1}%", { 0: task.weight, 1: task.responsibility_share })}
                             </span>
                           </div>
                           <div className="flex flex-wrap gap-3 text-xs">
@@ -463,7 +486,7 @@ export function ContributionApiPage({
                                   className="gp-link"
                                   href={`/projects/${projectId}/evidence?evidence=${ref.evidence_id}`}
                                 >
-                                  查看正式证据（v{ref.version}）
+                                  {tr("查看正式证据（v{0}）", { 0: ref.version })}
                                 </Link>
                                 <Link
                                   className="text-slate-500 hover:text-slate-700 hover:underline"
@@ -487,7 +510,10 @@ export function ContributionApiPage({
 
                 <Section
                   title="指派任务执行明细"
-                  description={`共负责 ${selectedMember.assignedCount} 项任务，加权完成进度 ${selectedMember.weightedTaskProgress}%`}
+                  description={tr("共负责 {0} 项任务，加权完成进度 {1}%", {
+                    0: selectedMember.assignedCount,
+                    1: selectedMember.weightedTaskProgress,
+                  })}
                   surface
                 >
                   {selectedMember.assignedTasks.length > 0 ? (
@@ -509,7 +535,13 @@ export function ContributionApiPage({
                               />
                             </div>
                             <div className="text-xs text-slate-500">
-                              权重 {task.weight} · 进度 {task.progress_percent}% · 关联提交 {task.matched_commits ?? 0} 次 · 验收标准 {task.criteria_confirmed ?? 0}/{task.criteria_total ?? 0}
+                              {tr("权重 {0} · 进度 {1}% · 关联提交 {2} 次 · 验收标准 {3}/{4}", {
+                                0: task.weight,
+                                1: task.progress_percent,
+                                2: task.matched_commits ?? 0,
+                                3: task.criteria_confirmed ?? 0,
+                                4: task.criteria_total ?? 0,
+                              })}
                             </div>
                           </div>
                           <div className="flex items-center gap-3 text-xs">
@@ -546,8 +578,15 @@ export function ContributionApiPage({
                 <div className="flex items-center gap-1.5">
                   <Users size={14} className="text-sky-600" />
                   <span className="text-slate-500">团队成员</span>
-                  <span className="font-mono text-sm font-bold text-slate-900">{analytics.members.length} 人</span>
-                  <span className="text-slate-400">(正式 {analytics.formalParticipantCount} · 活跃 {analytics.activeContributorCount})</span>
+                  <span className="font-mono text-sm font-bold text-slate-900">
+                    {tr("{0} 人", { 0: analytics.members.length })}
+                  </span>
+                  <span className="text-slate-400">
+                    {tr("(正式 {0} · 活跃 {1})", {
+                      0: analytics.formalParticipantCount,
+                      1: analytics.activeContributorCount,
+                    })}
+                  </span>
                 </div>
                 <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
                 <div className="flex items-center gap-1.5">
@@ -556,24 +595,30 @@ export function ContributionApiPage({
                   <span className="font-mono text-sm font-bold text-emerald-700">
                     {analytics.taskStatusCounts.completed} / {analytics.taskStatusCounts.total}
                   </span>
-                  <span className="text-slate-400">(积分 {analytics.totalFormalCredit})</span>
+                  <span className="text-slate-400">
+                    {tr("(积分 {0})", { 0: analytics.totalFormalCredit })}
+                  </span>
                 </div>
                 <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
                 <div className="flex items-center gap-1.5">
                   <GitCommitHorizontal size={14} className="text-violet-600" />
                   <span className="text-slate-500">代码提交</span>
-                  <span className="font-mono text-sm font-bold text-slate-900">{analytics.totalCommits} 次</span>
-                  <span className="font-mono text-emerald-600">+{formatCompact(analytics.totalAdditions)}</span>
-                  <span className="font-mono text-rose-500">-{formatCompact(analytics.totalDeletions)}</span>
+                  <span className="font-mono text-sm font-bold text-slate-900">
+                    {tr("{0} 次", { 0: analytics.totalCommits })}
+                  </span>
+                  <span className="font-mono text-emerald-600">+{formatCompact(analytics.totalAdditions, intlLocale)}</span>
+                  <span className="font-mono text-rose-500">-{formatCompact(analytics.totalDeletions, intlLocale)}</span>
                 </div>
                 <span className="hidden h-3.5 w-px bg-slate-200 sm:inline-block" aria-hidden="true" />
                 <div className="flex items-center gap-1.5">
                   <MessageSquare size={14} className="text-amber-600" />
                   <span className="text-slate-500">飞书消息</span>
-                  <span className="font-mono text-sm font-bold text-slate-900">{analytics.feishuTotalMessages} 条</span>
+                  <span className="font-mono text-sm font-bold text-slate-900">
+                    {tr("{0} 条", { 0: analytics.feishuTotalMessages })}
+                  </span>
                 </div>
                 <span className="ml-auto rounded-full bg-slate-100 px-2.5 py-0.5 font-medium text-slate-600">
-                  快照：{snapshotStatusSummary}
+                  {tr("快照：{0}", { 0: snapshotStatusSummary })}
                 </span>
               </div>
 
@@ -677,7 +722,7 @@ export function ContributionApiPage({
                                 {member.formalShare.toFixed(1)}%
                               </div>
                               <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                                积分 {member.taskCredit} · {member.formalTasks.length} 项成果
+                                {tr("积分 {0} · {1} 项成果", { 0: member.taskCredit, 1: member.formalTasks.length })}
                               </div>
                               {(member.codeDiscoveredCredit ?? 0) > 0 && (
                                 <div className="mt-0.5 font-mono text-[10px] tabular-nums text-violet-700">
@@ -695,32 +740,34 @@ export function ContributionApiPage({
                             </td>
                             <td className="text-right">
                               <div className="font-mono text-xs font-semibold tabular-nums text-slate-900">
-                                {member.completedCount} / {member.assignedCount} 完成
+                                {tr("{0} / {1} 完成", { 0: member.completedCount, 1: member.assignedCount })}
                               </div>
                               <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                                加权 {member.weightedTaskProgress}%
+                                {tr("加权 {0}%", { 0: member.weightedTaskProgress })}
                                 {member.pendingVerificationCount > 0 && (
                                   <span className="ml-1.5 font-medium text-sky-700">
-                                    · {member.pendingVerificationCount} 待确认
+                                    {tr("· {0} 待确认", { 0: member.pendingVerificationCount })}
                                   </span>
                                 )}
                               </div>
                             </td>
                             <td className="text-right">
                               <div className="font-mono text-xs font-semibold tabular-nums text-slate-900">
-                                {member.commits} 提交{member.pullRequests > 0 ? ` · ${member.pullRequests} PR` : ""}
+                                {member.pullRequests > 0
+                                  ? tr("{0} 提交 · {1} PR", { 0: member.commits, 1: member.pullRequests })
+                                  : tr("{0} 提交", { 0: member.commits })}
                               </div>
                               <div className="mt-0.5 font-mono text-[11px] tabular-nums">
-                                <span className="text-emerald-700">+{formatCompact(member.additions)}</span>{" "}
-                                <span className="text-rose-600">-{formatCompact(member.deletions)}</span>
+                                <span className="text-emerald-700">+{formatCompact(member.additions, intlLocale)}</span>{" "}
+                                <span className="text-rose-600">-{formatCompact(member.deletions, intlLocale)}</span>
                               </div>
                             </td>
                             <td className="text-right">
                               <div className="font-mono text-xs font-semibold tabular-nums text-slate-900">
-                                {member.collabRecords} 条关联 · {member.collabTopics} 项结论
+                                {tr("{0} 条关联 · {1} 项结论", { 0: member.collabRecords, 1: member.collabTopics })}
                               </div>
                               <div className="mt-0.5 text-[11px] tabular-nums text-slate-500">
-                                综合活跃参考 {member.activityShare.toFixed(1)}%
+                                {tr("综合活跃参考 {0}%", { 0: member.activityShare.toFixed(1) })}
                               </div>
                             </td>
                             <td className="text-right">
@@ -751,18 +798,23 @@ export function ContributionApiPage({
                   <div>
                     <strong className="font-semibold text-slate-900">学术透明性与计算口径说明：</strong>
                     <span className="ml-1">
-                      <strong>正式验收权重（用于结项冻结）</strong> 严格以已确认任务权重为锚点：无跨任务代码贡献时沿用 100% 确认责任占比；若有非任务负责人在该任务贡献实质代码（正式 GitHub 证据、任务直接关联/显式编号 ≥20 有效行且 ≥10%，或跨分工功能匹配 ≥80 有效行且 ≥15%，自动排除合并提交、锁文件与生成文件），则所有参与者按任务权重<strong>等权平分</strong>，不按代码行数或提交次数刷分（公式{" "}
-                      <code className="rounded bg-white/80 px-1 py-0.5 font-mono text-[11px] text-slate-800">
-                        {snapshot?.formula_version ?? "formal-task-weight-cross-task-equal-split-v2"}
-                      </code>
-                      ）；尚无计入成果的成员如实保留并计为 <code className="font-mono">0.0%</code>。
+                      {tr(
+                        "正式验收权重（用于结项冻结）严格以已确认任务权重为锚点：无跨任务代码贡献时沿用 100% 确认责任占比；若有非任务负责人在该任务贡献实质代码（正式 GitHub 证据、任务直接关联/显式编号 ≥20 有效行且 ≥10%，或跨分工功能匹配 ≥80 有效行且 ≥15%，自动排除合并提交、锁文件与生成文件），则所有参与者按任务权重等权平分，不按代码行数或提交次数刷分（公式 {0}）；尚无计入成果的成员如实保留并计为 0.0%。",
+                        { 0: snapshot?.formula_version ?? "formal-task-weight-cross-task-equal-split-v2" },
+                      )}
                     </span>
                   </div>
                   <div>
-                    <strong>全过程综合活跃参考</strong> 按 <strong>85% 任务实际交付（含跨任务平分）+ 15% 全仓对数工程量兜底</strong> 加权（覆盖未挂单任务的基建与重构，无 GitHub 数据时自动归一化为 100% 任务交付）；<strong>代码提交次数与飞书群聊仅作过程参考（0% 权重）</strong>，不替代正式结项贡献权重。
+                    <span>
+                      {tr(
+                        "全过程综合活跃参考按 85% 任务实际交付（含跨任务平分）+ 15% 全仓对数工程量兜底加权（覆盖未挂单任务的基建与重构，无 GitHub 数据时自动归一化为 100% 任务交付）；代码提交次数与飞书群聊仅作过程参考（0% 权重），不替代正式结项贡献权重。",
+                      )}
+                    </span>
                     {analytics.unmatchedCommits > 0 && (
                       <span className="ml-1 text-slate-500">
-                        （注：另有 {analytics.unmatchedCommits} 次未关联到在组账号的 GitHub 提交未归入个人行。）
+                        {tr("（注：另有 {0} 次未关联到在组账号的 GitHub 提交未归入个人行。）", {
+                          0: analytics.unmatchedCommits,
+                        })}
                       </span>
                     )}
                   </div>

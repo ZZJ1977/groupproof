@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useLocale } from "next-intl";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, MessageSquare, RefreshCw } from "lucide-react";
 import { Feedback } from "@/shared/components/common";
 import { Button } from "@/shared/components/ui/button";
 import { Input } from "@/shared/components/ui/input";
+import { tr } from "@/shared/i18n/tr";
 import type { components } from "@/packages/domain/api.generated";
 import { ProjectRequestError, integrationErrorText, projectRequest } from "@/shared/lib/integration-request";
 
@@ -16,6 +18,8 @@ type SyncResult = components["schemas"]["FeishuSyncDTO"];
 export function FeishuChatBinding({ projectId, userId, canManage }: {
   projectId: string; userId: string; canManage: boolean;
 }) {
+  const locale = useLocale();
+  const intlLocale = locale === "en" ? "en-US" : locale === "zh-Hant" ? "zh-TW" : "zh-CN";
   const base = `/api/v1/a/projects/${projectId}/feishu`;
   const linked = useQuery({
     queryKey: ["project-integration-chats", userId, projectId],
@@ -46,10 +50,10 @@ export function FeishuChatBinding({ projectId, userId, canManage }: {
         setShowBindForm(false);
         void linked.refetch();
         const result = await projectRequest<SyncResult>(`${base}/sync`, { method: "POST" });
-        setNotice(`已接入飞书群并同步 ${result.seen} 条消息。`);
+        setNotice(tr("已接入飞书群并同步 {0} 条消息。", { 0: result.seen }));
       } else if (action === "sync") {
         const result = await projectRequest<SyncResult>(`${base}/sync`, { method: "POST" });
-        setNotice(`同步完成，读取 ${result.seen} 条，新增 ${result.created} 条，更新 ${result.updated} 条。`);
+        setNotice(tr("同步完成，读取 {0} 条，新增 {1} 条，更新 {2} 条。", { 0: result.seen, 1: result.created, 2: result.updated }));
       }
     } catch (error) {
       setFailure(error);
@@ -107,7 +111,7 @@ export function FeishuChatBinding({ projectId, userId, canManage }: {
         ) : connected ? (
           <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-            已接入 · {entries?.length}
+            {tr("已接入 · {0}", { 0: entries?.length })}
           </span>
         ) : entries?.length === 0 ? (
           <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-500">
@@ -141,12 +145,12 @@ export function FeishuChatBinding({ projectId, userId, canManage }: {
                       title={chat.chat_id}
                       className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900"
                     >
-                      群 {chat.chat_id}
+                      {tr("群 {0}", { 0: chat.chat_id })}
                     </p>
                   </div>
                   <p className="mt-1 pl-4 text-xs text-slate-500">
                     {chat.linked_at
-                      ? `接入时间 ${new Date(chat.linked_at).toLocaleString("zh-CN")}`
+                      ? tr("接入时间 {0}", { 0: new Date(chat.linked_at).toLocaleString(intlLocale) })
                       : "已连接项目群协作消息同步"}
                   </p>
                 </li>
