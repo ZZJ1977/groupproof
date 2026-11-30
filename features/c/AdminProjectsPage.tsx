@@ -151,7 +151,7 @@ function ProjectDetailDrawer({
                 {data
                   ? data.origin === "standalone"
                     ? "独立项目（未加入课程）"
-                    : `课程项目 · ${data.course_code ?? ""} ${data.course_name ?? ""}`.trim()
+                    : tr("课程项目 · {0}", { 0: `${data.course_code ?? ""} ${data.course_name ?? ""}`.trim() })
                   : "正在读取项目元数据…"}
               </SheetDescription>
               {projectId && (
@@ -209,11 +209,16 @@ function ProjectDetailDrawer({
                   <div className={styles.bindingMatrix}>
                     <div className={styles.bindingItem}>
                       <span>配置阶段</span>
-                      <strong>{setupStatusLabels[data.setup_status] ?? data.setup_status}（Step {data.setup_step}）</strong>
+                      <strong>
+                        {tr("{0}（第 {1} 步）", {
+                          0: setupStatusLabels[data.setup_status] ?? data.setup_status,
+                          1: data.setup_step,
+                        })}
+                      </strong>
                     </div>
                     <div className={styles.bindingItem}>
                       <span>类型 / 语言</span>
-                      <strong>{data.project_type || "未标注"} · {data.language || "默认"}</strong>
+                      <strong>{tr(data.project_type || "未标注")} · {tr(data.language || "默认")}</strong>
                     </div>
                     <div className={styles.bindingItem}>
                       <span>创建时间</span>
@@ -226,13 +231,22 @@ function ProjectDetailDrawer({
                     <div className={styles.bindingItem}>
                       <span>任务 / 需求 / 正式证据</span>
                       <strong>
-                        任务 {data.counts.tasks_done}/{data.counts.tasks_total} · 需求 {data.counts.requirements_total} · 证据 {data.counts.formal_evidences_total}
+                        {tr("任务 {0}/{1} · 需求 {2} · 证据 {3}", {
+                          0: data.counts.tasks_done,
+                          1: data.counts.tasks_total,
+                          2: data.counts.requirements_total,
+                          3: data.counts.formal_evidences_total,
+                        })}
                       </strong>
                     </div>
                     <div className={styles.bindingItem}>
                       <span>存储 / 有效临时授权</span>
                       <strong>
-                        {data.counts.upload_completed_count} 文件（{formatBytes(data.counts.upload_total_bytes)}）· 授权 {data.counts.active_access_grants}
+                        {tr("{0} 文件（{1}）· 授权 {2}", {
+                          0: data.counts.upload_completed_count,
+                          1: formatBytes(data.counts.upload_total_bytes),
+                          2: data.counts.active_access_grants,
+                        })}
                       </strong>
                     </div>
                   </div>
@@ -241,14 +255,14 @@ function ProjectDetailDrawer({
                 <div className={styles.user360Section}>
                   <h4 className="flex items-center gap-1.5">
                     <GitBranch size={14} />
-                    过程证明链路 &amp; 近 30 日 AI 消耗
+                    {tr("过程证明链路与近 30 日 AI 消耗")}
                   </h4>
                   <div className={styles.bindingMatrix}>
                     <div className={styles.bindingItem}>
                       <span>GitHub 仓库</span>
                       <strong>
                         {data.github.linked
-                          ? `${data.github.repo_full_name} (${data.github.activity_count} 条活动)`
+                          ? tr("{0}（{1} 条活动）", { 0: data.github.repo_full_name, 1: data.github.activity_count })
                           : "未绑定"}
                       </strong>
                     </div>
@@ -266,14 +280,18 @@ function ProjectDetailDrawer({
                       <span>飞书群追踪（脱敏）</span>
                       <strong>
                         {data.feishu.linked
-                          ? `${data.feishu.chat_id_masked} · ${data.feishu.message_count} 条消息`
+                          ? tr("{0} · {1} 条消息", { 0: data.feishu.chat_id_masked, 1: data.feishu.message_count })
                           : "未绑定"}
                       </strong>
                     </div>
                     <div className={styles.bindingItem}>
                       <span>近 30 日 AI 消耗</span>
                       <strong>
-                        {data.ai_30d.requests} 次（失败 {data.ai_30d.failed}）· {formatCosts(data.ai_30d.cost_by_currency)}
+                        {tr("{0} 次（失败 {1}）· {2}", {
+                          0: data.ai_30d.requests,
+                          1: data.ai_30d.failed,
+                          2: formatCosts(data.ai_30d.cost_by_currency),
+                        })}
                       </strong>
                     </div>
                   </div>
@@ -282,16 +300,16 @@ function ProjectDetailDrawer({
                 <div className={styles.user360Section}>
                   <h4 className="flex items-center gap-1.5">
                     <Users size={14} />
-                    当前成员名录（{data.members.length} 人）
+                    {tr("当前成员名录（{0} 人）", { 0: data.members.length })}
                   </h4>
                   {data.members.length ? (
                     <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
                       {data.members.map((m) => (
                         <div key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                           <div>
-                            <strong className="text-slate-900">{m.name}</strong>
+                            <strong className="text-slate-900">{tr(m.name)}</strong>
                             <span className="ml-2 text-slate-500">
-                              {m.student_id || "无学号"} · {m.college || "未填学院"}
+                              {tr(m.student_id || "无学号")} · {tr(m.college || "未填学院")}
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5">
@@ -313,7 +331,7 @@ function ProjectDetailDrawer({
                 <div className={styles.user360Section}>
                   <h4 className="flex items-center gap-1.5">
                     <ShieldCheck size={14} />
-                    管理员生命周期治理（版本 v{data.lock_version}）
+                    {tr("管理员生命周期治理（版本 v{0}）", { 0: data.lock_version })}
                   </h4>
                   {feedback && (
                     <p
@@ -382,8 +400,8 @@ function ProjectDetailDrawer({
                           <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
                             <div>
                               <strong className="text-slate-900">{meta.label}</strong>
-                              <span className="ml-2 text-slate-500">{ev.actor_name}</span>
-                              {ev.reason && <div className="mt-0.5 text-slate-500">理由：{ev.reason}</div>}
+                              <span className="ml-2 text-slate-500">{tr(ev.actor_name)}</span>
+                              {ev.reason && <div className="mt-0.5 text-slate-500">{tr("理由：{0}", { 0: ev.reason })}</div>}
                             </div>
                             <div className="flex items-center gap-1.5 text-slate-500">
                               <Badge tone={ev.result === "success" ? "green" : "red"}>
@@ -482,14 +500,14 @@ export function AdminProjectsPage() {
           <Metric
             label="项目总数"
             value={data.summary.total}
-            hint={`独立项目 ${data.summary.standalone} · 课程项目 ${data.summary.course_bound}`}
+            hint={tr("独立项目 {0} · 课程项目 {1}", { 0: data.summary.standalone, 1: data.summary.course_bound })}
             icon={FolderKanban}
             tone="blue"
           />
           <Metric
             label="活跃 / 已归档"
             value={`${data.summary.active} / ${data.summary.archived}`}
-            hint={`已定稿 ${data.summary.finalized} 个`}
+            hint={tr("已定稿 {0} 个", { 0: data.summary.finalized })}
             icon={CheckCircle2}
             tone="green"
           />
@@ -651,7 +669,11 @@ export function AdminProjectsPage() {
                       <strong className="block text-slate-900">{item.name}</strong>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         <Badge tone={item.origin === "standalone" ? "purple" : "blue"}>
-                          {item.origin === "standalone" ? "独立项目" : `课程 ${item.course_code ?? ""}`.trim()}
+                          {item.origin === "standalone"
+                            ? "独立项目"
+                            : item.course_code
+                              ? tr("课程 {0}", { 0: item.course_code })
+                              : "课程项目"}
                         </Badge>
                         <CopyableId value={item.id} />
                       </div>
@@ -659,10 +681,10 @@ export function AdminProjectsPage() {
                   </td>
                   <td className="text-xs">
                     <strong className="block text-slate-900">{item.leader_name || "未指定组长"}</strong>
-                    <span className="text-slate-500">{item.member_count} 名成员</span>
+                    <span className="text-slate-500">{tr("{0} 名成员", { 0: item.member_count })}</span>
                   </td>
                   <td className="whitespace-nowrap text-xs text-slate-700">
-                    {item.task_count} 任务 · {item.evidence_formal_count} 证据
+                    {tr("{0} 任务 · {1} 证据", { 0: item.task_count, 1: item.evidence_formal_count })}
                   </td>
                   <td>
                     <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -678,7 +700,7 @@ export function AdminProjectsPage() {
                     {item.ai_requests_30d > 0 ? (
                       <span className="inline-flex items-center gap-1">
                         <Cpu size={12} className="text-blue-600" />
-                        {item.ai_requests_30d} 次 · {formatCosts(item.ai_cost_30d_by_currency)}
+                        {tr("{0} 次 · {1}", { 0: item.ai_requests_30d, 1: formatCosts(item.ai_cost_30d_by_currency) })}
                       </span>
                     ) : (
                       "—"

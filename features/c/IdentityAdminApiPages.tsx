@@ -101,9 +101,9 @@ function message(error: unknown, context: "action" | "read" | "form" = "action")
     else if (context === "read" && [500, 502, 503, 504].includes(error.status)) text = "身份服务暂时不可用，请稍后重试。";
     else if (context === "form" && error.status === 422) text = "提交内容未通过校验，请检查标记字段后重试。";
   }
-  if (retryAfter && retryAfter > 0) text += `（建议 ${retryAfter} 秒后重试）`;
-  if (requestId) text += `（请求编号：${requestId}）`;
-  return text;
+  if (retryAfter && retryAfter > 0) text = tr("{0}（建议 {1} 秒后重试）", { 0: text, 1: retryAfter });
+  if (requestId) text = tr("{0}（请求编号：{1}）", { 0: text, 1: requestId });
+  return tr(text);
 }
 function recordVersion(row: IdentityAdminUser | IdentityTeacherApplication) {
   return "version" in row ? row.version : row.applicationVersion;
@@ -332,7 +332,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
       const report = await cIdentityClient.bulkImport({ dryRun, rows }, userId);
       setBulkReport(report);
       if (!dryRun) {
-        setFeedback(`批量导入完成：成功创建 ${report.createdCount} 个账号，失败 ${report.invalidCount} 行。`);
+        setFeedback(tr("批量导入完成：成功创建 {0} 个账号，失败 {1} 行。", { 0: report.createdCount, 1: report.invalidCount }));
         await result.refetch();
       }
     } catch (error) {
@@ -412,7 +412,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
       const res = await governanceClient.workbenchRevokeUserSessions(selected.id, revokeReason.trim());
       setRevokeReason("");
       setRevokeOpen(false);
-      setFeedback(`已强制下线 ${res.revoked_count} 个活跃会话，目标账号需重新登录。`);
+      setFeedback(tr("已强制下线 {0} 个活跃会话，目标账号需重新登录。", { 0: res.revoked_count }));
       await user360.refetch();
     } catch (error) {
       setFeedback(error instanceof Error ? error.message : "强制下线失败，请重试。");
@@ -650,9 +650,13 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
           {bulkReport && (
             <div className="mt-4 space-y-2">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <Badge tone="blue">总计 {bulkReport.total} 行</Badge>
-                <Badge tone="green">{bulkReport.dryRun ? `校验通过 ${bulkReport.validCount}` : `成功创建 ${bulkReport.createdCount}`}</Badge>
-                <Badge tone={bulkReport.invalidCount ? "red" : "gray"}>异常 {bulkReport.invalidCount}</Badge>
+                <Badge tone="blue">{tr("总计 {0} 行", { 0: bulkReport.total })}</Badge>
+                <Badge tone="green">
+                  {bulkReport.dryRun
+                    ? tr("校验通过 {0}", { 0: bulkReport.validCount })
+                    : tr("成功创建 {0}", { 0: bulkReport.createdCount })}
+                </Badge>
+                <Badge tone={bulkReport.invalidCount ? "red" : "gray"}>{tr("异常 {0}", { 0: bulkReport.invalidCount })}</Badge>
               </div>
               <div className={styles.identityTableWrap}>
                 <table className={styles.identityTable}>
@@ -797,7 +801,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
               key={key}
               onClick={() => updateQuery({ [key]: null, page: null, user: null })}
             >
-              {label}：{value}
+              {tr("{0}：{1}", { 0: label, 1: value })}
               <span aria-hidden="true">×</span>
             </button>
           ))}
@@ -970,7 +974,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                                 </span>
                                 <div>
                                   <strong>{app.name}</strong>
-                                  <small>版本 v{app.applicationVersion}</small>
+                                  <small>{tr("版本 v{0}", { 0: app.applicationVersion })}</small>
                                 </div>
                               </div>
                             </td>
@@ -990,8 +994,8 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                               </Badge>
                             </td>
                             <td className="text-xs text-slate-500">
-                              <div>提交：{formatDate(app.createdAt)}</div>
-                              {app.reviewedAt && <div>审核：{formatDate(app.reviewedAt)}</div>}
+                              <div>{tr("提交：{0}", { 0: formatDate(app.createdAt) })}</div>
+                              {app.reviewedAt && <div>{tr("审核：{0}", { 0: formatDate(app.reviewedAt) })}</div>}
                             </td>
                             <td>
                               <button
@@ -1144,7 +1148,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                   <div className={styles.identityDrawerHeading}>
                     <SheetTitle className={styles.identityDrawerTitle}>{selected.name}</SheetTitle>
                     <SheetDescription id="identity-drawer-description">
-                      用户账号详情 · {selected.college || "未填写学院"}
+                      {tr("用户账号详情 · {0}", { 0: selected.college || "未填写学院" })}
                     </SheetDescription>
                     <div className="mt-1.5">
                       <CopyableId value={selected.id} compact={false} />
@@ -1184,7 +1188,13 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                         <div className={styles.bindingMatrix}>
                           <div className={styles.bindingItem}>
                             <span>学校邮箱</span>
-                            <strong>{profileData.verification.school_email_verified ? (profileData.verification.school_email_verified_at ? `已验证 (${formatDate(profileData.verification.school_email_verified_at)})` : "已验证") : "未验证"}</strong>
+                            <strong>
+                              {profileData.verification.school_email_verified
+                                ? profileData.verification.school_email_verified_at
+                                  ? tr("已验证 ({0})", { 0: formatDate(profileData.verification.school_email_verified_at) })
+                                  : "已验证"
+                                : "未验证"}
+                            </strong>
                           </div>
                           <div className={styles.bindingItem}>
                             <span>Google 账号</span>
@@ -1214,11 +1224,23 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
                         <div className={styles.bindingMatrix}>
                           <div className={styles.bindingItem}>
                             <span>课程 / 小组 / 项目</span>
-                            <strong>负责 {profileData.teaching_summary.owned_courses} · 选修 {profileData.teaching_summary.enrolled_courses} · 项目 {profileData.teaching_summary.member_projects}</strong>
+                            <strong>
+                              {tr("负责 {0} · 选修 {1} · 项目 {2}", {
+                                0: profileData.teaching_summary.owned_courses,
+                                1: profileData.teaching_summary.enrolled_courses,
+                                2: profileData.teaching_summary.member_projects,
+                              })}
+                            </strong>
                           </div>
                           <div className={styles.bindingItem}>
                             <span>近 30 天 AI 调用</span>
-                            <strong>{profileData.ai_30d.requests} 次（失败 {profileData.ai_30d.failed}）· {profileData.ai_30d.input_tokens + profileData.ai_30d.output_tokens} Token</strong>
+                            <strong>
+                              {tr("{0} 次（失败 {1}）· {2} Token", {
+                                0: profileData.ai_30d.requests,
+                                1: profileData.ai_30d.failed,
+                                2: profileData.ai_30d.input_tokens + profileData.ai_30d.output_tokens,
+                              })}
+                            </strong>
                           </div>
                         </div>
                         <div className="flex flex-wrap gap-2 pt-1 text-xs">
@@ -1233,7 +1255,7 @@ function IdentityAdminContent({ teachers, userId }: { teachers: boolean; userId:
 
                       <div className={styles.user360Section}>
                         <div className="flex items-center justify-between gap-2">
-                          <h4 className="flex items-center gap-1.5"><ShieldAlert size={14} />活跃会话 ({profileData.sessions.active_count})</h4>
+                          <h4 className="flex items-center gap-1.5"><ShieldAlert size={14} />{tr("活跃会话 ({0})", { 0: profileData.sessions.active_count })}</h4>
                           {selected.id !== userId && profileData.sessions.active_count > 0 && (
                             <button
                               type="button"

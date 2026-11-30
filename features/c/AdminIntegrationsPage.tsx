@@ -6,13 +6,14 @@ import { createGovernanceClient } from "@/lib/api/c-governance-client";
 import { useWorkspace } from "@/lib/workspace";
 import { Badge, Box, Empty, Header, Metric, Table, formatDateTime } from "@/features/governance/primitives";
 import { CopyableId, formatBytes, formatRelativeTime } from "@/features/c/AdminPrimitives";
+import { tr } from "@/lib/i18n/tr";
 import styles from "@/features/governance/governance.module.css";
 
 const governance = createGovernanceClient();
 
 function githubHealthBadge(health: "healthy" | "stale" | "never_synced") {
   if (health === "healthy") return <Badge tone="green">同步正常</Badge>;
-  if (health === "stale") return <Badge tone="amber">同步滞后 (&gt;48h)</Badge>;
+  if (health === "stale") return <Badge tone="amber">{tr("同步滞后 (>48h)")}</Badge>;
   return <Badge tone="gray">尚未同步</Badge>;
 }
 
@@ -57,32 +58,32 @@ export function AdminIntegrationsPage() {
         <Metric
           label="GitHub 绑定仓库"
           value={gh ? gh.total_links : "—"}
-          hint={gh ? `24h 活跃 ${gh.synced_24h} · 7 日活动 ${gh.activities_7d} 条` : "正在读取"}
-          trend={gh ? (gh.stale_over_48h > 0 ? `${gh.stale_over_48h} 个仓库超 48h 未同步` : "全部按期同步") : undefined}
+          hint={gh ? tr("24h 活跃 {0} · 7 日活动 {1} 条", { 0: gh.synced_24h, 1: gh.activities_7d }) : "正在读取"}
+          trend={gh ? (gh.stale_over_48h > 0 ? tr("{0} 个仓库超 48h 未同步", { 0: gh.stale_over_48h }) : "全部按期同步") : undefined}
           icon={GitBranch}
           tone={gh && gh.stale_over_48h > 0 ? "amber" : "blue"}
         />
         <Metric
           label="飞书群聊追踪"
           value={fs ? fs.total_links : "—"}
-          hint={fs ? `累计消息 ${fs.messages_total} 条 · 近 7 日 ${fs.messages_7d} 条` : "正在读取"}
-          trend={fs ? `附件指纹 ${fs.attachments_total} 份 · 近 7 日撤回 ${fs.deleted_messages_7d} 条` : undefined}
+          hint={fs ? tr("累计消息 {0} 条 · 近 7 日 {1} 条", { 0: fs.messages_total, 1: fs.messages_7d }) : "正在读取"}
+          trend={fs ? tr("附件指纹 {0} 份 · 近 7 日撤回 {1} 条", { 0: fs.attachments_total, 1: fs.deleted_messages_7d }) : undefined}
           icon={MessageSquare}
           tone="purple"
         />
         <Metric
           label="学校邮箱投递（7 日）"
           value={email ? email.challenges_7d : "—"}
-          hint={email ? `已投递 ${email.challenges_accepted_7d} · 捕获 ${email.challenges_captured_7d}` : "正在读取"}
-          trend={email ? `验证码失败 ${email.challenges_failed_7d} · 通知失败 ${email.notifications_email_failed_7d}` : undefined}
+          hint={email ? tr("已投递 {0} · 捕获 {1}", { 0: email.challenges_accepted_7d, 1: email.challenges_captured_7d }) : "正在读取"}
+          trend={email ? tr("验证码失败 {0} · 通知失败 {1}", { 0: email.challenges_failed_7d, 1: email.notifications_email_failed_7d }) : undefined}
           icon={Mail}
           tone={email && (email.challenges_failed_7d > 0 || email.notifications_email_failed_7d > 0) ? "red" : "green"}
         />
         <Metric
           label="正式证据与存储"
           value={storage ? formatBytes(storage.total_bytes) : "—"}
-          hint={storage ? `完成上传 ${storage.upload_completed} 份 · 待确认证据 ${storage.evidence_pending_confirmation}` : "正在读取"}
-          trend={storage ? `正式证据 ${storage.evidence_formal} / 总 ${storage.evidence_total}` : undefined}
+          hint={storage ? tr("完成上传 {0} 份 · 待确认证据 {1}", { 0: storage.upload_completed, 1: storage.evidence_pending_confirmation }) : "正在读取"}
+          trend={storage ? tr("正式证据 {0} / 总 {1}", { 0: storage.evidence_formal, 1: storage.evidence_total }) : undefined}
           icon={FileCheck2}
           tone="green"
         />
@@ -90,7 +91,7 @@ export function AdminIntegrationsPage() {
 
       <Box
         title="GitHub 仓库同步监控"
-        action={gh && <span className={styles.muted}>个人 GitHub 实名绑定：{gh.verified_identities} 人</span>}
+        action={gh && <span className={styles.muted}>{tr("个人 GitHub 实名绑定：{0} 人", { 0: gh.verified_identities })}</span>}
       >
         {gh && gh.links.length > 0 ? (
           <Table>
@@ -206,7 +207,7 @@ export function AdminIntegrationsPage() {
 
         <Box
           title="存储、证据状态与限流队列"
-          action={rl && <Badge tone={rl.active_buckets_24h > 0 ? "blue" : "gray"}>24h 限流桶 {rl.active_buckets_24h}</Badge>}
+          action={rl && <Badge tone={rl.active_buckets_24h > 0 ? "blue" : "gray"}>{tr("24h 限流桶 {0}", { 0: rl.active_buckets_24h })}</Badge>}
         >
           <div className={styles.panelBody}>
             {storage ? (

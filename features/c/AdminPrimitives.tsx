@@ -6,6 +6,7 @@ import { Check, ChevronDown, Copy, X } from "lucide-react";
 import { CApiError, createCClient } from "@/lib/api/c-client";
 import { createGovernanceClient, type ResolveLabelsDTO } from "@/lib/api/c-governance-client";
 import { useWorkspace } from "@/lib/workspace";
+import { getFormatLocale } from "@/lib/utils";
 import { tr } from "@/lib/i18n/tr";
 import styles from "@/features/governance/governance.module.css";
 
@@ -33,7 +34,7 @@ export function CopyableId({ value, compact = true }: { value: string; compact?:
       <button
         type="button"
         className={styles.copyIdButton}
-        aria-label={`复制编号 ${value}`}
+        aria-label={tr("复制编号 {0}", { 0: value })}
         onClick={copy}
       >
         {copied ? <Check size={11} /> : <Copy size={11} />}
@@ -56,7 +57,7 @@ export function EntityLabel({
   if (!name && !id) return <span className={styles.muted}>—</span>;
   return (
     <span className={styles.entityLabel}>
-      <strong className={styles.entityPrimary}>{name || fallback}</strong>
+      <strong className={styles.entityPrimary}>{name ? tr(name) : tr(fallback)}</strong>
       {(subtitle || id) && (
         <span className={styles.entityMeta}>
           {subtitle && <span>{subtitle}</span>}
@@ -125,16 +126,16 @@ export function formatDurationMs(ms: number | null | undefined): string {
 }
 
 export function formatRelativeTime(iso?: string | null): string {
-  if (!iso) return "从未";
+  if (!iso) return tr("从未");
   const time = Date.parse(iso);
   if (!Number.isFinite(time)) return iso;
   const diffSec = Math.round((Date.now() - time) / 1000);
-  if (diffSec < 0) return "即将";
-  if (diffSec < 60) return "刚刚";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
-  if (diffSec < 86_400) return `${Math.floor(diffSec / 3600)} 小时前`;
-  if (diffSec < 86_400 * 14) return `${Math.floor(diffSec / 86_400)} 天前`;
-  return new Intl.DateTimeFormat("zh-CN", {
+  if (diffSec < 0) return tr("即将");
+  if (diffSec < 60) return tr("刚刚");
+  if (diffSec < 3600) return tr("{0} 分钟前", { 0: Math.floor(diffSec / 60) });
+  if (diffSec < 86_400) return tr("{0} 小时前", { 0: Math.floor(diffSec / 3600) });
+  if (diffSec < 86_400 * 14) return tr("{0} 天前", { 0: Math.floor(diffSec / 86_400) });
+  return new Intl.DateTimeFormat(getFormatLocale(), {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -333,9 +334,9 @@ export function CompactUserSelect({
       {list.isSuccess && !list.isFetching && (
         <small className={styles.compactUserHint}>
           {teacherOnly
-            ? "仅可选择已验证学校邮箱的在职教师。"
-            : "输入关键词筛选后选择用户。"}
-          {!options.length && " 当前查询没有可选用户。"}
+            ? tr("仅可选择已验证学校邮箱的在职教师。")
+            : tr("输入关键词筛选后选择用户。")}
+          {!options.length && <> {tr("当前查询没有可选用户。")}</>}
         </small>
       )}
     </div>
@@ -540,7 +541,7 @@ export function SearchableUserCombobox({
             <button
               type="button"
               className={styles.comboboxIconBtn}
-              aria-label={`清空${label}`}
+              aria-label={tr("清空{0}", { 0: label })}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => selectOption("")}
             >
@@ -550,7 +551,7 @@ export function SearchableUserCombobox({
           <button
             type="button"
             className={styles.comboboxIconBtn}
-            aria-label={open ? `收起${label}列表` : `展开${label}列表`}
+            aria-label={open ? tr("收起{0}列表", { 0: label }) : tr("展开{0}列表", { 0: label })}
             tabIndex={-1}
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
@@ -572,7 +573,7 @@ export function SearchableUserCombobox({
           </button>
         </div>
         {open && (
-          <div id={listboxId} role="listbox" aria-label={`${label}选项`} className={styles.comboboxDropdown}>
+          <div id={listboxId} role="listbox" aria-label={tr("{0}选项", { 0: label })} className={styles.comboboxDropdown}>
             <button
               id={`${listboxId}-opt-0`}
               type="button"
@@ -753,13 +754,16 @@ const AUDIT_PREFIX_CATEGORIES: Array<[string, string]> = [
 
 export function describeAuditAction(action: string): { category: string; label: string } {
   const exact = AUDIT_ACTION_LABELS[action];
-  if (exact) return exact;
+  if (exact) return { category: tr(exact.category), label: tr(exact.label) };
   for (const [prefix, category] of AUDIT_PREFIX_CATEGORIES) {
     if (action.startsWith(prefix)) {
-      return { category, label: `${category}：${action.slice(prefix.length).replace(/[._]/g, " ")}` };
+      return {
+        category: tr(category),
+        label: tr("{0}：{1}", { 0: category, 1: action.slice(prefix.length).replace(/[._]/g, " ") }),
+      };
     }
   }
-  return { category: "业务操作", label: action };
+  return { category: tr("业务操作"), label: action };
 }
 
 const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
@@ -799,5 +803,6 @@ const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
 };
 
 export function describeAuditTargetType(targetType: string): string {
-  return AUDIT_TARGET_TYPE_LABELS[targetType] ?? targetType;
+  const label = AUDIT_TARGET_TYPE_LABELS[targetType];
+  return label ? tr(label) : targetType;
 }

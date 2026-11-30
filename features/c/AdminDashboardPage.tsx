@@ -21,9 +21,11 @@ import {
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "@/lib/workspace";
-import { createGovernanceClient } from "@/lib/api/c-governance-client";
+import { createGovernanceClient, type AdminOverviewDTO } from "@/lib/api/c-governance-client";
 import { Badge, Box, Empty, Header, Metric } from "@/features/governance/primitives";
 import { formatBytes, formatDurationMs } from "@/features/c/AdminPrimitives";
+import { getFormatLocale } from "@/lib/utils";
+import { tr } from "@/lib/i18n/tr";
 import styles from "@/features/governance/governance.module.css";
 
 const governance = createGovernanceClient();
@@ -46,7 +48,7 @@ const probeShortLabels: Record<string, string> = {
 };
 
 function formatCount(value: number): string {
-  return new Intl.NumberFormat("zh-CN").format(value);
+  return new Intl.NumberFormat(getFormatLocale()).format(value);
 }
 
 function formatCompactTokens(tokens: number): string {
@@ -81,7 +83,10 @@ function StackedSummaryBar({
   total: number;
   footer?: string;
 }) {
-  const ariaSummary = `${title}：${items.map((item) => `${item.label} ${item.value}`).join("，")}`;
+  const ariaSummary = tr("{0}：{1}", {
+    0: title,
+    1: items.map((item) => `${tr(item.label)} ${item.value}`).join(" · "),
+  });
   return (
     <div className={styles.compositionCell}>
       <div className={styles.compositionHead}>
@@ -98,7 +103,7 @@ function StackedSummaryBar({
                 key={item.label}
                 className={styles.compositionSegment}
                 style={{ width: `${(item.value / total) * 100}%`, backgroundColor: item.color }}
-                title={`${item.label}：${item.value}`}
+                title={tr("{0}：{1}", { 0: item.label, 1: item.value })}
               />
             ) : null,
           )
@@ -130,6 +135,90 @@ function healthText(status: "healthy" | "warning" | "degraded"): string {
 
 type OverviewWindow = "all" | "30d" | "7d";
 type PulseSeries = "audit" | "ai" | "sync";
+
+function localizeHealthProbe(
+  probe: AdminOverviewDTO["system_health"][number],
+  data: AdminOverviewDTO | undefined,
+  windowRange: OverviewWindow,
+): { fullLabel: string; shortLabel: string; detail: string } {
+  const ai = data?.ai ?? data?.ai_7d;
+  const proof = data?.proof_pipeline;
+  if (probe.key === "identity_db") {
+    return {
+      fullLabel: tr("统一身份与 PostgreSQL 主库"),
+      shortLabel: tr("PostgreSQL 主库"),
+      detail: data
+        ? tr("已连接 · 共 {0} 个账号，{1} 个已验证学校邮箱", {
+            0: data.users.total,
+            1: data.users.verified_school_email,
+          })
+        : tr(probe.detail),
+    };
+  }
+  if (probe.key === "governance_outbox") {
+    return {
+      fullLabel: tr("治理事件 Outbox 队列"),
+      shortLabel: tr("Outbox 队列"),
+      detail: data
+        ? data.queues.undelivered_outbox > 0
+          ? tr("待投递 {0} 条", { 0: data.queues.undelivered_outbox })
+          : tr("队列清空，无积压事件")
+        : tr(probe.detail),
+    };
+  }
+  if (probe.key === "ai_gateway") {
+    let detail = tr(probe.detail);
+    if (ai) {
+      if (ai.requests > 0) {
+        const ratePct = Math.round((ai.succeeded / ai.requests) * 100);
+        detail =
+          windowRange === "7d"
+            ? tr("近 7 日共 {0} 次调用，成功率 {1}%", { 0: ai.requests, 1: ratePct })
+            : windowRange === "30d"
+              ? tr("近 30 日共 {0} 次调用，成功率 {1}%", { 0: ai.requests, 1: ratePct })
+              : tr("累计共 {0} 次调用，成功率 {1}%", { 0: ai.requests, 1: ratePct });
+      } else {
+        detail =
+          windowRange === "7d"
+            ? tr("近 7 日暂无 AI 调用记录")
+            : windowRange === "30d"
+              ? tr("近 30 日暂无 AI 调用记录")
+              : tr("累计暂无 AI 调用记录");
+      }
+    }
+    return {
+      fullLabel: tr("OpenRouter AI 模型通道"),
+      shortLabel: tr("OpenRouter AI"),
+      detail,
+    };
+  }
+  if (probe.key === "proof_integrations") {
+    let detail = tr(probe.detail);
+    if (proof) {
+      const emailFailedTotal = proof.email_challenges_failed_7d + proof.notification_emails_failed_7d;
+      detail =
+        proof.github_stale_links > 0 || emailFailedTotal > 0
+          ? tr("GitHub 滞后 {0} 个 · 7 日邮件失败 {1} 次", {
+              0: proof.github_stale_links,
+              1: emailFailedTotal,
+            })
+          : tr("GitHub {0} 仓 / 飞书 {1} 群运行平稳", {
+              0: proof.github_repo_links,
+              1: proof.feishu_chat_links,
+            });
+    }
+    return {
+      fullLabel: tr("GitHub / 飞书 / 邮件链路"),
+      shortLabel: tr("GitHub / 飞书"),
+      detail,
+    };
+  }
+  return {
+    fullLabel: tr(probe.label),
+    shortLabel: tr(probeShortLabels[probe.key] ?? probe.label),
+    detail: tr(probe.detail),
+  };
+}
 
 const windowOptions: readonly { value: OverviewWindow; label: string }[] = [
   { value: "all", label: "全部" },
@@ -222,29 +311,29 @@ export function AdminDashboardPage() {
     ...activitySeries.map((day) => Math.max(day.audit_events, day.ai_requests, day.github_activities + day.feishu_messages)),
   );
   const windowLabel = windowRange === "all" ? "全部" : windowRange === "30d" ? "近 30 天" : "近 7 天";
-  const aiCardLabel = `教学 AI（${windowLabel}）`;
+  const aiCardLabel = tr("教学 AI（{0}）", { 0: windowLabel });
   const pulseTitle =
     windowRange === "all" ? "全部平台活动脉搏" : windowRange === "30d" ? "近 30 天平台活动脉搏" : "近 7 天平台活动脉搏";
   const aiFailTitle =
     windowRange === "all"
-      ? `累计 AI 调用失败 ${ai?.failed ?? 0} 次`
+      ? tr("累计 AI 调用失败 {0} 次", { 0: ai?.failed ?? 0 })
       : windowRange === "30d"
-        ? `30 日 AI 调用失败 ${ai?.failed ?? 0} 次`
-        : `7 日 AI 调用失败 ${ai?.failed ?? 0} 次`;
+        ? tr("30 日 AI 调用失败 {0} 次", { 0: ai?.failed ?? 0 })
+        : tr("7 日 AI 调用失败 {0} 次", { 0: ai?.failed ?? 0 });
   const hasAiFailure = Boolean(ai && ai.failed > 0);
   const hasEmailFailure = Boolean(
     proof && (proof.email_challenges_failed_7d > 0 || proof.notification_emails_failed_7d > 0),
   );
   const feishuMetaFull = proof
     ? windowRange === "all"
-      ? `近 7 日 ${proof.feishu_messages_7d} 条 · 仅统计元数据，管理员不可见群聊正文`
-      : `累计 ${proof.feishu_messages_total} 条 · 仅统计元数据，管理员不可见群聊正文`
-    : "读取中…";
+      ? tr("近 7 日 {0} 条 · 仅统计元数据，管理员不可见群聊正文", { 0: proof.feishu_messages_7d })
+      : tr("累计 {0} 条 · 仅统计元数据，管理员不可见群聊正文", { 0: proof.feishu_messages_total })
+    : tr("读取中…");
   const feishuMetaCompact = proof
     ? windowRange === "all"
-      ? `近 7 日 ${proof.feishu_messages_7d} 条 · 仅元数据，不含正文`
-      : `累计 ${proof.feishu_messages_total} 条 · 仅元数据，不含正文`
-    : "读取中…";
+      ? tr("近 7 日 {0} 条 · 仅元数据，不含正文", { 0: proof.feishu_messages_7d })
+      : tr("累计 {0} 条 · 仅元数据，不含正文", { 0: proof.feishu_messages_total })
+    : tr("读取中…");
 
   return (
     <main className={`${styles.page} ${styles.overviewPage}`}>
@@ -310,8 +399,8 @@ export function AdminDashboardPage() {
             <Metric
               label="用户总数"
               value={users ? users.total : loading ? "…" : "—"}
-              hint={users ? `近 7 日新增 +${users.new_last_7d} · 7 日活跃 ${users.active_last_7d}` : "来自统一身份服务"}
-              trend={`学校邮箱验证率 ${verifiedRate}`}
+              hint={users ? tr("近 7 日新增 +{0} · 7 日活跃 {1}", { 0: users.new_last_7d, 1: users.active_last_7d }) : "来自统一身份服务"}
+              trend={tr("学校邮箱验证率 {0}", { 0: verifiedRate })}
               icon={Users}
             />
           </Link>
@@ -329,8 +418,8 @@ export function AdminDashboardPage() {
             <Metric
               label="课程总数"
               value={teaching ? teaching.courses_total : loading ? "…" : "—"}
-              hint={teaching ? `${teaching.groups_total} 个小组 · ${teaching.projects_active} 个进行中项目` : "草稿、已发布和已结束"}
-              trend={teaching ? `任务 ${teaching.tasks_total} · 正式证据 ${teaching.formal_evidences_total}` : "生命周期汇总"}
+              hint={teaching ? tr("{0} 个小组 · {1} 个进行中项目", { 0: teaching.groups_total, 1: teaching.projects_active }) : "草稿、已发布和已结束"}
+              trend={teaching ? tr("任务 {0} · 正式证据 {1}", { 0: teaching.tasks_total, 1: teaching.formal_evidences_total }) : "生命周期汇总"}
               icon={BookOpen}
             />
           </Link>
@@ -339,7 +428,7 @@ export function AdminDashboardPage() {
               label="待审批访问"
               value={queues ? queues.pending_access_requests : loading ? "…" : "—"}
               hint="临时只读授权申请"
-              trend={queues ? `当前生效中授权 ${queues.active_access_grants} 份` : "暂无待办"}
+              trend={queues ? tr("当前生效中授权 {0} 份", { 0: queues.active_access_grants }) : "暂无待办"}
               icon={ShieldCheck}
               tone={queues?.pending_access_requests ? "amber" : "blue"}
             />
@@ -351,22 +440,22 @@ export function AdminDashboardPage() {
             <div className={styles.proofStripHead}>
               <span className="inline-flex items-center gap-1.5"><GitBranch size={14} className="text-blue-600" />GitHub 代码同步</span>
               <Badge tone={proof && proof.github_stale_links > 0 ? "amber" : "green"}>
-                {proof ? (proof.github_stale_links > 0 ? `${proof.github_stale_links} 滞后` : "正常") : "—"}
+                {proof ? (proof.github_stale_links > 0 ? tr("{0} 滞后", { 0: proof.github_stale_links }) : "正常") : "—"}
               </Badge>
             </div>
-            <div className={styles.proofStripValue}>{proof ? `${proof.github_repo_links} 仓库` : "—"}</div>
+            <div className={styles.proofStripValue}>{proof ? tr("{0} 仓库", { 0: proof.github_repo_links }) : "—"}</div>
             <div className={styles.proofStripMeta}>
-              {proof ? `24h 活跃同步 ${proof.github_synced_24h} · 实名 GitHub ${users?.github_verified ?? 0} 人` : "读取中…"}
+              {proof ? tr("24h 活跃同步 {0} · 实名 GitHub {1} 人", { 0: proof.github_synced_24h, 1: users?.github_verified ?? 0 }) : "读取中…"}
             </div>
           </Link>
 
           <Link href="/admin/integrations" className={styles.proofStripCard}>
             <div className={styles.proofStripHead}>
               <span className="inline-flex items-center gap-1.5"><MessageSquare size={14} className="text-indigo-600" />飞书群聊追踪</span>
-              <Badge tone="blue">{proof ? `${proof.feishu_chat_links} 群` : "—"}</Badge>
+              <Badge tone="blue">{proof ? tr("{0} 群", { 0: proof.feishu_chat_links }) : "—"}</Badge>
             </div>
             <div className={styles.proofStripValue}>
-              {proof ? `${windowRange === "all" ? proof.feishu_messages_total : proof.feishu_messages_window} 条` : "—"}
+              {proof ? tr("{0} 条", { 0: windowRange === "all" ? proof.feishu_messages_total : proof.feishu_messages_window }) : "—"}
             </div>
             <div className={styles.proofStripMeta} title={feishuMetaFull}>
               {feishuMetaCompact}
@@ -376,11 +465,11 @@ export function AdminDashboardPage() {
           <Link href="/admin/integrations" className={styles.proofStripCard}>
             <div className={styles.proofStripHead}>
               <span className="inline-flex items-center gap-1.5"><FileCheck2 size={14} className="text-emerald-600" />证据与对象存储</span>
-              <Badge tone="green">{teaching ? `${teaching.formal_evidences_total} 正式` : "—"}</Badge>
+              <Badge tone="green">{teaching ? tr("{0} 正式", { 0: teaching.formal_evidences_total }) : "—"}</Badge>
             </div>
             <div className={styles.proofStripValue}>{proof ? formatBytes(proof.upload_total_bytes) : "—"}</div>
             <div className={styles.proofStripMeta}>
-              {proof ? `已完成上传 ${proof.upload_completed_count} 份 · 拒绝 ${proof.upload_rejected_count} 份` : "读取中…"}
+              {proof ? tr("已完成上传 {0} 份 · 拒绝 {1} 份", { 0: proof.upload_completed_count, 1: proof.upload_rejected_count }) : "读取中…"}
             </div>
           </Link>
 
@@ -388,12 +477,12 @@ export function AdminDashboardPage() {
             <div className={styles.proofStripHead}>
               <span className="inline-flex items-center gap-1.5"><Activity size={14} className="text-violet-600" />{aiCardLabel}</span>
               <Badge tone={ai && ai.requests >= 3 && (ai.success_rate ?? 100) < 80 ? "red" : "purple"}>
-                {ai?.success_rate !== null && ai?.success_rate !== undefined ? `成功率 ${ai.success_rate}%` : "暂无调用"}
+                {ai?.success_rate !== null && ai?.success_rate !== undefined ? tr("成功率 {0}%", { 0: ai.success_rate }) : "暂无调用"}
               </Badge>
             </div>
-            <div className={styles.proofStripValue}>{ai ? `${ai.requests} 次调用` : "—"}</div>
-            <div className={styles.proofStripMeta} title={ai ? `P95 ${formatDurationMs(ai.p95_latency_ms)} · ${aiCostLabel}` : undefined}>
-              {ai ? `P95 ${formatDurationMs(ai.p95_latency_ms)} · ${aiCostLabel}` : "读取中…"}
+            <div className={styles.proofStripValue}>{ai ? tr("{0} 次调用", { 0: ai.requests }) : "—"}</div>
+            <div className={styles.proofStripMeta} title={ai ? `P95 ${formatDurationMs(ai.p95_latency_ms)} · ${tr(aiCostLabel)}` : undefined}>
+              {ai ? `P95 ${formatDurationMs(ai.p95_latency_ms)} · ${tr(aiCostLabel)}` : "读取中…"}
             </div>
           </Link>
         </section>
@@ -414,7 +503,7 @@ export function AdminDashboardPage() {
                   className={compactPulse ? `${styles.pulseChart} ${styles.pulseChartCompact}` : styles.pulseChart}
                   style={{ gridTemplateColumns: `repeat(${activitySeries.length}, minmax(0, 1fr))` }}
                   role="region"
-                  aria-label={`${pulseTitle}：审计事件、AI 调用和集成同步活动趋势`}
+                  aria-label={tr("{0}：审计事件、AI 调用和集成同步活动趋势", { 0: pulseTitle })}
                   onMouseLeave={() => setHoveredPulse(null)}
                 >
                   {activitySeries.map((day, idx) => {
@@ -444,7 +533,13 @@ export function AdminDashboardPage() {
                         tabIndex={0}
                         role="group"
                         data-active={isHovered ? "true" : undefined}
-                        aria-label={`${day.date}：业务审计 ${day.audit_events}，AI 调用 ${day.ai_requests}（失败 ${day.ai_failed}），GitHub/飞书同步 ${syncCount}`}
+                        aria-label={tr("{0}：业务审计 {1}，AI 调用 {2}（失败 {3}），GitHub/飞书同步 {4}", {
+                          0: String(day.date),
+                          1: day.audit_events,
+                          2: day.ai_requests,
+                          3: day.ai_failed,
+                          4: syncCount,
+                        })}
                         onMouseEnter={() => setHoveredPulse({ index: idx, series: null })}
                         onFocus={() => setHoveredPulse({ index: idx, series: null })}
                         onBlur={(event) => {
@@ -462,7 +557,7 @@ export function AdminDashboardPage() {
                             <div className={styles.pulseTooltipHeader}>
                               <span>{String(day.date)}</span>
                               {day.new_users > 0 && (
-                                <span className={styles.pulseTooltipMeta}>+{day.new_users} 新用户</span>
+                                <span className={styles.pulseTooltipMeta}>{tr("+{0} 新用户", { 0: day.new_users })}</span>
                               )}
                             </div>
                             <div
@@ -489,7 +584,7 @@ export function AdminDashboardPage() {
                               <strong className={styles.pulseTooltipValue}>
                                 {day.ai_requests}
                                 <span className={day.ai_failed > 0 ? styles.pulseTooltipFail : styles.pulseTooltipSub}>
-                                  （失败 {day.ai_failed}）
+                                  {tr("（失败 {0}）", { 0: day.ai_failed })}
                                 </span>
                               </strong>
                             </div>
@@ -505,7 +600,7 @@ export function AdminDashboardPage() {
                                 {syncCount}
                                 {syncCount > 0 && (
                                   <span className={styles.pulseTooltipSub}>
-                                    （GH {day.github_activities} / 飞书 {day.feishu_messages}）
+                                    {tr("（GH {0} / 飞书 {1}）", { 0: day.github_activities, 1: day.feishu_messages })}
                                   </span>
                                 )}
                               </strong>
@@ -567,7 +662,7 @@ export function AdminDashboardPage() {
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600"><UserCheck size={16} /></span>
                 <span className="min-w-0">
                   <strong className="block text-[13px] text-slate-900">教师身份审核</strong>
-                  <span className="block text-[11px] text-slate-500">{queues?.pending_teacher_applications ?? 0} 条待处理申请</span>
+                  <span className="block text-[11px] text-slate-500">{tr("{0} 条待处理申请", { 0: queues?.pending_teacher_applications ?? 0 })}</span>
                 </span>
               </span>
               <Badge tone={queues?.pending_teacher_applications ? "amber" : "gray"}>{queues?.pending_teacher_applications ?? 0}</Badge>
@@ -578,7 +673,12 @@ export function AdminDashboardPage() {
                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-50 text-blue-600"><ShieldCheck size={16} /></span>
                 <span className="min-w-0">
                   <strong className="block text-[13px] text-slate-900">临时访问审批与授权</strong>
-                  <span className="block text-[11px] text-slate-500">{queues?.pending_access_requests ?? 0} 条待批 · {queues?.active_access_grants ?? 0} 份生效中</span>
+                  <span className="block text-[11px] text-slate-500">
+                    {tr("{0} 条待批 · {1} 份生效中", {
+                      0: queues?.pending_access_requests ?? 0,
+                      1: queues?.active_access_grants ?? 0,
+                    })}
+                  </span>
                 </span>
               </span>
               <Badge tone={queues?.pending_access_requests ? "amber" : "gray"}>{queues?.pending_access_requests ?? 0}</Badge>
@@ -591,7 +691,9 @@ export function AdminDashboardPage() {
                   <span className="min-w-0">
                     <strong className="block text-[13px]">{aiFailTitle}</strong>
                     <span className="block truncate text-[11px] text-rose-700">
-                      主要错误：{ai?.top_errors.map((e) => `${e.error_code}(${e.count})`).join("、") || "详见故障诊断"}
+                      {tr("主要错误：{0}", {
+                        0: ai?.top_errors.map((e) => `${e.error_code}(${e.count})`).join(", ") || tr("详见故障诊断"),
+                      })}
                     </span>
                   </span>
                 </span>
@@ -606,7 +708,10 @@ export function AdminDashboardPage() {
                   <span className="min-w-0">
                     <strong className="block text-[13px]">学校邮箱 / 通知邮件存在投递失败</strong>
                     <span className="block text-[11px] text-amber-700">
-                      验证码失败 {proof.email_challenges_failed_7d} · 通知失败 {proof.notification_emails_failed_7d}
+                      {tr("验证码失败 {0} · 通知失败 {1}", {
+                        0: proof.email_challenges_failed_7d,
+                        1: proof.notification_emails_failed_7d,
+                      })}
                     </span>
                   </span>
                 </span>
@@ -626,7 +731,7 @@ export function AdminDashboardPage() {
 
       <div className={styles.overviewBottomRow}>
         <Box
-          title={`AI 用量与成本概览（${windowLabel}）`}
+          title={tr("AI 用量与成本概览（{0}）", { 0: windowLabel })}
           action={
             <Link className="gp-link inline-flex items-center gap-1 text-xs" href={`/admin/ai-usage?days=${usageDays}`}>
               查看 AI 详情 <ArrowRight size={13} />
@@ -644,7 +749,7 @@ export function AdminDashboardPage() {
                   <strong className={styles.aiOverviewTileValue}>{ai ? formatCount(ai.requests) : "—"}</strong>
                 </div>
                 <span className={styles.aiOverviewTileMeta}>
-                  {ai ? `成功 ${formatCount(ai.succeeded)} / 失败 ${formatCount(ai.failed)}` : "读取中…"}
+                  {ai ? tr("成功 {0} / 失败 {1}", { 0: formatCount(ai.succeeded), 1: formatCount(ai.failed) }) : "读取中…"}
                 </span>
               </div>
 
@@ -662,7 +767,7 @@ export function AdminDashboardPage() {
                   </strong>
                 </div>
                 <span className={styles.aiOverviewTileMeta}>
-                  {ai ? `入 ${formatCompactTokens(ai.input_tokens)} / 出 ${formatCompactTokens(ai.output_tokens)}` : "读取中…"}
+                  {ai ? tr("入 {0} / 出 {1}", { 0: formatCompactTokens(ai.input_tokens), 1: formatCompactTokens(ai.output_tokens) }) : "读取中…"}
                 </span>
               </div>
 
@@ -672,12 +777,12 @@ export function AdminDashboardPage() {
                     <span className={styles.aiOverviewTileIcon} data-tone={ai && ai.unpriced_requests > 0 ? "amber" : "green"}><Coins size={13} /></span>
                     <span>累计费用</span>
                   </div>
-                  <strong className={styles.aiOverviewTileValue} title={aiCostLabel}>{aiCostLabel}</strong>
+                  <strong className={styles.aiOverviewTileValue} title={tr(aiCostLabel)}>{aiCostLabel}</strong>
                 </div>
                 <span className={styles.aiOverviewTileMeta}>
                   {ai
                     ? ai.unpriced_requests > 0
-                      ? `含 ${formatCount(ai.unpriced_requests)} 次未计价`
+                      ? tr("含 {0} 次未计价", { 0: formatCount(ai.unpriced_requests) })
                       : ai.requests > 0
                         ? "计费记录完整"
                         : "暂无调用"
@@ -708,14 +813,14 @@ export function AdminDashboardPage() {
                   title={
                     ai
                       ? avgLatencyMs !== null
-                        ? `均时 ${formatDurationMs(avgLatencyMs)} · P95 ${formatDurationMs(p95LatencyMs)}`
+                        ? tr("均时 {0} · P95 {1}", { 0: formatDurationMs(avgLatencyMs), 1: formatDurationMs(p95LatencyMs) })
                         : `P95 ${formatDurationMs(p95LatencyMs)}`
                       : undefined
                   }
                 >
                   {ai
                     ? avgLatencyMs !== null
-                      ? `均时 ${formatDurationMs(avgLatencyMs)} · P95 ${formatDurationMs(p95LatencyMs)}`
+                      ? tr("均时 {0} · P95 {1}", { 0: formatDurationMs(avgLatencyMs), 1: formatDurationMs(p95LatencyMs) })
                       : `P95 ${formatDurationMs(p95LatencyMs)}`
                     : "读取中…"}
                 </span>
@@ -802,17 +907,17 @@ export function AdminDashboardPage() {
           <div className={`${styles.panelBody} ${styles.systemSummaryBody}`}>
             <div className={styles.healthList} role="list" aria-label="核心服务探针状态">
               {(data?.system_health ?? []).map((probe) => {
-                const shortLabel = probeShortLabels[probe.key] ?? probe.label;
+                const localized = localizeHealthProbe(probe, data, windowRange);
                 return (
                   <div
                     key={probe.key}
                     role="listitem"
                     className={styles.healthRow}
-                    title={`${probe.label}：${probe.detail}`}
+                    title={tr("{0}：{1}", { 0: localized.fullLabel, 1: localized.detail })}
                   >
                     <span className={styles.healthRowMain}>
-                      <strong className={styles.healthRowLabel}>{shortLabel}</strong>
-                      <span className={styles.healthRowDetail}>{probe.detail}</span>
+                      <strong className={styles.healthRowLabel}>{localized.shortLabel}</strong>
+                      <span className={styles.healthRowDetail}>{localized.detail}</span>
                     </span>
                     <Badge tone={healthTone(probe.status)}>
                       {probe.status === "healthy" ? <CheckCircle2 size={11} /> : <AlertTriangle size={11} />}
@@ -833,7 +938,11 @@ export function AdminDashboardPage() {
                 total={users?.total ?? 0}
                 footer={
                   users
-                    ? `邮箱已验 ${users.verified_school_email} · Google ${users.google_linked} · GitHub ${users.github_verified}`
+                    ? tr("邮箱已验 {0} · Google {1} · GitHub {2}", {
+                        0: users.verified_school_email,
+                        1: users.google_linked,
+                        2: users.github_verified,
+                      })
                     : undefined
                 }
               />
@@ -845,7 +954,10 @@ export function AdminDashboardPage() {
                 total={teaching?.courses_total ?? 0}
                 footer={
                   teaching
-                    ? `${teaching.groups_total} 小组 · ${teaching.projects_active} 进行中项目`
+                    ? tr("{0} 小组 · {1} 进行中项目", {
+                        0: teaching.groups_total,
+                        1: teaching.projects_active,
+                      })
                     : undefined
                 }
               />

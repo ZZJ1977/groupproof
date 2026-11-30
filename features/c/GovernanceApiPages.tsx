@@ -9,6 +9,7 @@ import { CompactUserSelect, CopyableId, EntityLabel, SearchableUserCombobox, des
 import { useWorkspace } from "@/lib/workspace";
 import type { components } from "@/packages/domain/api.generated";
 import { Badge, Box, Empty, Header, Metric, Notice, Table, formatDateTime } from "@/features/governance/primitives";
+import { getFormatLocale } from "@/lib/utils";
 import styles from "@/features/governance/governance.module.css";
 import { useUrlQuery } from "./use-url-query";
 import { tr } from "@/lib/i18n/tr";
@@ -225,7 +226,7 @@ function CoursePanel({ id, onChanged, close, onUnauthorized }: { id: string; onC
       <p className="text-xs text-slate-600">{tr("组队方式：{0} · 组员人数：{1}–{2} · 组队截止：{3}", { 0: data.grouping_mode === "free" ? "自由组队" : "审批组队", 1: data.min_group_size, 2: data.max_group_size, 3: formatDateTime(data.formation_deadline ?? undefined) })}</p>
       {data.invite_code && <Notice>
         <div className="flex flex-wrap items-center gap-2">
-          <span>课程邀请码：<strong>{data.invite_code}</strong>{data.invite_revoked_at ? "（已撤销）" : ""}</span>
+          <span>{tr("课程邀请码：")}<strong>{data.invite_code}</strong>{data.invite_revoked_at ? tr("（已撤销）") : ""}</span>
           {!data.invite_revoked_at && (
             <button
               type="button"
@@ -316,7 +317,7 @@ function CoursesPage() {
                       <td><strong>{item.name}</strong></td>
                       <td>{item.college} / {item.semester}</td>
                       <td>{metric ? metric.owner_name : <CopyableId value={item.owner_id} />}</td>
-                      <td className="text-xs text-slate-600">{metric ? `${metric.member_count} 人 · ${metric.group_count} 组 · ${metric.project_count} 项目` : "—"}</td>
+                      <td className="text-xs text-slate-600">{metric ? tr("{0} 人 · {1} 组 · {2} 项目", { 0: metric.member_count, 1: metric.group_count, 2: metric.project_count }) : "—"}</td>
                       <td>
                         <Badge tone={item.status === "active" ? "green" : item.status === "ended" ? "gray" : "amber"}>
                           {courseStatuses[item.status]}
@@ -457,7 +458,7 @@ function ActiveGrantsTab() {
                     <EntityLabel name={item.project_name} id={item.project_id} subtitle={item.course_code} />
                   </td>
                   <td>
-                    <Badge tone="blue">{targetTypes[item.resource_type]} · 只读</Badge>
+                    <Badge tone="blue">{tr("{0} · 只读", { 0: targetTypes[item.resource_type] })}</Badge>
                     <div className="mt-1"><CopyableId value={item.resource_id} /></div>
                   </td>
                   <td className="text-xs">{formatDateTime(item.expires_at)}</td>
@@ -467,7 +468,9 @@ function ActiveGrantsTab() {
                     </Badge>
                     {item.revoked_at && (
                       <div className="mt-1 text-xs text-slate-500">
-                        {item.revoked_by_name ? `${item.revoked_by_name} 撤销：` : ""}{item.revoke_reason}
+                        {item.revoked_by_name
+                          ? tr("{0} 撤销：{1}", { 0: item.revoked_by_name, 1: item.revoke_reason ?? "" })
+                          : item.revoke_reason}
                       </div>
                     )}
                   </td>
@@ -701,9 +704,9 @@ function BusinessLogsPage() {
                 </td>
                 <td>
                   {actorName ? (
-                    <EntityLabel name={actorName} id={item.actor_id} subtitle={auditRoles[item.actor_role]} />
+                    <EntityLabel name={actorName} id={item.actor_id} subtitle={tr(auditRoles[item.actor_role])} />
                   ) : (
-                    `${item.actor_id} / ${auditRoles[item.actor_role]}`
+                    `${item.actor_id} / ${tr(auditRoles[item.actor_role])}`
                   )}
                 </td>
                 <td>
@@ -895,9 +898,9 @@ function SharedLogsPage() {
             </td>
             <td>
               {actorName && row.actor_id ? (
-                <EntityLabel name={actorName} id={row.actor_id} subtitle={roleText} />
+                <EntityLabel name={actorName} id={row.actor_id} subtitle={tr(roleText)} />
               ) : (
-                `${row.actor_id || "系统"} · ${roleText}`
+                tr("{0} · {1}", { 0: row.actor_id || "系统", 1: roleText })
               )}
             </td>
             <td>
@@ -915,8 +918,8 @@ function SharedLogsPage() {
             <td>
               <details className={styles.jsonDetails}>
                 <summary>查看操作详情</summary>
-                <p>执行结果：{resultLabel}</p>
-                <p>理由：{row.reason ?? "未记录"}</p>
+                <p>{tr("执行结果：{0}", { 0: resultLabel })}</p>
+                <p>{tr("理由：{0}", { 0: row.reason ?? "未记录" })}</p>
                 <h3>变更前</h3><pre>{row.before === null ? "无可展示的快照" : JSON.stringify(row.before, null, 2)}</pre>
                 <h3>变更后</h3><pre>{row.after === null ? "无可展示的快照" : JSON.stringify(row.after, null, 2)}</pre>
                 {row.metadata_redacted && <small>仅显示可公开的变更字段。</small>}
@@ -1004,20 +1007,20 @@ function LogsPage() {
   </>;
 }
 
-function costs(value: Record<string, string>) { return Object.entries(value).map(([currency, amount]) => `${currency} ${amount}`).join(" / ") || "无费用样本"; }
+function costs(value: Record<string, string>) { return Object.entries(value).map(([currency, amount]) => `${currency} ${amount}`).join(" / ") || tr("无费用样本"); }
 function metricCost(value: Record<string, string>, unpricedRequests = 0, requests = 0) {
   const formatted = Object.entries(value).map(([currency, amount]) => `${currency} ${amount}`).join(" · ");
   if (formatted) return formatted;
-  if (unpricedRequests > 0) return "未计价";
-  return requests > 0 ? "无费用样本" : "—";
+  if (unpricedRequests > 0) return tr("未计价");
+  return requests > 0 ? tr("无费用样本") : "—";
 }
-function number(value: number) { return new Intl.NumberFormat("zh-CN").format(value); }
+function number(value: number) { return new Intl.NumberFormat(getFormatLocale()).format(value); }
 function rate(value: number, total: number) { return total ? `${Math.round((value / total) * 100)}%` : "—"; }
 function UsageTable({ title, items, formatDimension }: { title: string; items: (Schema["UsageBreakdownDTO"] | Schema["UsageDayDTO"])[]; formatDimension?: (key: string) => ReactNode }) {
   const hasSamples = items.some((item) => item.requests > 0 || item.succeeded > 0 || item.failed > 0 || item.input_tokens > 0 || item.output_tokens > 0 || Object.keys(item.cost_by_currency).length > 0);
   return <Box title={title}>{hasSamples ? <Table><thead><tr><th>维度</th><th>请求数</th><th>成功 / 失败</th><th>输入 / 输出 Token</th><th>费用（按币种）</th></tr></thead><tbody>{items.map((item) => {
     const dimKey = "key" in item ? item.key : item.date;
-    return <tr key={dimKey}><td>{formatDimension ? formatDimension(dimKey) : dimKey}</td><td>{item.requests}</td><td>{item.succeeded} / {item.failed}</td><td>{item.input_tokens} / {item.output_tokens}</td><td>{costs(item.cost_by_currency)}{item.unpriced_requests > 0 && ` · ${item.unpriced_requests} 次费用未记录`}{item.incomplete_token_records > 0 && ` · ${item.incomplete_token_records} 次 Token 不完整`}</td></tr>;
+    return <tr key={dimKey}><td>{formatDimension ? formatDimension(dimKey) : dimKey}</td><td>{item.requests}</td><td>{item.succeeded} / {item.failed}</td><td>{item.input_tokens} / {item.output_tokens}</td><td>{costs(item.cost_by_currency)}{item.unpriced_requests > 0 && tr(" · {0} 次费用未记录", { 0: item.unpriced_requests })}{item.incomplete_token_records > 0 && tr(" · {0} 次 Token 不完整", { 0: item.incomplete_token_records })}</td></tr>;
   })}</tbody></Table> : <Empty>当前范围没有用量样本</Empty>}</Box>;
 }
 
@@ -1111,7 +1114,7 @@ function UsagePage() {
       : (data?.daily ?? []).map((item) => ({
           key: item.date,
           axisLabel: item.date.slice(5),
-          fullLabel: `${item.date}（UTC）`,
+          fullLabel: tr("{0}（UTC）", { 0: item.date }),
           requests: item.requests,
           succeeded: item.succeeded,
           failed: item.failed,
@@ -1220,10 +1223,10 @@ function UsagePage() {
 
     {data && <>
       <div className={`${styles.metrics} ${styles.usageMetrics}`} aria-label="用量关键指标">
-        <Metric label="请求总数" value={number(data.requests)} hint={`${number(data.succeeded)} 次成功 · ${number(data.failed)} 次失败`} icon={Activity} />
+        <Metric label="请求总数" value={number(data.requests)} hint={tr("{0} 次成功 · {1} 次失败", { 0: number(data.succeeded), 1: number(data.failed) })} icon={Activity} />
         <Metric label="总费用" value={metricCost(data.cost_by_currency, data.unpriced_requests, data.requests)} hint="按币种累计已记录费用" icon={Coins} tone="green" />
-        <Metric label="总 Token" value={number(data.input_tokens + data.output_tokens)} hint={`输入 ${number(data.input_tokens)} · 输出 ${number(data.output_tokens)}`} icon={Layers3} tone="blue" />
-        <Metric label="成功率" value={rate(data.succeeded, data.requests)} hint={diag ? `平均延迟 ${formatDurationMs(diag.avg_latency_ms)} · P95 ${formatDurationMs(diag.p95_latency_ms)}` : "按请求结果统计"} icon={Gauge} tone={data.requests && data.succeeded / data.requests < 0.8 ? "red" : "blue"} />
+        <Metric label="总 Token" value={number(data.input_tokens + data.output_tokens)} hint={tr("输入 {0} · 输出 {1}", { 0: number(data.input_tokens), 1: number(data.output_tokens) })} icon={Layers3} tone="blue" />
+        <Metric label="成功率" value={rate(data.succeeded, data.requests)} hint={diag ? tr("平均延迟 {0} · P95 {1}", { 0: formatDurationMs(diag.avg_latency_ms), 1: formatDurationMs(diag.p95_latency_ms) }) : "按请求结果统计"} icon={Gauge} tone={data.requests && data.succeeded / data.requests < 0.8 ? "red" : "blue"} />
         <Metric label="未计价记录" value={number(data.unpriced_requests)} hint={data.unpriced_requests ? "需要补充费用信息" : "计费记录完整"} icon={CircleAlert} tone={data.unpriced_requests ? "amber" : "green"} />
       </div>
 
@@ -1233,8 +1236,8 @@ function UsagePage() {
           <strong className="text-slate-900">{tr("请求总数：{0} · 成功：{1} · 失败：{2}", { 0: data.requests, 1: data.succeeded, 2: data.failed })}</strong>
           <span>{tr("输入 Token：{0} · 输出 Token：{1}", { 0: data.input_tokens, 1: data.output_tokens })}</span>
           <strong className="text-emerald-700">{tr("费用：{0}", { 0: costs(data.cost_by_currency) })}</strong>
-          {data.unpriced_requests > 0 && <Badge tone="amber">{data.unpriced_requests} 次无完整计费</Badge>}
-          {data.incomplete_token_records > 0 && <Badge tone="amber">{data.incomplete_token_records} 次 Token 不完整</Badge>}
+          {data.unpriced_requests > 0 && <Badge tone="amber">{tr("{0} 次无完整计费", { 0: data.unpriced_requests })}</Badge>}
+          {data.incomplete_token_records > 0 && <Badge tone="amber">{tr("{0} 次 Token 不完整", { 0: data.incomplete_token_records })}</Badge>}
         </div>
       </Box>
 
@@ -1243,7 +1246,7 @@ function UsagePage() {
           [
             ["overview", "概览与趋势"],
             ["scenarios", "场景与排行"],
-            ["failures", data.failed > 0 ? `失败与排障 (${data.failed})` : "失败与排障"],
+            ["failures", data.failed > 0 ? tr("失败与排障 ({0})", { 0: data.failed }) : "失败与排障"],
             ["tables", "明细报表"],
           ] as const
         ).map(([tabKey, label]) => (
@@ -1322,7 +1325,7 @@ function UsagePage() {
         >
           <div className={styles.panelBody}>
             <div className={styles.chartSummary}>
-              <span><strong>{number(trendTotalRequests)}</strong> 次请求</span>
+              <span>{tr("{0} 次请求", { 0: number(trendTotalRequests) })}</span>
               <span><strong>{number(trendTotalTokens)}</strong> Token</span>
               {trendMetric === "requests" && (
                 <span className={styles.usageTrendLegend}>
@@ -1336,12 +1339,23 @@ function UsagePage() {
                 <div>
                   <strong>{activeBucket.fullLabel}</strong>
                   <span className="ml-2">
-                    请求 <strong>{number(activeBucket.requests)}</strong>（成功 <span className="font-semibold text-blue-700">{number(activeBucket.succeeded)}</span> / 失败 <span className="font-semibold text-rose-600">{number(activeBucket.failed)}</span> · 成功率 {rate(activeBucket.succeeded, activeBucket.requests)}）
+                    {tr("请求 {0}（成功 {1} / 失败 {2} · 成功率 {3}）", {
+                      0: number(activeBucket.requests),
+                      1: number(activeBucket.succeeded),
+                      2: number(activeBucket.failed),
+                      3: rate(activeBucket.succeeded, activeBucket.requests),
+                    })}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <span>Token <strong>{number(activeBucket.totalTokens)}</strong>（入 {number(activeBucket.inputTokens)} / 出 {number(activeBucket.outputTokens)}）</span>
-                  <span>费用 <strong>{costs(activeBucket.costByCurrency)}</strong></span>
+                  <span>
+                    {tr("Token {0}（入 {1} / 出 {2}）", {
+                      0: number(activeBucket.totalTokens),
+                      1: number(activeBucket.inputTokens),
+                      2: number(activeBucket.outputTokens),
+                    })}
+                  </span>
+                  <span>{tr("费用 {0}", { 0: costs(activeBucket.costByCurrency) })}</span>
                 </div>
               </div>
             )}
@@ -1361,7 +1375,12 @@ function UsagePage() {
                       className={styles.usageBarColumn}
                       data-active={isActive}
                       key={bucket.key}
-                      aria-label={`${bucket.fullLabel}：${bucket.requests} 次请求，成功 ${bucket.succeeded}，失败 ${bucket.failed}`}
+                      aria-label={tr("{0}：{1} 次请求，成功 {2}，失败 {3}", {
+                        0: bucket.fullLabel,
+                        1: bucket.requests,
+                        2: bucket.succeeded,
+                        3: bucket.failed,
+                      })}
                       onMouseEnter={() => setActiveBucketKey(bucket.key)}
                       onFocus={() => setActiveBucketKey(bucket.key)}
                       onClick={() => setActiveBucketKey(bucket.key)}
@@ -1409,7 +1428,7 @@ function UsagePage() {
           <div className={styles.equalColumns}>
             <Box title="模型调用分析" action={<Badge tone="purple">OpenRouter</Badge>}>
               <div className={styles.panelBody}>
-                {!modelRows.length ? <Empty>当前范围没有模型调用记录</Empty> : <div className={styles.breakdownList}>{modelRows.map((item) => <div className={styles.breakdownRow} key={item.key}><div className={styles.breakdownHeader}><span className={styles.breakdownName}>{item.key}</span><strong>{number(item.requests)}</strong></div><div className={styles.breakdownTrack}><div className={styles.breakdownFill} style={{ width: `${(item.requests / maxModelRequests) * 100}%` }} /></div><div className={styles.breakdownMeta}><span>{rate(item.succeeded, item.requests)} 成功率</span><span>{number(item.input_tokens + item.output_tokens)} Token</span><span>{costs(item.cost_by_currency)}</span></div></div>)}</div>}
+                {!modelRows.length ? <Empty>当前范围没有模型调用记录</Empty> : <div className={styles.breakdownList}>{modelRows.map((item) => <div className={styles.breakdownRow} key={item.key}><div className={styles.breakdownHeader}><span className={styles.breakdownName}>{item.key}</span><strong>{number(item.requests)}</strong></div><div className={styles.breakdownTrack}><div className={styles.breakdownFill} style={{ width: `${(item.requests / maxModelRequests) * 100}%` }} /></div><div className={styles.breakdownMeta}><span>{tr("{0} 成功率", { 0: rate(item.succeeded, item.requests) })}</span><span>{number(item.input_tokens + item.output_tokens)} Token</span><span>{costs(item.cost_by_currency)}</span></div></div>)}</div>}
               </div>
             </Box>
 
@@ -1482,7 +1501,7 @@ function UsagePage() {
               ) : (
                 <Table><thead><tr><th>业务场景</th><th>用途</th><th>请求</th><th>成功率</th><th>Token</th><th>费用</th></tr></thead><tbody>{visibleScenarios.map((scenario) => {
                   const item = featureRows.find((row) => row.key === scenario.feature);
-                  return <tr key={scenario.key}><td><strong>{scenario.label}</strong><div className={styles.rowMeta}>{item ? `功能键：${scenario.feature}` : scenario.feature === "match_evidence" ? "群聊同步本身不调用模型" : "当前范围暂无调用"}</div></td><td>{scenario.description}</td><td>{item ? number(item.requests) : "—"}</td><td>{item ? rate(item.succeeded, item.requests) : "—"}</td><td>{item ? number(item.input_tokens + item.output_tokens) : "—"}</td><td>{item ? costs(item.cost_by_currency) : "—"}</td></tr>;
+                  return <tr key={scenario.key}><td><strong>{scenario.label}</strong><div className={styles.rowMeta}>{item ? tr("功能键：{0}", { 0: scenario.feature }) : scenario.feature === "match_evidence" ? "群聊同步本身不调用模型" : "当前范围暂无调用"}</div></td><td>{scenario.description}</td><td>{item ? number(item.requests) : "—"}</td><td>{item ? rate(item.succeeded, item.requests) : "—"}</td><td>{item ? number(item.input_tokens + item.output_tokens) : "—"}</td><td>{item ? costs(item.cost_by_currency) : "—"}</td></tr>;
                 })}</tbody></Table>
               );
             })()}
@@ -1499,7 +1518,7 @@ function UsagePage() {
                       {diag.top_projects.map((p) => (
                         <tr key={String(p.project_id ?? p.project_name)}>
                           <td><EntityLabel name={p.project_name} id={p.project_id} subtitle={p.course_code} /></td>
-                          <td>{p.requests}（<span className={p.failed ? "text-rose-600" : ""}>{p.failed}</span>）</td>
+                          <td>{p.requests} (<span className={p.failed ? "text-rose-600" : ""}>{p.failed}</span>)</td>
                           <td>{number(p.total_tokens)}</td>
                           <td>{costs(p.cost_by_currency)}</td>
                         </tr>
@@ -1515,8 +1534,8 @@ function UsagePage() {
                     <tbody>
                       {diag.top_users.map((u) => (
                         <tr key={String(u.user_id ?? u.user_name)}>
-                          <td><EntityLabel name={u.user_name} id={u.user_id} subtitle={u.role} /></td>
-                          <td>{u.requests}（<span className={u.failed ? "text-rose-600" : ""}>{u.failed}</span>）</td>
+                          <td><EntityLabel name={u.user_name} id={u.user_id} subtitle={u.role ? tr(auditRoles[u.role as keyof typeof auditRoles] ?? u.role) : undefined} /></td>
+                          <td>{u.requests} (<span className={u.failed ? "text-rose-600" : ""}>{u.failed}</span>)</td>
                           <td>{number(u.total_tokens)}</td>
                           <td>{costs(u.cost_by_currency)}</td>
                         </tr>
@@ -1540,7 +1559,7 @@ function UsagePage() {
                 title="失败错误码归因榜"
                 action={
                   <Badge tone={diag.failed > 0 ? "red" : "green"}>
-                    {diag.failed > 0 ? `${diag.failed} 次失败` : "零失败"}
+                    {diag.failed > 0 ? tr("{0} 次失败", { 0: diag.failed }) : "零失败"}
                   </Badge>
                 }
               >
@@ -1557,7 +1576,7 @@ function UsagePage() {
                               {err.error_code}
                             </span>
                             <span className="text-slate-600">
-                              <strong className="text-slate-900">{err.count}</strong> 次 · 最近 {formatDateTime(err.last_seen_at ?? undefined)}
+                              {tr("{0} 次 · 最近 {1}", { 0: err.count, 1: formatDateTime(err.last_seen_at ?? undefined) })}
                             </span>
                           </div>
                           <div className={styles.errorRankTrack}>
@@ -1585,8 +1604,8 @@ function UsagePage() {
                           <td><code>{item.model || "—"}</code></td>
                           <td><Badge tone="red">{item.error_code || "UNKNOWN"}</Badge></td>
                           <td>{formatDurationMs(item.latency_ms)}</td>
-                          <td>{item.user_name}</td>
-                          <td>{item.project_name || "—"}</td>
+                          <td>{tr(item.user_name)}</td>
+                          <td>{item.project_name ? tr(item.project_name) : "—"}</td>
                         </tr>
                       ))}
                     </tbody>

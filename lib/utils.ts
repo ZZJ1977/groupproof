@@ -12,6 +12,10 @@ export function setFormatLocale(locale: string) {
   formatLocale = locale;
 }
 
+export function getFormatLocale() {
+  return formatLocale;
+}
+
 export function formatDate(value: string, options?: Intl.DateTimeFormatOptions, locale?: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat(locale ?? formatLocale, options ?? { month: "numeric", day: "numeric" }).format(date);
