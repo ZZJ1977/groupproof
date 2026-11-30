@@ -222,7 +222,9 @@ export function UnifiedPlanningConfirmPanel({
             <span className="font-medium">
               {data.force_frozen
                 ? tr("组长已拍板生效，所有成员现在可以直接开始执行任务。")
-                : tr("基线与任务分工已冻结生效，团队现在可以直接开始执行任务。")}
+                : data.state === "pending_confirmation"
+                  ? tr("你已完成确认，现在可以直接开始执行自己的任务；其余成员确认后规划将自动冻结。")
+                  : tr("基线与任务分工已冻结生效，团队现在可以直接开始执行任务。")}
             </span>
           </div>
           <Link
@@ -451,6 +453,7 @@ export function UnifiedPlanningConfirmPanel({
                     id={`unified-force-reason-${variant}`}
                     className={input}
                     rows={2}
+                    minLength={2}
                     maxLength={2000}
                     placeholder={tr("例如：截止临近，需按当前分工立即开始开发")}
                     value={forceReason}
@@ -473,7 +476,7 @@ export function UnifiedPlanningConfirmPanel({
                   <button
                     type="button"
                     className={compactBtn}
-                    disabled={forceFreeze.isPending || !forceReason.trim()}
+                    disabled={forceFreeze.isPending || forceReason.trim().length < 2}
                     onClick={() => forceFreeze.mutate()}
                   >
                     {forceFreeze.isPending ? tr("处理中…") : tr("确认拍板生效")}

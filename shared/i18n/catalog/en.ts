@@ -6025,6 +6025,9 @@ const catalog: Record<string, string> = {
  "当前未设置里程碑": "No Milestones Set",
  "里程碑为选填项，可按需新建阶段节点，也可以直接只用任务推进项目。": "Milestones are optional — add stage checkpoints as needed, or run the project directly with tasks.",
  "项目与初始资料已创建，AI 已生成规划草案，请核对后在「规划确认」一次确认生效。": "Project and initial materials created. AI has generated a planning draft — review and confirm once in Plan Confirmation.",
- "项目与初始资料已上传成功，点击「AI 一键生成规划草案」即可生成规划草案。": "Project and initial materials uploaded. Click AI One-Click Generate Plan Draft to generate a planning draft."
+ "项目与初始资料已上传成功，点击「AI 一键生成规划草案」即可生成规划草案。": "Project and initial materials uploaded. Click AI One-Click Generate Plan Draft to generate a planning draft.",
+ "你已完成确认，现在可以直接开始执行自己的任务；其余成员确认后规划将自动冻结。": "You have confirmed and can start executing your assigned tasks now; the plan will freeze automatically once remaining members confirm.",
+ "该文件已导入过，已跳过重复导入": "This file was already imported (duplicate skipped)",
+ "未找到该文件或暂无访问权限": "File not found or no access permission"
 };
 export default catalog;

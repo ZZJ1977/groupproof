@@ -27,10 +27,6 @@ function parseDeliverables(raw: string): string[] {
     .filter(Boolean);
 }
 
-function toDeadlineIso(dateStr: string): string {
-  return new Date(`${dateStr}T23:59:00`).toISOString();
-}
-
 function CreateMilestoneDialog({
   open,
   onOpenChange,
@@ -66,7 +62,7 @@ function CreateMilestoneDialog({
       return bMilestonesApi.createMilestone(projectId, {
         title: title.trim(),
         description: description.trim() || undefined,
-        deadline: toDeadlineIso(deadline),
+        deadline,
         deliverables: deliverables.length > 0 ? deliverables : undefined,
       });
     },
@@ -198,8 +194,8 @@ function EditMilestoneDialog({
     mutationFn: () =>
       bMilestonesApi.updateMilestone(projectId, milestone!.id, {
         title: title.trim(),
-        description: description.trim() || undefined,
-        deadline: deadline ? toDeadlineIso(deadline) : undefined,
+        description: description.trim(),
+        deadline: deadline || undefined,
         reason: reason.trim() || undefined,
       }),
     onSuccess: (updated) => {

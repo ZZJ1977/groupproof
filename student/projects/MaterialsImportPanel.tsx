@@ -32,6 +32,11 @@ const extractLabel: Record<BMaterial["extract_status"], { tone: "green" | "amber
   unavailable: { tone: "gray", text: "正文暂不可用" },
 };
 
+const skipReasonLabel: Record<string, string> = {
+  already_imported: "该文件已导入过，已跳过重复导入",
+  not_found: "未找到该文件或暂无访问权限",
+};
+
 function dedupeFiles(
   items: { file_id: string; name: string; original_name: string; version_no: number; size_bytes: number }[],
   source: "project" | "course",
@@ -105,19 +110,22 @@ export function ExistingFilesImportPicker({
       setSelectedIds([]);
       const importedCount = res.imported.length;
       const skippedCount = res.skipped.length;
+      const skippedReasons = res.skipped.map((s) =>
+        skipReasonLabel[s.reason] ? tr(skipReasonLabel[s.reason]) : s.reason,
+      );
       if (importedCount > 0 && skippedCount === 0) {
         setNotice({ tone: "success", text: tr("已导入 {0} 份资料，可供 AI 分析与需求提取使用。", { 0: importedCount }) });
       } else if (importedCount > 0 && skippedCount > 0) {
         setNotice({
           tone: "warning",
           text: tr("已导入 {0} 份资料，另有 {1} 份跳过。", { 0: importedCount, 1: skippedCount }),
-          items: res.skipped.map((s) => s.reason),
+          items: skippedReasons,
         });
       } else {
         setNotice({
           tone: "warning",
           text: tr("所选文件均未导入（跳过 {0} 份）。", { 0: skippedCount }),
-          items: res.skipped.map((s) => s.reason),
+          items: skippedReasons,
         });
       }
       for (const name of ["b-project-setup", "b-requirements", "b-project-overview"]) {
