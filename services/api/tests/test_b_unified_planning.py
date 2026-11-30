@@ -1311,3 +1311,192 @@ def test_unified_force_freeze_late_signoff_and_plan_force_freeze(u_engine):
     )
     assert start_t2.status_code == 200, start_t2.text
     assert start_t2.json()["data"]["status"] == "in_progress"
+
+
+# ------------------------------------------------------------------ 6. Zero-Milestone Optional Flow
+
+
+def test_zero_milestone_full_lifecycle_and_include_milestones_toggle(u_engine):
+    with Session(u_engine) as session:
+        w = _seed_course_project(session, member_count=2)
+        leader, member = w["members"]
+        session.add(
+            BProjectMaterial(
+                id=uuid4(),
+                project_id=w["project_id"],
+                kind="text",
+                title="无里程碑方案.md",
+                text_content="成员1负责接口开发，成员2负责前端页面，无需划分阶段里程碑。",
+                extract_status="ready",
+                created_by=leader,
+            )
+        )
+        session.commit()
+
+    api = ApiHarness(u_engine).as_user(leader)
+
+    # 1) POST /ai/generate-plan with include_milestones=False skips milestones & task_milestones
+    gen = api.post(
+        f"/api/v1/projects/{w['project_id']}/ai/generate-plan",
+        {"include_milestones": False},
+    )
+    assert gen.status_code == 200, gen.text
+    gen_data = gen.json()["data"]
+    assert gen_data["milestones_added"] == 0
+    assert gen_data["tasks_added"] >= 1
+    assert gen_data["suggestions_added"] == 0
+
+    with Session(u_engine) as session:
+        assert (
+            session.scalars(select(Milestone).where(Milestone.project_id == w["project_id"])).all()
+            == []
+        )
+        assert session.scalars(select(TaskMilestone)).all() == []
+
+    # Assign second task (or create one for member) so both members must confirm
+    plan0 = api.get(f"/api/v1/projects/{w['project_id']}/plan").json()["data"]
+    assert plan0["milestones"] == []
+    assert all(t["milestone_ids"] == [] for t in plan0["tasks"])
+    mod_id = plan0["modules"][0]["id"]
+    added_for_member = api.post(
+        f"/api/v1/projects/{w['project_id']}/plan/tasks",
+        {
+            "title": "前端联调（无里程碑）",
+            "module_id": mod_id,
+            "assignee_ids": [str(member)],
+            "milestone_ids": [],
+            "weight": 50,
+            "criteria": [{"text": "页面联调通过"}],
+        },
+    )
+    assert added_for_member.status_code == 201, added_for_member.text
+    member_task_id = added_for_member.json()["data"]["id"]
+    leader_task_id = plan0["tasks"][0]["id"]
+
+    # Rebalance to 100
+    reb = api.post(f"/api/v1/projects/{w['project_id']}/plan/rebalance-weights", with_key=False)
+    assert reb.status_code == 200 and reb.json()["data"]["root_weight_total"] == 100
+
+    # 2) Read endpoints handle 0 milestones cleanly
+    ms_list = api.get(f"/api/v1/projects/{w['project_id']}/milestones")
+    assert ms_list.status_code == 200
+    assert ms_list.json()["data"]["items"] == []
+
+    ov = api.get(f"/api/v1/projects/{w['project_id']}/overview")
+    assert ov.status_code == 200
+    assert ov.json()["data"]["stats"]["milestone_count"] == 0
+    assert ov.json()["data"]["next_milestone"] is None
+
+    st0 = api.get(f"/api/v1/projects/{w['project_id']}/planning/unified-status").json()["data"]
+    assert st0["counts"]["milestones"] == 0
+    assert st0["issues"] == []
+    assert st0["can_submit"] is True
+
+    # 3) Unified submit -> member confirm -> freeze -> C execution start (all with 0 milestones!)
+    sub = api.post(f"/api/v1/projects/{w['project_id']}/planning/submit", {}, with_key=False)
+    assert sub.status_code == 200, sub.text
+    assert sub.json()["data"]["state"] == "pending_confirmation"
+
+    api.as_user(member)
+    conf = api.post(f"/api/v1/projects/{w['project_id']}/planning/confirm", with_key=False)
+    assert conf.status_code == 200, conf.text
+    assert conf.json()["data"]["state"] == "frozen"
+    assert conf.json()["data"]["counts"]["milestones"] == 0
+
+    with Session(u_engine) as session:
+        m_ver = session.get(Task, UUID(member_task_id)).lock_version
+        l_ver = session.get(Task, UUID(leader_task_id)).lock_version
+
+    start_m = api.post(
+        f"/api/v1/tasks/{member_task_id}/start", {"expected_version": m_ver}, with_key=False
+    )
+    assert start_m.status_code == 200, start_m.text
+    assert start_m.json()["data"]["status"] == "in_progress"
+
+    api.as_user(leader)
+    start_l = api.post(
+        f"/api/v1/tasks/{leader_task_id}/start", {"expected_version": l_ver}, with_key=False
+    )
+    assert start_l.status_code == 200, start_l.text
+    assert start_l.json()["data"]["status"] == "in_progress"
+
+    # 4) Even when include_milestones=True, LLM returning milestones=[] creates 0 milestones
+    with Session(u_engine) as session:
+        w2 = _seed_independent_project(session, member_count=1)
+        leader2 = session.get(User, w2["leader"])
+        assert leader2 is not None
+        mat2 = BProjectMaterial(
+            id=uuid4(),
+            project_id=w2["project_id"],
+            kind="text",
+            title="简版说明.md",
+            text_content="只拆分任务，不设里程碑。",
+            extract_status="ready",
+            created_by=leader2.id,
+        )
+        session.add(mat2)
+        session.commit()
+
+        class EmptyMilestonesProvider:
+            name = "test-llm"
+            is_placeholder = False
+            model = "test-model"
+            last_usage = None
+
+            def generate(self, feature, payload, *, timeout):
+                return {
+                    "modules": [{"name": "主模块", "description": "核心"}],
+                    "requirements": [],
+                    "milestones": [],
+                    "tasks": [
+                        {
+                            "title": "独立完成任务",
+                            "description": "无里程碑任务",
+                            "module": "主模块",
+                            "requirement_titles": [],
+                            "milestone_titles": [],
+                            "assignee_ids": [str(leader2.id)],
+                            "priority": "medium",
+                            "weight": 100,
+                            "acceptance_criteria": ["完成验收"],
+                        }
+                    ],
+                    "in_scope": "核心功能",
+                    "out_of_scope": "",
+                }
+
+        res_empty = ai_blueprint_service.generate_and_apply_blueprint(
+            session,
+            leader2,
+            w2["project_id"],
+            get_verification_port(),
+            provider=EmptyMilestonesProvider(),
+            include_milestones=True,
+        )
+        session.commit()
+        assert res_empty.milestones_added == 0
+        assert res_empty.tasks_added == 1
+        assert (
+            session.scalars(select(Milestone).where(Milestone.project_id == w2["project_id"])).all()
+            == []
+        )
+
+    # 5) Backward compatibility: POST /ai/generate-plan with omitted body works (defaults True)
+    with Session(u_engine) as session:
+        w3 = _seed_independent_project(session, member_count=1)
+        session.add(
+            BProjectMaterial(
+                id=uuid4(),
+                project_id=w3["project_id"],
+                kind="text",
+                title="兼容测试.md",
+                text_content="无请求体调用 AI 蓝图生成。",
+                extract_status="ready",
+                created_by=w3["leader"],
+            )
+        )
+        session.commit()
+    api.as_user(w3["leader"])
+    gen_no_body = api.post(f"/api/v1/projects/{w3['project_id']}/ai/generate-plan")
+    assert gen_no_body.status_code == 200, gen_no_body.text
+    assert gen_no_body.json()["data"]["tasks_added"] >= 1

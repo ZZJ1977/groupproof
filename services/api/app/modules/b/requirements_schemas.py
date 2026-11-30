@@ -159,6 +159,10 @@ class ConfirmBaseline(Strict):
     comment: str | None = Field(default=None, max_length=2000)
 
 
+class GenerateBlueprintRequest(Strict):
+    include_milestones: bool = True
+
+
 class BlueprintResultDTO(BaseModel):
     analysis_run_id: UUID
     modules_added: int

@@ -160,6 +160,7 @@ def generate_and_apply_blueprint(
     verification: VerificationPort,
     *,
     provider: AIProvider | None = None,
+    include_milestones: bool = True,
     request=None,
 ) -> BlueprintResultDTO:
     """读取项目已就绪的文字资料，由 AI 生成模块、需求、里程碑与任务分工草案。"""
@@ -388,52 +389,53 @@ def generate_and_apply_blueprint(
             scope_row.updated_by = user.id
             scope_row.lock_version += 1
 
-    # 4) 里程碑与交付物
+    # 4) 里程碑与交付物（选填：仅 include_milestones=True 且模型返回了里程碑时创建）
     existing_milestones = {
         m.title.strip(): m
         for m in session.scalars(select(Milestone).where(Milestone.project_id == project.id))
     }
     milestones_added = 0
-    ms_count_base = len(existing_milestones)
-    base_start = (
-        datetime.combine(schedule.start_date, time(23, 59, 0), tzinfo=UTC)
-        if schedule
-        else started_at
-    )
-    for idx, ms_item in enumerate(result.milestones, start=1):
-        title = ms_item.title.strip()[:200]
-        if not title or title in existing_milestones:
-            continue
-        fallback_dt = base_start + timedelta(days=7 * idx)
-        ms = Milestone(
-            id=uuid4(),
-            project_id=project.id,
-            title=title,
-            description=ms_item.description.strip() or None,
-            deadline=_parse_deadline(ms_item.deadline, fallback_dt),
-            status="not_started",
-            progress_percent=0,
-            sort_order=ms_count_base + idx,
+    if include_milestones and result.milestones:
+        ms_count_base = len(existing_milestones)
+        base_start = (
+            datetime.combine(schedule.start_date, time(23, 59, 0), tzinfo=UTC)
+            if schedule
+            else started_at
         )
-        session.add(ms)
-        session.flush()
-        for d_idx, d_title in enumerate(ms_item.deliverables):
-            clean_d = d_title.strip()[:200]
-            if not clean_d:
+        for idx, ms_item in enumerate(result.milestones, start=1):
+            title = ms_item.title.strip()[:200]
+            if not title or title in existing_milestones:
                 continue
-            session.add(
-                BMilestoneDeliverable(
-                    id=uuid4(),
-                    milestone_id=ms.id,
-                    project_id=project.id,
-                    title=clean_d,
-                    sort_order=d_idx,
-                    created_by=user.id,
-                )
+            fallback_dt = base_start + timedelta(days=7 * idx)
+            ms = Milestone(
+                id=uuid4(),
+                project_id=project.id,
+                title=title,
+                description=ms_item.description.strip() or None,
+                deadline=_parse_deadline(ms_item.deadline, fallback_dt),
+                status="not_started",
+                progress_percent=0,
+                sort_order=ms_count_base + idx,
             )
-        existing_milestones[title] = ms
-        milestones_added += 1
-    session.flush()
+            session.add(ms)
+            session.flush()
+            for d_idx, d_title in enumerate(ms_item.deliverables):
+                clean_d = d_title.strip()[:200]
+                if not clean_d:
+                    continue
+                session.add(
+                    BMilestoneDeliverable(
+                        id=uuid4(),
+                        milestone_id=ms.id,
+                        project_id=project.id,
+                        title=clean_d,
+                        sort_order=d_idx,
+                        created_by=user.id,
+                    )
+                )
+            existing_milestones[title] = ms
+            milestones_added += 1
+        session.flush()
 
     # 5) 任务分工草案（独立项目与课程项目统一直接写入任务计划草稿，不再分流到建议表）
     tasks_added = 0
@@ -458,11 +460,15 @@ def generate_and_apply_blueprint(
             )
             if first_in_mod:
                 linked_reqs = [first_in_mod]
-        linked_ms = [
-            existing_milestones[mt].id
-            for mt in t_item.milestone_titles
-            if mt in existing_milestones
-        ]
+        linked_ms = (
+            [
+                existing_milestones[mt].id
+                for mt in t_item.milestone_titles
+                if mt in existing_milestones
+            ]
+            if include_milestones
+            else []
+        )
         valid_assignees = [uid for uid in t_item.assignee_ids if uid in active_member_ids]
         cmd = TaskInput(
             title=t_title,
