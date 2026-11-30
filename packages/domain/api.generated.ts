@@ -3017,6 +3017,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/evidence/auto-collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Auto Collect */
+        post: operations["auto_collect_api_v1_projects__project_id__evidence_auto_collect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/evidence/batch-adopt": {
         parameters: {
             query?: never;
@@ -6756,6 +6773,19 @@ export interface components {
             source: "auth_audit_events";
             /** Total */
             total: number;
+        };
+        /** AutoCollectEvidenceDTO */
+        AutoCollectEvidenceDTO: {
+            /** Feishu Created */
+            feishu_created: number;
+            /** File Created */
+            file_created: number;
+            /** Github Created */
+            github_created: number;
+            /** Github Healed */
+            github_healed: number;
+            /** Total Created */
+            total_created: number;
         };
         /** BatchAction */
         BatchAction: {
@@ -10557,6 +10587,11 @@ export interface components {
         /** SuccessResponse[AuthAuditPageDTO] */
         SuccessResponse_AuthAuditPageDTO_: {
             data: components["schemas"]["AuthAuditPageDTO"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** SuccessResponse[AutoCollectEvidenceDTO] */
+        SuccessResponse_AutoCollectEvidenceDTO_: {
+            data: components["schemas"]["AutoCollectEvidenceDTO"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** SuccessResponse[BatchAdoptEvidenceDTO] */
@@ -22583,6 +22618,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuccessResponse_EvidenceDTO_"];
+                };
+            };
+            /** @description Verified A authentication is required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No project permission or resource is read-only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Resource not found in the requested project. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Stale lock version, idempotency conflict, or invalid state transition. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid UUID, missing reason, or invalid task/source/criterion binding. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description A file storage or verified external source adapter is not connected. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    auto_collect_api_v1_projects__project_id__evidence_auto_collect_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-User-Id"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse_AutoCollectEvidenceDTO_"];
                 };
             };
             /** @description Verified A authentication is required. */

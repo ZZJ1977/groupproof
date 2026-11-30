@@ -13,7 +13,9 @@ from app.api.errors import ApiError
 from app.api.responses import ErrorResponse, SuccessResponse, success
 from app.db.models import User
 from app.db.session import get_session
+from app.modules.c.auto_evidence_service import auto_collect_project_evidence
 from app.modules.c.evidence_schemas import (
+    AutoCollectEvidenceDTO,
     BatchAdoptEvidence,
     BatchAdoptEvidenceDTO,
     CheckEvidenceSource,
@@ -251,6 +253,25 @@ def withdraw(
                 idempotency_key,
                 decision="withdrawn",
             ),
+        ),
+        request,
+    )
+
+
+@router.post(
+    "/projects/{project_id}/evidence/auto-collect",
+    response_model=SuccessResponse[AutoCollectEvidenceDTO],
+)
+def auto_collect(
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+):
+    return success(
+        commit_command(
+            session,
+            lambda: auto_collect_project_evidence(session, user, project_id),
         ),
         request,
     )

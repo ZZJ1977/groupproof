@@ -57,14 +57,34 @@ def _parse_time(value: str | None) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
+_COMMIT_MUTABLE_DETAIL_KEYS = frozenset(
+    {
+        "branch",
+        "branches",
+        "files_fetched",
+        "files",
+        "files_truncated",
+        "additions",
+        "deletions",
+        "total",
+        "changed_files",
+    }
+)
+
+
 def _source_detail(detail: dict[str, Any] | None) -> dict[str, Any]:
     return {key: value for key, value in (detail or {}).items() if key != _ACTOR_ACCOUNT_ID}
 
 
-def _source_revision(values: dict[str, Any]) -> str:
+def _source_revision(values: dict[str, Any], *, kind: str | None = None) -> str:
     # Membership and OAuth bindings can change independently of the GitHub source.
+    # For immutable commits, branch membership and lazy diff hydration are derived
+    # metadata and must not alter the commit's canonical revision hash.
     payload = {key: value for key, value in values.items() if key != "author_user_id"}
-    payload["detail"] = _source_detail(values["detail"])
+    detail = _source_detail(values["detail"])
+    if kind == "commit":
+        detail = {k: v for k, v in detail.items() if k not in _COMMIT_MUTABLE_DETAIL_KEYS}
+    payload["detail"] = detail
     occurred_at = values["occurred_at"]
     if occurred_at.tzinfo is None:
         occurred_at = occurred_at.replace(tzinfo=UTC)
@@ -245,7 +265,7 @@ def _upsert(
     if account_id is not None:
         # Keep the marker out of public source snapshots and revision hashes.
         values["detail"][_ACTOR_ACCOUNT_ID] = str(account_id)
-    revision = _source_revision(values)
+    revision = _source_revision(values, kind=kind)
     row = existing.get((kind, external_id))
     if row is None:
         row = GithubActivity(
@@ -268,12 +288,17 @@ def _upsert(
     if not row.deleted:
         same_source = (
             row.revision == revision
-            or _source_revision({key: getattr(row, key) for key in values}) == revision
+            or _source_revision({key: getattr(row, key) for key in values}, kind=kind) == revision
         )
         if same_source:
-            if row.author_user_id != values["author_user_id"] or row.detail != values["detail"]:
+            if (
+                row.author_user_id != values["author_user_id"]
+                or row.detail != values["detail"]
+                or row.revision != revision
+            ):
                 row.author_user_id = values["author_user_id"]
                 row.detail = values["detail"]
+                row.revision = revision
                 row.synced_at = now
             return
     for key, value in values.items():

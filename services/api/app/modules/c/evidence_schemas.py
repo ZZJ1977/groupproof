@@ -137,3 +137,11 @@ class BatchAdoptEvidenceDTO(BaseModel):
 
 class CheckEvidenceSource(DecideEvidence):
     source_id: UUID
+
+
+class AutoCollectEvidenceDTO(BaseModel):
+    github_created: int
+    github_healed: int
+    file_created: int
+    feishu_created: int
+    total_created: int
