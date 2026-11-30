@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.db.models import Course, User
+from app.modules.a.audit import record_audit
 from app.modules.c.governance_common import claim, current_actor, event, finish, history_data, utc
 from app.modules.c.governance_models import (
     CourseCodeRegistry,
@@ -177,6 +178,22 @@ def create_course(session, user, command: CreateCourse, key: str):
         "course.created",
         {"course_id": str(row.id), "actor_id": str(actor.id), "reason": command.reason},
     )
+    record_audit(
+        session,
+        actor=actor,
+        action="course.created",
+        target=("course", row.id),
+        course_id=row.id,
+        before={},
+        after={
+            "status": row.status,
+            "college": row.college,
+            "semester": row.semester,
+            "owner_id": str(row.owner_id),
+            "lock_version": row.lock_version,
+        },
+        reason=command.reason,
+    )
     session.flush()
     return finish(session, request, course_detail(session, row))
 
@@ -252,6 +269,16 @@ def transition_course(session, user, course_id, command: TransitionCourse, key: 
             "reason": command.reason,
             "lock_version": row.lock_version,
         },
+    )
+    record_audit(
+        session,
+        actor=actor,
+        action="course.published" if command.action == "publish" else "course.ended",
+        target=("course", row.id),
+        course_id=row.id,
+        before={"status": before["status"], "lock_version": before["lock_version"]},
+        after={"status": row.status, "lock_version": row.lock_version},
+        reason=command.reason,
     )
     session.flush()
     return finish(session, request, course_detail(session, row))

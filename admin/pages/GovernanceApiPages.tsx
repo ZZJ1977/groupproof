@@ -1,6 +1,6 @@
 "use client";
 
-import { cloneElement, useEffect, useId, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { cloneElement, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, BarChart3, ChevronDown, CircleAlert, Coins, Gauge, KeyRound, Layers3, ListFilter, RefreshCw, Zap } from "lucide-react";
 import { CApiError, createCClient } from "@/shared/daily-inbox/c-client";
@@ -19,7 +19,47 @@ const querySettings = { staleTime: 0, gcTime: 0, retry: false } as const;
 const courseStatuses = { draft: "草稿", active: "已发布", ended: "已结束" } as const;
 const requestStatuses = { pending: "待审批", approved: "已批准", rejected: "已拒绝" } as const;
 const auditRoles = { student: "学生", leader: "组长", teacher: "教师", ta: "助教", admin: "管理员", system: "系统" } as const;
+const auditResults = { success: "成功", failure: "失败", denied: "拒绝" } as const;
 const targetTypes = { user: "用户", course: "课程", project: "项目", task: "任务", evidence: "证据", system: "系统" } as const;
+export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
+  course: "课程",
+  project: "项目",
+  task: "任务",
+  evidence: "正式证据",
+  user: "用户账号",
+  group: "课程小组",
+  project_group: "项目小组",
+  milestone: "里程碑",
+  milestone_deliverable: "里程碑交付物",
+  plan_version: "计划版本",
+  baseline_version: "范围基线",
+  functional_module: "功能模块",
+  requirement: "项目需求",
+  requirement_conflict: "需求冲突",
+  task_suggestion: "AI 任务建议",
+  access_request: "访问申请",
+  access_grant: "临时只读授权",
+  github_repo_link: "GitHub 仓库绑定",
+  feishu_chat_link: "飞书群绑定",
+  feishu_attachment: "飞书附件",
+  course_announcement: "课程公告",
+  course_appeal: "课程申诉",
+  course_folder: "课程资料夹",
+  course_material: "课程资料",
+  course_member: "课程成员",
+  course_join_request: "入课申请",
+  course_staff: "课程助教",
+  group_invitation: "小组邀请",
+  leader_change_request: "换组长申请",
+  membership_change: "成员变动申请",
+  project_material: "项目资料",
+  b_analysis_run: "需求分析任务",
+  system: "系统",
+};
+function describeAuditTargetType(targetType: string): string {
+  const label = AUDIT_TARGET_TYPE_LABELS[targetType];
+  return label ? tr(label) : targetType;
+}
 const usageScenarioDefinitions = [
   { key: "github-analysis", label: "GitHub 仓库提交分析", description: "根据同步代码与需求核对实现状态", feature: "analyze_implementation" },
   { key: "chat-tracking", label: "证据与群聊追踪", description: "群聊记录进入证据流后辅助验收匹配", feature: "match_evidence" },
@@ -285,15 +325,40 @@ function AccessPage() {
 function AuditPanel({ id, close, onDenied }: { id: string; close: () => void; onDenied: (error: CApiError) => void }) {
   const { userId } = useWorkspace();
   const detail = useQuery({ queryKey: ["c-governance-audit", userId, id], queryFn: () => readWithAccessCheck(() => api.auditLog(id), onDenied), ...querySettings });
-  return <Box title="日志详情" action={<button type="button" className={styles.button} onClick={close}>关闭详情</button>}><div className={styles.panelBody}>{detail.isFetching && <p role="status">正在读取日志详情…</p>}<ErrorBox error={detail.error} retry={() => void detail.refetch()} label="重试详情" />{detail.isSuccess && !detail.isFetching && <><p>{detail.data.action} · {detail.data.result} · {formatDateTime(detail.data.occurred_at)}</p><p>{tr("操作人：{0}", { 0: detail.data.actor_id })}</p><p>{tr("目标：{0} / {1}", { 0: detail.data.target_type, 1: detail.data.target_id ?? "系统" })}</p><p>{tr("理由：{0}", { 0: detail.data.reason })}</p><h3>变更前</h3><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(detail.data.before, null, 2)}</pre><h3>变更后</h3><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(detail.data.after, null, 2)}</pre></>}</div></Box>;
+  const item = detail.isSuccess && !detail.isFetching ? detail.data : undefined;
+  const actorDisplay = item?.actor_id ?? tr("系统");
+  const roleDisplay = item?.actor_role ? tr(auditRoles[item.actor_role]) : tr("未记录");
+  return <Box title="日志详情" action={<button type="button" className={styles.button} onClick={close}>关闭详情</button>}><div className={styles.panelBody}>
+    {detail.isFetching && <p role="status">正在读取日志详情…</p>}<ErrorBox error={detail.error} retry={() => void detail.refetch()} label="重试详情" />
+    {item && <>
+      <p>{item.action} · {tr(auditResults[item.result])} · {formatDateTime(item.occurred_at)}</p>
+      <p>{tr("操作人：{0}", { 0: `${actorDisplay} / ${roleDisplay}` })}</p>
+      <p>{tr("目标：{0} / {1}", { 0: describeAuditTargetType(item.target_type), 1: item.target_id ?? tr("系统") })}</p>
+      <p>{tr("理由：{0}", { 0: item.reason ?? tr("未记录") })}</p>
+      <h3>变更前</h3><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(item.before, null, 2)}</pre>
+      <h3>变更后</h3><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(item.after, null, 2)}</pre>
+      {item.metadata_redacted && <small>仅显示可公开的变更字段。</small>}
+    </>}
+  </div></Box>;
 }
 
 function BusinessLogsPage() {
   const { userId } = useWorkspace(); const { query, updateQuery } = useUrlQuery();
   const [denied, setDenied] = useState<CApiError | null>(null);
   function block(error: CApiError) { setDenied(error); if (query.has("log")) updateQuery({ log: null }); }
-  const page = pageNumber(query.get("page")); const resultFilter = choice(query.get("result"), { success: "成功", failure: "失败" });
-  const filters: AuditQuery = { page, page_size: 10, actor_id: selected(query.get("actor")), actor_role: choice(query.get("actor_role"), auditRoles), target_type: choice(query.get("target_type"), targetTypes), target_id: selected(query.get("target_id")), action: query.get("action") || undefined, result: resultFilter, since: isoTime(query.get("since") ?? ""), until: isoTime(query.get("until") ?? "") };
+  const page = pageNumber(query.get("page")); const resultFilter = choice(query.get("result"), auditResults);
+  const rawTargetType = query.get("target_type")?.trim() ?? "";
+  const targetTypeFilter = rawTargetType.length >= 1 && rawTargetType.length <= 60 ? rawTargetType : undefined;
+  const rawTargetId = query.get("target_id")?.trim() ?? "";
+  const targetIdFilter = rawTargetId.length >= 1 && rawTargetId.length <= 120 ? rawTargetId : undefined;
+  const filters: AuditQuery = { page, page_size: 10, actor_id: selected(query.get("actor")), actor_role: choice(query.get("actor_role"), auditRoles), target_type: targetTypeFilter, target_id: targetIdFilter, action: query.get("action") || undefined, result: resultFilter, since: isoTime(query.get("since") ?? ""), until: isoTime(query.get("until") ?? "") };
+  const targetTypeOptions = useMemo(() => {
+    const entries = Object.entries(AUDIT_TARGET_TYPE_LABELS).map(([value]) => [value, describeAuditTargetType(value)] as const);
+    if (filters.target_type && !Object.hasOwn(AUDIT_TARGET_TYPE_LABELS, filters.target_type)) {
+      entries.push([filters.target_type, describeAuditTargetType(filters.target_type)] as const);
+    }
+    return entries;
+  }, [filters.target_type]);
   // Independent actor/page/detail navigation must not remount and erase this draft.
   // Back/Forward or reset still restores the fields when their own URL values change.
   const formKey = JSON.stringify([filters.actor_role, filters.target_type, filters.action, filters.result, filters.since, filters.until]);
@@ -303,12 +368,16 @@ function BusinessLogsPage() {
   return <><Header title="全站业务日志" description="查询全站业务审计服务提供的操作、历史角色、对象与变更摘要；来源未接通时显示不可用。" action={<button className={styles.button} type="button" onClick={() => void list.refetch()}>刷新日志</button>} />
     <UserSelect label="操作人" value={filters.actor_id ?? ""} onUnauthorized={block} onChange={(value) => updateQuery({ actor: value || null, page: null, log: null })} />
     <form key={formKey} className={styles.filters} onSubmit={(event) => { event.preventDefault(); const input = new FormData(event.currentTarget); const targetType = inputValue(input, "target_type"); updateQuery({ action: inputValue(input, "action") || null, actor_role: inputValue(input, "actor_role") || null, target_type: targetType || null, target_id: targetType === (filters.target_type ?? "") ? filters.target_id ?? null : null, result: inputValue(input, "result") || null, since: isoTime(inputValue(input, "since")) || null, until: isoTime(inputValue(input, "until")) || null, page: null, log: null }); }}>
-      <Field label="操作时角色"><select className={styles.select} name="actor_role" aria-label="操作时角色" defaultValue={filters.actor_role ?? ""}><option value="">全部角色</option>{Object.entries(auditRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field><Field label="对象类型"><select className={styles.select} name="target_type" aria-label="对象类型" defaultValue={filters.target_type ?? ""}><option value="">全部对象</option>{Object.entries(targetTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
-      <Field label="操作类型"><input className={styles.input} name="action" maxLength={100} defaultValue={filters.action ?? ""} /></Field><Field label="操作结果"><select className={styles.select} name="result" aria-label="操作结果" defaultValue={resultFilter ?? ""}><option value="">全部</option><option value="success">成功</option><option value="failure">失败</option></select></Field>
+      <Field label="操作时角色"><select className={styles.select} name="actor_role" aria-label="操作时角色" defaultValue={filters.actor_role ?? ""}><option value="">全部角色</option>{Object.entries(auditRoles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field><Field label="对象类型"><select className={styles.select} name="target_type" aria-label="对象类型" defaultValue={filters.target_type ?? ""}><option value="">全部对象</option>{targetTypeOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></Field>
+      <Field label="操作类型"><input className={styles.input} name="action" maxLength={120} defaultValue={filters.action ?? ""} /></Field><Field label="操作结果"><select className={styles.select} name="result" aria-label="操作结果" defaultValue={resultFilter ?? ""}><option value="">全部</option><option value="success">成功</option><option value="failure">失败</option><option value="denied">拒绝</option></select></Field>
       <Field label="开始时间"><input className={styles.input} type="datetime-local" name="since" defaultValue={filters.since ? localTime(filters.since) : ""} /></Field><Field label="结束时间"><input className={styles.input} type="datetime-local" name="until" defaultValue={filters.until ? localTime(filters.until) : ""} /></Field><button className={styles.primaryButton} type="submit">查询日志</button><button className={styles.button} type="button" onClick={(event) => { event.currentTarget.form?.reset(); updateQuery({ actor: null, actor_role: null, target_type: null, target_id: null, action: null, result: null, since: null, until: null, page: null, log: null }); }}>重置</button>
     </form>{list.isFetching && <p role="status">正在读取审计记录…</p>}<ErrorBox error={list.error} retry={() => void list.refetch()} />
     {filters.target_id && <Notice>{tr("当前对象：{0} ", { 0: filters.target_id })}<button className={styles.button} type="button" onClick={() => updateQuery({ target_id: null, page: null, log: null })}>清除对象筛选</button></Notice>}
-    {data && <Box><Table><thead><tr><th>时间</th><th>操作人 / 角色</th><th>操作</th><th>对象</th><th>结果</th><th>理由</th><th>详情</th></tr></thead><tbody>{data.items.map((item) => <tr key={item.id}><td>{formatDateTime(item.occurred_at)}</td><td>{item.actor_id} / {auditRoles[item.actor_role]}</td><td>{item.action}</td><td>{targetTypes[item.target_type]} {item.target_id && <button className={styles.button} type="button" onClick={() => updateQuery({ target_type: item.target_type, target_id: item.target_id, page: null, log: null })}>筛选此对象</button>}</td><td>{item.result === "success" ? "成功" : "失败"}</td><td>{item.reason}</td><td><button className={styles.button} type="button" onClick={() => updateQuery({ log: item.id })}>查看日志</button></td></tr>)}</tbody></Table>{!data.items.length && <Empty />}<Pager page={page} total={data.total} change={(next) => updateQuery({ page: String(next), log: null })} /></Box>}
+    {data && <Box><Table><thead><tr><th>时间</th><th>操作人 / 角色</th><th>操作</th><th>对象</th><th>结果</th><th>理由</th><th>详情</th></tr></thead><tbody>{data.items.map((item) => {
+      const actorText = item.actor_id ?? tr("系统");
+      const roleLabel = item.actor_role ? tr(auditRoles[item.actor_role]) : tr("未记录");
+      return <tr key={item.id}><td>{formatDateTime(item.occurred_at)}</td><td>{actorText} / {roleLabel}</td><td>{item.action}</td><td>{describeAuditTargetType(item.target_type)} {item.target_id && <button className={styles.button} type="button" onClick={() => updateQuery({ target_type: item.target_type, target_id: item.target_id ?? null, page: null, log: null })}>筛选此对象</button>}</td><td><Badge tone={item.result === "success" ? "green" : item.result === "denied" ? "amber" : "red"}>{tr(auditResults[item.result])}</Badge></td><td>{item.reason ?? tr("未记录")}</td><td><button className={styles.button} type="button" onClick={() => updateQuery({ log: item.id })}>查看日志</button></td></tr>;
+    })}</tbody></Table>{!data.items.length && <Empty />}<Pager page={page} total={data.total} change={(next) => updateQuery({ page: String(next), log: null })} /></Box>}
     {id && data && <AuditPanel key={`${userId}:${id}`} id={id} close={() => updateQuery({ log: null })} onDenied={block} />}
   </>;
 }

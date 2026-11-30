@@ -19,7 +19,14 @@ class ReadContract(BaseModel):
 
 
 AuditActorRole = Literal["student", "leader", "teacher", "ta", "admin", "system"]
+AuditResult = Literal["success", "failure", "denied"]
 AuditTargetType = Literal["user", "course", "project", "task", "evidence", "system"]
+
+
+def _coerce_target_id(value):
+    if isinstance(value, UUID):
+        return str(value)
+    return value
 
 
 class AuditFilters(ReadContract):
@@ -27,12 +34,17 @@ class AuditFilters(ReadContract):
     page_size: int = Field(default=10, ge=1, le=100)
     actor_id: UUID | None = None
     actor_role: AuditActorRole | None = None
-    target_type: AuditTargetType | None = None
-    target_id: UUID | None = None
-    action: str | None = Field(default=None, min_length=1, max_length=100)
-    result: Literal["success", "failure"] | None = None
+    target_type: str | None = Field(default=None, min_length=1, max_length=60)
+    target_id: str | None = Field(default=None, min_length=1, max_length=120)
+    action: str | None = Field(default=None, min_length=1, max_length=120)
+    result: AuditResult | None = None
     since: AwareDatetime | None = None
     until: AwareDatetime | None = None
+
+    @field_validator("target_id", mode="before")
+    @classmethod
+    def coerce_target_id(cls, value):
+        return _coerce_target_id(value)
 
     @model_validator(mode="after")
     def ordered_dates(self) -> Self:
@@ -43,16 +55,22 @@ class AuditFilters(ReadContract):
 
 class AuditRecord(ReadContract):
     id: UUID
-    actor_id: UUID
-    actor_role: AuditActorRole
-    action: str = Field(min_length=1, max_length=100)
+    actor_id: UUID | None
+    actor_role: AuditActorRole | None
+    action: str = Field(min_length=1, max_length=120)
     occurred_at: AwareDatetime
-    target_type: AuditTargetType
-    target_id: UUID | None
-    result: Literal["success", "failure"]
-    reason: str = Field(min_length=1, max_length=2000)
+    target_type: str = Field(min_length=1, max_length=60)
+    target_id: str | None = Field(default=None, min_length=1, max_length=120)
+    result: AuditResult
+    reason: str | None = Field(default=None, min_length=1, max_length=2000)
     before: dict[str, JsonValue]
     after: dict[str, JsonValue]
+    metadata_redacted: bool = False
+
+    @field_validator("target_id", mode="before")
+    @classmethod
+    def coerce_target_id(cls, value):
+        return _coerce_target_id(value)
 
     @field_validator("before", "after")
     @classmethod
