@@ -3828,27 +3828,41 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "maxLength": 100,
+            "maxLength": 120,
             "minLength": 1,
             "title": "Action",
             "type": "string"
           },
           "actor_id": {
-            "format": "uuid",
-            "title": "Actor Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Id"
           },
           "actor_role": {
-            "enum": [
-              "student",
-              "leader",
-              "teacher",
-              "ta",
-              "admin",
-              "system"
+            "anyOf": [
+              {
+                "enum": [
+                  "student",
+                  "leader",
+                  "teacher",
+                  "ta",
+                  "admin",
+                  "system"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "Actor Role",
-            "type": "string"
+            "title": "Actor Role"
           },
           "after": {
             "additionalProperties": {
@@ -3869,21 +3883,34 @@
             "title": "Id",
             "type": "string"
           },
+          "metadata_redacted": {
+            "default": false,
+            "title": "Metadata Redacted",
+            "type": "boolean"
+          },
           "occurred_at": {
             "format": "date-time",
             "title": "Occurred At",
             "type": "string"
           },
           "reason": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "result": {
             "enum": [
               "success",
-              "failure"
+              "failure",
+              "denied"
             ],
             "title": "Result",
             "type": "string"
@@ -3891,7 +3918,8 @@
           "target_id": {
             "anyOf": [
               {
-                "format": "uuid",
+                "maxLength": 120,
+                "minLength": 1,
                 "type": "string"
               },
               {
@@ -3901,14 +3929,8 @@
             "title": "Target Id"
           },
           "target_type": {
-            "enum": [
-              "user",
-              "course",
-              "project",
-              "task",
-              "evidence",
-              "system"
-            ],
+            "maxLength": 60,
+            "minLength": 1,
             "title": "Target Type",
             "type": "string"
           }
@@ -3920,9 +3942,7 @@
           "action",
           "occurred_at",
           "target_type",
-          "target_id",
           "result",
-          "reason",
           "before",
           "after"
         ],
@@ -20768,14 +20788,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "user",
-                    "course",
-                    "project",
-                    "task",
-                    "evidence",
-                    "system"
-                  ],
+                  "maxLength": 60,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -20792,7 +20806,8 @@
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
+                  "maxLength": 120,
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -20809,7 +20824,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 100,
+                  "maxLength": 120,
                   "minLength": 1,
                   "type": "string"
                 },
@@ -20829,7 +20844,8 @@
                 {
                   "enum": [
                     "success",
-                    "failure"
+                    "failure",
+                    "denied"
                   ],
                   "type": "string"
                 },

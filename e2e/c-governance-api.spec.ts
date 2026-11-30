@@ -11,7 +11,8 @@ const logId = "00000000-0000-0000-0000-000000000706";
 const teacher: Schema["AdminUserDTO"] = { id: teacherId, name: "服务端教师", email: "teacher@example.edu", email_verified: true, global_role: "teacher", status: "active", username: "teacher", student_id: null, college: "软件学院" };
 const course: Schema["CourseDetailDTO"] = { id: courseId, code: "CANONICAL101", name: "服务器课程", college: "软件学院", semester: "2027春", owner_id: teacherId, status: "draft", grouping_mode: "free", min_group_size: 2, max_group_size: 6, formation_deadline: "2027-01-01T00:00:00Z", project_deadline: "2027-06-01T00:00:00Z", lock_version: 0, invite_code: null, invite_revoked_at: null, history: [] };
 const access: Schema["AccessRequestDetailDTO"] = { id: requestId, applicant_id: applicantId, reason: "核对范围内的任务实现", scope: { project_id: projectId, resource_type: "project", resource_id: projectId, operation: "read" }, status: "pending", lock_version: 0, requested_expires_at: "2027-12-01T00:00:00Z", approved_expires_at: null, approval_expired: false, authorization_receipt: null, authorization_state: "not_activated", history: [], created_at: "2026-10-12T00:00:00Z" };
-const audit: Schema["AuditRecord"] = { id: logId, actor_id: teacherId, actor_role: "teacher", action: "course.publish", result: "success", occurred_at: "2026-10-12T00:00:00Z", target_type: "course", target_id: courseId, reason: "可追溯发布理由", before: { status: "draft" }, after: { status: "<img src=x onerror=alert(1)>" } };
+const auditReason = "可追溯发布理由";
+const audit: Schema["AuditRecord"] = { id: logId, actor_id: teacherId, actor_role: "teacher", action: "course.publish", result: "success", occurred_at: "2026-10-12T00:00:00Z", target_type: "course", target_id: courseId, reason: auditReason, before: { status: "draft" }, after: { status: "<img src=x onerror=alert(1)>" }, metadata_redacted: false };
 const counts = { unpriced_requests: 0, incomplete_token_records: 0, requests: 3, succeeded: 2, failed: 1, input_tokens: 140, output_tokens: 70, cost_by_currency: { USD: "0.030000", CNY: "0.100000" } };
 const usage: Schema["UsageSummaryDTO"] = { ...counts, days: 7, since: "2026-10-06T00:00:00Z", until: "2026-10-12T12:00:00Z", source_snapshot_id: "fixture-real-contract", daily: [{ ...counts, date: "2026-10-12" }], by_feature: [{ ...counts, key: "review" }], by_model: [{ ...counts, key: "fixture-model" }], aggregation_scope: "显式 API 测试样本，不代表生产用量" };
 const envelope = (data: unknown) => ({ data, meta: { request_id: "governance-fixture" } });
@@ -404,7 +405,7 @@ test("C7 an audit directory denial clears the selected user, records and open de
   allowed = false; await page.getByLabel("操作人搜索", { exact: true }).fill("重新查询");
   await expect(page.locator("main").getByRole("alert")).toContainText("无权");
   await expect(picker).toHaveCount(0);
-  await expect(page.locator("main")).not.toContainText(audit.reason);
+  await expect(page.locator("main")).not.toContainText(auditReason);
   await expect(page).not.toHaveURL(/log=/);
   allowed = true;
   await page.getByRole("button", { name: "重新验证管理权限" }).click();
@@ -417,10 +418,10 @@ test("C7 an audit detail denial clears its parent list", async ({ page }) => {
   await page.route(/\/api\/v1\/admin\/audit-logs(?:\?.*)?$/, (route) => route.fulfill({ json: envelope({ items: [audit], total: 1, page: 1, page_size: 10 }) }));
   await page.route(`**/api/v1/admin/audit-logs/${logId}`, (route) => route.fulfill({ status: 403, json: failure("ADMIN_REQUIRED") }));
   await page.goto("/admin/logs?source=business");
-  await expect(page.locator("main")).toContainText(audit.reason);
+  await expect(page.locator("main")).toContainText(auditReason);
   await page.getByRole("button", { name: "查看日志" }).click();
   await expect(page.locator("main").getByRole("alert")).toContainText("无权");
-  await expect(page.locator("main")).not.toContainText(audit.reason);
+  await expect(page.locator("main")).not.toContainText(auditReason);
   await expect(page).not.toHaveURL(/log=/);
 });
 

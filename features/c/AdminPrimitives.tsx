@@ -766,7 +766,7 @@ export function describeAuditAction(action: string): { category: string; label: 
   return { category: tr("业务操作"), label: action };
 }
 
-const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
+export const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   course: "课程",
   project: "项目",
   task: "任务",
