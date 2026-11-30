@@ -22,6 +22,7 @@ import { projectRequest } from "@/shared/lib/integration-request";
 import { bPlanningApi } from "@/student/api/b-planning";
 import { bProjectsApi, type BProjectOverview, type BProjectSetup } from "@/student/api/b-projects";
 import { bRequirementsApi } from "@/student/api/b-requirements";
+import { UnifiedPlanningConfirmPanel } from "@/student/projects/UnifiedPlanningConfirmPanel";
 import { buildSetupCards, type SetupCard, type SetupCardId } from "@/student/ux/student-workspace";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { queryPolicy, secondary } from "@/shared/lib/b-ui";
@@ -95,6 +96,11 @@ export function ProjectSetupCenter({
     queryFn: () => bPlanningApi.plan(projectId),
     ...queryPolicy,
   });
+  const unified = useQuery({
+    queryKey: ["b-unified-planning", userId, projectId],
+    queryFn: () => bPlanningApi.getUnifiedStatus(projectId),
+    ...queryPolicy,
+  });
   const repos = useQuery({
     queryKey: ["project-integration-repos", userId, projectId],
     queryFn: ({ signal }) => projectRequest<unknown[]>(`/api/v1/a/projects/${projectId}/github/repos`, { signal }),
@@ -120,9 +126,12 @@ export function ProjectSetupCenter({
     requirementCount: board.data?.requirements.filter((row) => !row.excluded).length ?? 0,
     moduleCount: board.data?.modules.length ?? 0,
     unresolvedConflictCount: board.data?.open_conflicts ?? 0,
-    baselineStarted: overview.setup_status === "pending_confirmation" || overview.setup_status === "frozen",
-    baselineFrozen: overview.setup_status === "frozen",
-    hasPlan: Boolean(plan.data?.tasks.length),
+    baselineStarted:
+      unified.data
+        ? unified.data.state === "pending_confirmation" || unified.data.state === "frozen"
+        : overview.setup_status === "pending_confirmation" || overview.setup_status === "frozen",
+    baselineFrozen: unified.data ? unified.data.state === "frozen" : overview.setup_status === "frozen",
+    hasPlan: Boolean(unified.data ? unified.data.counts.tasks > 0 : plan.data?.tasks.length),
     githubAvailable: !repos.isError,
     feishuAvailable: !chats.isError,
   });
@@ -272,9 +281,30 @@ export function ProjectSetupCenter({
           </p>
         </div>
         <StatusBadge
-          tone={overview.course_id && overview.setup_status !== "frozen" ? "amber" : "green"}
-          label={overview.course_id && overview.setup_status !== "frozen" ? tr("课程要求待完善") : tr("可开始协作")}
+          tone={
+            unified.data
+              ? unified.data.can_start_execution
+                ? "green"
+                : "amber"
+              : overview.course_id && overview.setup_status !== "frozen"
+                ? "amber"
+                : "green"
+          }
+          label={
+            unified.data
+              ? unified.data.can_start_execution
+                ? tr("规划已生效 · 可直接开工")
+                : unified.data.state === "pending_confirmation"
+                  ? tr("待团队确认")
+                  : tr("规划草稿中")
+              : overview.course_id && overview.setup_status !== "frozen"
+                ? tr("课程要求待完善")
+                : tr("可开始协作")
+          }
         />
+      </div>
+      <div className="mb-4 rounded-2xl border border-slate-200/85 bg-white p-4 shadow-xs">
+        <UnifiedPlanningConfirmPanel projectId={projectId} variant="compact" showScopeEditor={false} />
       </div>
       <div className="gp-setup-card-grid">
         {cards.map((card) => {

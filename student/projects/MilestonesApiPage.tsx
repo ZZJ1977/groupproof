@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, History, Plus } from "lucide-react";
+import { ArrowRight, CalendarClock, CheckCircle2, ChevronDown, ChevronRight, History, PenLine, Plus, Sparkles, Trash2 } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, StatusBadge } from "@/shared/components/common";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/components/ui/dialog";
 import { BApiError } from "@/student/api/b-client";
 import { bMilestonesApi, type BDeliverable, type BMilestone, type BMilestoneDetail, type BMilestoneMissing } from "@/student/api/b-milestones";
+import { bProjectsApi } from "@/student/api/b-projects";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, dateOnly, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
@@ -14,6 +17,344 @@ import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning"; text: string; items?: string[] } | undefined;
+
+type EditableMilestone = Pick<BMilestone, "id" | "title" | "description" | "deadline" | "status">;
+
+function parseDeliverables(raw: string): string[] {
+  return raw
+    .split(/[\n,，]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function toDeadlineIso(dateStr: string): string {
+  return new Date(`${dateStr}T23:59:00`).toISOString();
+}
+
+function CreateMilestoneDialog({
+  open,
+  onOpenChange,
+  projectId,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projectId: string;
+  onCreated: (title: string) => void;
+}) {
+  const tr = useUiText();
+  const errorText = useBErrorMessage();
+  const { userId } = useWorkspace();
+  const client = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [deliverablesText, setDeliverablesText] = useState("");
+
+  useEffect(() => {
+    if (!open) {
+      setTitle("");
+      setDescription("");
+      setDeadline("");
+      setDeliverablesText("");
+    }
+  }, [open]);
+
+  const create = useMutation({
+    mutationFn: () => {
+      const deliverables = parseDeliverables(deliverablesText);
+      return bMilestonesApi.createMilestone(projectId, {
+        title: title.trim(),
+        description: description.trim() || undefined,
+        deadline: toDeadlineIso(deadline),
+        deliverables: deliverables.length > 0 ? deliverables : undefined,
+      });
+    },
+    onSuccess: (created) => {
+      for (const name of ["b-milestones", "b-unified-planning", "b-project-overview", "b-plan"]) {
+        void client.invalidateQueries({ queryKey: [name, userId, projectId] });
+      }
+      onOpenChange(false);
+      onCreated(created.title);
+    },
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(92vw,480px)] rounded-2xl border-slate-200/90 p-6 shadow-xl">
+        <DialogHeader className="mb-3">
+          <DialogTitle className="text-base font-bold text-slate-900">{tr("新建里程碑")}</DialogTitle>
+          <DialogDescription className="text-xs text-slate-500">
+            {tr("设置阶段目标、截止日期和预期交付物，后续可在任务规划中关联任务。")}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (title.trim() && deadline && !create.isPending) create.mutate();
+          }}
+        >
+          <div>
+            <label className={label} htmlFor="ms-create-title">{tr("里程碑名称")}</label>
+            <input
+              id="ms-create-title"
+              className={input}
+              maxLength={200}
+              required
+              placeholder={tr("例如：中期原型评审")}
+              value={title}
+              disabled={create.isPending}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="ms-create-deadline">{tr("截止日期")}</label>
+            <input
+              id="ms-create-deadline"
+              type="date"
+              className={input}
+              required
+              value={deadline}
+              disabled={create.isPending}
+              onChange={(e) => setDeadline(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="ms-create-desc">{tr("说明（可选）")}</label>
+            <textarea
+              id="ms-create-desc"
+              className={input}
+              rows={2}
+              maxLength={2000}
+              placeholder={tr("补充阶段验收重点或目标")}
+              value={description}
+              disabled={create.isPending}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="ms-create-deliverables">{tr("交付物清单（可选，逗号或换行分隔）")}</label>
+            <textarea
+              id="ms-create-deliverables"
+              className={input}
+              rows={2}
+              maxLength={2000}
+              placeholder={tr("例如：需求规格书、可运行 Demo、答辩 PPT")}
+              value={deliverablesText}
+              disabled={create.isPending}
+              onChange={(e) => setDeliverablesText(e.target.value)}
+            />
+          </div>
+          {create.isError && (
+            <div role="alert">
+              <Feedback tone="error">{errorText(create.error)}</Feedback>
+            </div>
+          )}
+          <DialogFooter className="mt-4 border-t border-slate-100 pt-3">
+            <button type="button" className={secondary} disabled={create.isPending} onClick={() => onOpenChange(false)}>
+              {tr("取消")}
+            </button>
+            <button type="submit" className={button} disabled={create.isPending || !title.trim() || !deadline}>
+              {create.isPending ? tr("正在创建…") : tr("创建里程碑")}
+            </button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditMilestoneDialog({
+  milestone,
+  onOpenChange,
+  projectId,
+  onUpdated,
+}: {
+  milestone: EditableMilestone | null;
+  onOpenChange: (open: boolean) => void;
+  projectId: string;
+  onUpdated: (data: BMilestoneDetail) => void;
+}) {
+  const tr = useUiText();
+  const errorText = useBErrorMessage();
+  const { userId } = useWorkspace();
+  const client = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [reason, setReason] = useState("");
+
+  useEffect(() => {
+    if (milestone) {
+      setTitle(milestone.title);
+      setDescription(milestone.description ?? "");
+      setDeadline(milestone.deadline ? milestone.deadline.slice(0, 10) : "");
+      setReason("");
+    }
+  }, [milestone]);
+
+  const update = useMutation({
+    mutationFn: () =>
+      bMilestonesApi.updateMilestone(projectId, milestone!.id, {
+        title: title.trim(),
+        description: description.trim() || undefined,
+        deadline: deadline ? toDeadlineIso(deadline) : undefined,
+        reason: reason.trim() || undefined,
+      }),
+    onSuccess: (updated) => {
+      for (const name of ["b-milestones", "b-unified-planning", "b-project-overview", "b-plan"]) {
+        void client.invalidateQueries({ queryKey: [name, userId, projectId] });
+      }
+      void client.invalidateQueries({ queryKey: ["b-milestone", userId, projectId, updated.id] });
+      onOpenChange(false);
+      onUpdated(updated);
+    },
+  });
+
+  return (
+    <Dialog open={Boolean(milestone)} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(92vw,480px)] rounded-2xl border-slate-200/90 p-6 shadow-xl">
+        <DialogHeader className="mb-3">
+          <DialogTitle className="text-base font-bold text-slate-900">{tr("编辑里程碑")}</DialogTitle>
+          <DialogDescription className="text-xs text-slate-500">
+            {tr("更新里程碑名称、说明或截止日期。")}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (milestone && title.trim() && !update.isPending) update.mutate();
+          }}
+        >
+          <div>
+            <label className={label} htmlFor="ms-edit-title">{tr("里程碑名称")}</label>
+            <input
+              id="ms-edit-title"
+              className={input}
+              maxLength={200}
+              required
+              value={title}
+              disabled={update.isPending}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="ms-edit-deadline">{tr("截止日期")}</label>
+            <input
+              id="ms-edit-deadline"
+              type="date"
+              className={input}
+              required
+              value={deadline}
+              disabled={update.isPending}
+              onChange={(e) => setDeadline(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="ms-edit-desc">{tr("说明（可选）")}</label>
+            <textarea
+              id="ms-edit-desc"
+              className={input}
+              rows={2}
+              maxLength={2000}
+              value={description}
+              disabled={update.isPending}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className={label} htmlFor="ms-edit-reason">{tr("修改原因（可选）")}</label>
+            <input
+              id="ms-edit-reason"
+              className={input}
+              maxLength={500}
+              placeholder={tr("变更截止日期时可填写说明")}
+              value={reason}
+              disabled={update.isPending}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </div>
+          {update.isError && (
+            <div role="alert">
+              <Feedback tone="error">{errorText(update.error)}</Feedback>
+            </div>
+          )}
+          <DialogFooter className="mt-4 border-t border-slate-100 pt-3">
+            <button type="button" className={secondary} disabled={update.isPending} onClick={() => onOpenChange(false)}>
+              {tr("取消")}
+            </button>
+            <button type="submit" className={button} disabled={update.isPending || !title.trim() || !deadline}>
+              {update.isPending ? tr("正在保存…") : tr("保存修改")}
+            </button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DeleteMilestoneDialog({
+  milestone,
+  onOpenChange,
+  projectId,
+  onDeleted,
+}: {
+  milestone: EditableMilestone | null;
+  onOpenChange: (open: boolean) => void;
+  projectId: string;
+  onDeleted: (title: string) => void;
+}) {
+  const tr = useUiText();
+  const errorText = useBErrorMessage();
+  const { userId } = useWorkspace();
+  const client = useQueryClient();
+
+  const remove = useMutation({
+    mutationFn: () => bMilestonesApi.deleteMilestone(projectId, milestone!.id),
+    onSuccess: () => {
+      const deletedTitle = milestone?.title ?? "";
+      for (const name of ["b-milestones", "b-unified-planning", "b-project-overview", "b-plan"]) {
+        void client.invalidateQueries({ queryKey: [name, userId, projectId] });
+      }
+      onOpenChange(false);
+      onDeleted(deletedTitle);
+    },
+  });
+
+  return (
+    <Dialog open={Boolean(milestone)} onOpenChange={onOpenChange}>
+      <DialogContent className="w-[min(92vw,420px)] rounded-2xl border-slate-200/90 p-6 shadow-xl">
+        <DialogHeader className="mb-3">
+          <DialogTitle className="text-base font-bold text-slate-900">{tr("确认删除里程碑")}</DialogTitle>
+          <DialogDescription className="text-xs text-slate-500">
+            {tr("确定删除里程碑「{0}」吗？删除后将解除其与任务的关联，且无法恢复。", { 0: milestone?.title ?? "" })}
+          </DialogDescription>
+        </DialogHeader>
+        {remove.isError && (
+          <div role="alert" className="mb-3">
+            <Feedback tone="error">{errorText(remove.error)}</Feedback>
+          </div>
+        )}
+        <DialogFooter className="mt-3 border-t border-slate-100 pt-3">
+          <button type="button" className={secondary} disabled={remove.isPending} onClick={() => onOpenChange(false)}>
+            {tr("取消")}
+          </button>
+          <button
+            type="button"
+            disabled={remove.isPending}
+            onClick={() => remove.mutate()}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3.5 text-xs font-semibold text-white shadow-xs transition hover:bg-rose-700 disabled:opacity-50"
+          >
+            <Trash2 size={13} />
+            {remove.isPending ? tr("正在删除…") : tr("确认删除")}
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 const statusLabel: Record<string, string> = { not_started: "未开始", in_progress: "进行中", completed: "已交付", at_risk: "有风险" };
 const taskStatus: Record<string, string> = { not_started: "未开始", in_progress: "进行中", pending_submission: "待提交", pending_verification: "待验收", completed: "已完成" };
@@ -73,14 +414,21 @@ function Badge({ m }: { m: BMilestone }) {
     : <StatusBadge tone={m.status === "completed" ? "green" : m.status === "in_progress" ? "blue" : "gray"} label={tr(statusLabel[m.status]) ?? m.status} />;
 }
 
-/** Page 18 (B7-01): milestones with live progress from linked tasks. */
+/** Page 18 (B7-01): milestones with live progress from linked tasks and manual CRUD. */
 export function MilestonesApiPage({ projectId }: { projectId: string }) {
   const tr = useUiText();
   const errorText = useBErrorMessage();
   const { userId } = useWorkspace();
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<EditableMilestone | null>(null);
+  const [deleting, setDeleting] = useState<EditableMilestone | null>(null);
+  const [notice, setNotice] = useState<Notice>();
   const list = useQuery({ queryKey: ["b-milestones", userId, projectId], queryFn: () => bMilestonesApi.list(projectId), ...queryPolicy });
+  const overview = useQuery({ queryKey: ["b-project-overview", userId, projectId], queryFn: () => bProjectsApi.overview(projectId), ...queryPolicy });
   const items = list.data?.items ?? [];
+  const canLead = Boolean(list.data?.can_lead);
+  const canEdit = overview.data ? overview.data.can_edit : true;
   const withProgress = items.filter((m) => m.progress_percent !== null);
   const avgProgress = withProgress.length > 0 ? Math.round(withProgress.reduce((s, m) => s + (m.progress_percent ?? 0), 0) / withProgress.length) : 0;
   const doneCount = items.filter((m) => m.status === "completed").length;
@@ -90,6 +438,35 @@ export function MilestonesApiPage({ projectId }: { projectId: string }) {
   return <div className="space-y-3">
     <PageHeader
       title={tr("里程碑")}
+      actions={
+        canEdit ? (
+          <button type="button" className={button} onClick={() => setCreateOpen(true)}>
+            <Plus size={14} />
+            {tr("+ 新建里程碑")}
+          </button>
+        ) : undefined
+      }
+    />
+
+    {notice && <Feedback tone={notice.tone}>{notice.text}</Feedback>}
+
+    <CreateMilestoneDialog
+      open={createOpen}
+      onOpenChange={setCreateOpen}
+      projectId={projectId}
+      onCreated={(title) => setNotice({ tone: "success", text: tr("已创建里程碑「{0}」。", { 0: title }) })}
+    />
+    <EditMilestoneDialog
+      milestone={editing}
+      onOpenChange={(open) => { if (!open) setEditing(null); }}
+      projectId={projectId}
+      onUpdated={(updated) => setNotice({ tone: "success", text: tr("已更新里程碑「{0}」。", { 0: updated.title }) })}
+    />
+    <DeleteMilestoneDialog
+      milestone={deleting}
+      onOpenChange={(open) => { if (!open) setDeleting(null); }}
+      projectId={projectId}
+      onDeleted={(title) => setNotice({ tone: "success", text: tr("已删除里程碑「{0}」。", { 0: title }) })}
     />
 
     {items.length > 0 && (
@@ -126,11 +503,31 @@ export function MilestonesApiPage({ projectId }: { projectId: string }) {
       ) : list.isError ? (
         <Feedback tone="error">{errorText(list.error)}</Feedback>
       ) : list.data.items.length === 0 ? (
-        <div className={`${cardClass} p-6`}><EmptyState title={tr("还没有里程碑")} description={tr("里程碑在项目设置里创建后会显示在这里。")} /></div>
+        <div className={`${cardClass} p-6`}>
+          <EmptyState
+            title={tr("还没有里程碑")}
+            description={tr("可以直接手动新建里程碑，或前往需求页用 AI 一键生成需求、任务与里程碑草案。")}
+            action={
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {canEdit && (
+                  <button type="button" className={button} onClick={() => setCreateOpen(true)}>
+                    <Plus size={14} />
+                    {tr("+ 新建里程碑")}
+                  </button>
+                )}
+                <Link href={`/projects/${encodeURIComponent(projectId)}/requirements`} className={secondary}>
+                  <Sparkles size={14} />
+                  {tr("前往需求页 AI 生成")}
+                </Link>
+              </div>
+            }
+          />
+        </div>
       ) : (
         <div className="grid items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3">
           {list.data.items.map((m) => {
             const isExpanded = expandedId === m.id;
+            const isCompleted = m.status === "completed";
             return (
               <article
                 key={m.id}
@@ -167,6 +564,26 @@ export function MilestonesApiPage({ projectId }: { projectId: string }) {
                           {isExpanded ? tr("收起") : tr("说明")}
                         </button>
                       )}
+                      {canEdit && !isCompleted && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-0.5 text-[11px] text-slate-600 hover:text-slate-900"
+                          onClick={() => setEditing(m)}
+                        >
+                          <PenLine size={11} />
+                          {tr("编辑")}
+                        </button>
+                      )}
+                      {canLead && !isCompleted && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-0.5 text-[11px] text-rose-600 hover:text-rose-800"
+                          onClick={() => setDeleting(m)}
+                        >
+                          <Trash2 size={11} />
+                          {tr("删除")}
+                        </button>
+                      )}
                       <Link className="inline-flex items-center gap-0.5 text-[11px] font-medium text-sky-700 hover:underline" href={m.href}>
                         {tr("详情")}<ArrowRight size={11} />
                       </Link>
@@ -195,9 +612,10 @@ function missingItems(error: unknown, tr: ReturnType<typeof useUiText>): string[
   ];
 }
 
-/** Page 19 (B7-01 ~ B7-04): one milestone; deliverables, stage completion, rescheduling. */
+/** Page 19 (B7-01 ~ B7-04): one milestone; deliverables, stage completion, edit/delete, rescheduling. */
 export function MilestoneDetailApiPage({ projectId, milestoneId }: { projectId: string; milestoneId: string }) {
   const tr = useUiText();
+  const router = useRouter();
   const errorText = useBErrorMessage();
   const { userId } = useWorkspace();
   const client = useQueryClient();
@@ -207,8 +625,11 @@ export function MilestoneDetailApiPage({ projectId, milestoneId }: { projectId: 
   const [history, setHistory] = useState<string | null>(null);
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const key = ["b-milestone", userId, projectId, milestoneId];
   const detail = useQuery({ queryKey: key, queryFn: () => bMilestonesApi.detail(projectId, milestoneId), ...queryPolicy });
+  const overview = useQuery({ queryKey: ["b-project-overview", userId, projectId], queryFn: () => bProjectsApi.overview(projectId), ...queryPolicy });
 
   const settle = (data?: BMilestoneDetail) => {
     if (data) client.setQueryData(key, data);
@@ -241,13 +662,53 @@ export function MilestoneDetailApiPage({ projectId, milestoneId }: { projectId: 
   if (detail.isError) return <Feedback tone="error">{errorText(detail.error)}</Feedback>;
   const m = detail.data;
   const locked = m.status === "completed";
+  const canEdit = overview.data ? overview.data.can_edit : true;
   const busy = add.isPending || check.isPending || complete.isPending || reschedule.isPending;
 
   return <div className="space-y-3.5">
     <PageHeader
       title={m.title}
       description={tr("截止 {0}{1}", { 0: dateOnly(m.deadline, tr("未设置")), 1: m.description ? ` · ${m.description}` : "" })}
-      actions={<div className="flex items-center gap-2"><Badge m={m} /><Link href={`/projects/${projectId}/milestones`} className={secondary}>{tr("全部里程碑")}</Link></div>}
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge m={m} />
+          {canEdit && !locked && (
+            <button type="button" className={secondary} onClick={() => setEditOpen(true)}>
+              <PenLine size={13} />
+              {tr("编辑")}
+            </button>
+          )}
+          {m.can_lead && !locked && (
+            <button
+              type="button"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-xs font-medium text-rose-700 transition hover:bg-rose-50"
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Trash2 size={13} />
+              {tr("删除")}
+            </button>
+          )}
+          <Link href={`/projects/${projectId}/milestones`} className={secondary}>{tr("全部里程碑")}</Link>
+        </div>
+      }
+    />
+
+    <EditMilestoneDialog
+      milestone={editOpen ? m : null}
+      onOpenChange={setEditOpen}
+      projectId={projectId}
+      onUpdated={(updated) => {
+        setNotice({ tone: "success", text: tr("已更新里程碑「{0}」。", { 0: updated.title }) });
+        settle(updated);
+      }}
+    />
+    <DeleteMilestoneDialog
+      milestone={deleteOpen ? m : null}
+      onOpenChange={setDeleteOpen}
+      projectId={projectId}
+      onDeleted={() => {
+        router.push(`/projects/${encodeURIComponent(projectId)}/milestones`);
+      }}
     />
 
     {notice && (

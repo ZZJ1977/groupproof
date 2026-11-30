@@ -37,10 +37,52 @@ export type BSuggestion = {
 };
 export type BSuggestionBatch = { created: number; duplicates: number; uncovered_requirement_ids: string[]; is_placeholder: boolean; suggestions: BSuggestion[] };
 
+export interface UnifiedConfirmationMember {
+  member_id: string;
+  user_id: string;
+  display_name: string;
+  role: string;
+  task_count: number;
+  required: boolean;
+  status: "confirmed" | "pending" | "stale" | "exempt";
+  confirmed_at: string | null;
+}
+
+export interface UnifiedPlanningStatus {
+  state: "draft" | "pending_confirmation" | "frozen";
+  baseline_status: string;
+  plan_status: string;
+  counts: {
+    modules: number;
+    requirements: number;
+    open_conflicts: number;
+    milestones: number;
+    tasks: number;
+    root_weight_sum: number;
+  };
+  issues: { code: string; message: string }[];
+  can_submit: boolean;
+  can_confirm: boolean;
+  can_force_freeze: boolean;
+  can_start_execution: boolean;
+  force_frozen: boolean;
+  force_freeze_reason: string | null;
+  confirmations: UnifiedConfirmationMember[];
+}
+
 const id = encodeURIComponent;
 const p = (projectId: string, suffix: string) => `/api/v1/projects/${id(projectId)}/plan${suffix}`;
+const planningBase = (projectId: string, suffix: string) => `/api/v1/projects/${id(projectId)}/planning${suffix}`;
 export const bPlanningApi = {
   plan: (projectId: string) => bRequest<BPlan>({ path: p(projectId, "") }),
+  rebalanceWeights: (projectId: string) => bRequest<BPlan>({ method: "POST", path: p(projectId, "/rebalance-weights") }),
+  getUnifiedStatus: (projectId: string) => bRequest<UnifiedPlanningStatus>({ path: planningBase(projectId, "/unified-status") }),
+  submitUnifiedPlanning: (projectId: string, body: { auto_rebalance?: boolean; force_freeze?: boolean; reason?: string } = {}) =>
+    bRequest<UnifiedPlanningStatus>({ method: "POST", path: planningBase(projectId, "/submit"), body }),
+  confirmUnifiedPlanning: (projectId: string) =>
+    bRequest<UnifiedPlanningStatus>({ method: "POST", path: planningBase(projectId, "/confirm"), body: {} }),
+  forceFreezeUnifiedPlanning: (projectId: string, reason: string) =>
+    bRequest<UnifiedPlanningStatus>({ method: "POST", path: planningBase(projectId, "/force-freeze"), body: { reason } }),
   createTask: (projectId: string, body: BTaskInput) => bRequest<BPlanTask>({ method: "POST", path: p(projectId, "/tasks"), body }),
   updateTask: (projectId: string, task: BPlanTask, body: BTaskInput) =>
     bRequest<BPlanTask>({ method: "PUT", path: p(projectId, `/tasks/${id(task.id)}`), body: { ...body, expected_version: task.content_version } }),

@@ -10,6 +10,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { newIdempotencyKey } from "@/student/api/b-client";
 import { bCoursesApi } from "@/student/api/b-courses";
 import { bProjectsApi } from "@/student/api/b-projects";
+import {
+  INITIAL_MATERIALS_EMPTY,
+  InitialMaterialsSection,
+  runPostCreateMaterialsFlow,
+  type InitialMaterialsValue,
+} from "@/student/projects/InitialMaterialsSection";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, secondary } from "@/shared/lib/b-ui";
 import { useUiText } from "@/shared/i18n/use-ui-text";
@@ -30,6 +36,8 @@ export function CreateProjectModal({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [name, setName] = useState("");
   const [selectedTarget, setSelectedTarget] = useState("");
+  const [materials, setMaterials] = useState<InitialMaterialsValue>(INITIAL_MATERIALS_EMPTY);
+  const [stage, setStage] = useState<"creating" | "uploading" | "generating">("creating");
   const [idempotencyKey, setIdempotencyKey] = useState(newIdempotencyKey);
 
   const isStudentRole = role !== "teacher" && role !== "admin";
@@ -45,6 +53,7 @@ export function CreateProjectModal({
 
   const create = useMutation({
     mutationFn: async () => {
+      setStage("creating");
       const created = await bProjectsApi.createPersonal({ name: name.trim() }, idempotencyKey);
       if (selectedTarget) {
         const [courseId, groupId] = selectedTarget.split("::");
@@ -55,9 +64,10 @@ export function CreateProjectModal({
           });
         }
       }
-      return created;
+      const postFlow = await runPostCreateMaterialsFlow(created.project_id, materials, setStage);
+      return { created, postFlow };
     },
-    onSuccess: async (created) => {
+    onSuccess: async ({ created, postFlow }) => {
       await Promise.all([
         cache.invalidateQueries({ queryKey: ["c-home-summary"] }),
         cache.invalidateQueries({ queryKey: ["b-my-courses"] }),
@@ -67,7 +77,13 @@ export function CreateProjectModal({
         cache.invalidateQueries({ queryKey: ["b-teacher-group"] }),
       ]);
       onOpenChange(false);
-      router.push(`/projects/${encodeURIComponent(created.project_id)}`);
+      const pid = encodeURIComponent(created.project_id);
+      if (postFlow.hadMaterials) {
+        const qs = postFlow.initCode ? `?init=${encodeURIComponent(postFlow.initCode)}` : "";
+        router.push(`/projects/${pid}/requirements${qs}`);
+      } else {
+        router.push(`/projects/${pid}`);
+      }
     },
     onError: () => {
       setIdempotencyKey(newIdempotencyKey());
@@ -78,6 +94,8 @@ export function CreateProjectModal({
     if (!open) {
       setName("");
       setSelectedTarget("");
+      setMaterials(INITIAL_MATERIALS_EMPTY);
+      setStage("creating");
       create.reset();
       setIdempotencyKey(newIdempotencyKey());
       return;
@@ -98,7 +116,7 @@ export function CreateProjectModal({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="w-[min(92vw,440px)] rounded-2xl border-slate-200/90 p-6 shadow-xl"
+        className="w-[min(92vw,500px)] max-h-[90vh] overflow-y-auto rounded-2xl border-slate-200/90 p-6 shadow-xl"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
           inputRef.current?.focus();
@@ -161,6 +179,13 @@ export function CreateProjectModal({
             </div>
           )}
 
+          <InitialMaterialsSection
+            idPrefix="create-project-modal"
+            value={materials}
+            onChange={setMaterials}
+            disabled={create.isPending}
+          />
+
           <p className="text-xs leading-relaxed text-slate-500">
             {tr("创建后自动成为项目组长，简介、成员与仓库集成可在项目总览中继续设置。")}
           </p>
@@ -195,7 +220,13 @@ export function CreateProjectModal({
               className={button}
               disabled={!name.trim() || create.isPending}
             >
-              {create.isPending ? tr("正在创建…") : tr("创建项目")}
+              {create.isPending
+                ? stage === "uploading"
+                  ? tr("正在上传初始资料…")
+                  : stage === "generating"
+                    ? tr("AI 正在生成草案…")
+                    : tr("正在创建…")
+                : tr("创建项目")}
             </button>
           </DialogFooter>
         </form>

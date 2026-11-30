@@ -18,6 +18,10 @@ export type BMaterial = {
   id: string; kind: "text" | "file"; title: string; extract_status: "ready" | "pending" | "failed" | "unavailable";
   extract_reason: string | null; text_length: number; text: string | null; created_by: BPerson | null; created_at: string;
 };
+export type BImportFilesResult = {
+  imported: BMaterial[];
+  skipped: { file_id: string; reason: string }[];
+};
 export type BProjectSetup = {
   project_id: string; name: string; project_type: string | null; description: string | null;
   start_date: string | null; end_date: string | null; course_deadline: string | null;
@@ -97,6 +101,8 @@ export const bProjectsApi = {
     bRequest<BProjectSetup>({ method: "PATCH", path: `/api/v1/projects/${id(projectId)}/setup/basic`, body: { ...body, expected_version: expectedVersion } }),
   addText: (projectId: string, body: { title?: string; text: string }) =>
     bRequest<BMaterial>({ method: "POST", path: `/api/v1/projects/${id(projectId)}/materials`, body: { kind: "text", ...body } }),
+  importFiles: (projectId: string, fileIds: string[]) =>
+    bRequest<BImportFilesResult>({ method: "POST", path: `/api/v1/projects/${id(projectId)}/materials/import-files`, body: { file_ids: fileIds } }),
   material: (projectId: string, materialId: string) => bRequest<BMaterial>({ path: `/api/v1/projects/${id(projectId)}/materials/${id(materialId)}` }),
   /** A4-04 upload (ticket → bytes → complete), falling back to inline server extraction when object storage is unconfigured. */
   addFile: async (projectId: string, file: File) => {
