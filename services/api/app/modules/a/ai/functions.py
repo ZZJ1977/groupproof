@@ -335,7 +335,7 @@ def _sanitize_blueprint_raw(raw: dict[str, Any], payload: ProjectBlueprintInput)
             {
                 "name": name,
                 "description": str(item.get("description") or "").strip()[:2000],
-                "owner_id": _valid_uid(item.get("owner_id"), member_ids, default_member_id),
+                "owner_id": _valid_uid(item.get("owner_id"), member_ids, None),
             }
         )
     if not modules_out:

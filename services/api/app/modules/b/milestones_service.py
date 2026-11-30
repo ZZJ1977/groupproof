@@ -12,10 +12,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, date, datetime, time
 from uuid import UUID, uuid4
 
-from sqlalchemy import Uuid, bindparam, func, select, text
+from sqlalchemy import Uuid, bindparam, delete, func, select, text
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
@@ -30,7 +31,9 @@ from app.modules.b.milestones_schemas import (
     AddDeliverable,
     CheckDeliverable,
     CompleteMilestone,
+    CreateMilestone,
     DateChangeDTO,
+    DeleteMilestoneDTO,
     DeliverableDTO,
     DeliverableEventDTO,
     FileRefDTO,
@@ -42,6 +45,7 @@ from app.modules.b.milestones_schemas import (
     MilestoneTaskDTO,
     Reschedule,
     RiskTaskDTO,
+    UpdateMilestone,
 )
 from app.modules.b.models import (
     BMilestoneDateChange,
@@ -149,7 +153,11 @@ def _risks(
     A risk counts for a milestone when it is recorded on the milestone itself or
     on one of the milestone's linked tasks; closed risks are left out.
     """
-    if session.scalar(text("SELECT to_regclass('risks') IS NOT NULL")) is not True:
+    conn = session.connection()
+    if conn.dialect.name == "postgresql":
+        if session.scalar(text("SELECT to_regclass('risks') IS NOT NULL")) is not True:
+            return None
+    elif not sa_inspect(conn).has_table("risks"):
         return None
     result = {mid: MilestoneRiskDTO(level=None, open_count=0, items=[]) for mid in milestone_ids}
     if not milestone_ids:
@@ -392,6 +400,200 @@ def _leader_write(session: Session, user: User, project_id: UUID, milestone_id: 
 def _open(m: Milestone) -> None:
     if m.status == "completed":
         raise ApiError(409, "MILESTONE_COMPLETED", "这个阶段已经确认交付，不能再修改。")
+
+
+def _normalize_deadline(value: datetime | date) -> datetime:
+    if isinstance(value, datetime):
+        return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+    return datetime.combine(value, time(23, 59, 0), tzinfo=UTC)
+
+
+def create_milestone(
+    session: Session,
+    user: User,
+    project_id: UUID,
+    cmd: CreateMilestone,
+    request=None,
+) -> MilestoneDetailDTO:
+    project = lock_project_for_write(session, user, project_id).project
+    title = cmd.title.strip()
+    if not title:
+        raise ApiError(
+            422, "MILESTONE_TITLE_REQUIRED", "请填写里程碑名称。", details={"field": "title"}
+        )
+    deadline = _normalize_deadline(cmd.deadline)
+    max_order = (
+        session.scalar(
+            select(func.max(Milestone.sort_order)).where(Milestone.project_id == project.id)
+        )
+        or 0
+    )
+    m = Milestone(
+        id=uuid4(),
+        project_id=project.id,
+        title=title,
+        description=(cmd.description or "").strip() or None,
+        deadline=deadline,
+        status="not_started",
+        progress_percent=0,
+        sort_order=max_order + 1,
+        lock_version=0,
+    )
+    session.add(m)
+    session.flush()
+    created_deliverables: list[str] = []
+    for idx, raw_title in enumerate(cmd.deliverables):
+        clean_title = raw_title.strip()[:200]
+        if not clean_title:
+            continue
+        session.add(
+            BMilestoneDeliverable(
+                id=uuid4(),
+                milestone_id=m.id,
+                project_id=project.id,
+                title=clean_title,
+                sort_order=idx,
+                created_by=user.id,
+                created_at=now(),
+                lock_version=0,
+            )
+        )
+        created_deliverables.append(clean_title)
+    session.flush()
+    record_audit(
+        session,
+        actor=user,
+        action="project.milestone.created",
+        target=("milestone", m.id),
+        project_id=project.id,
+        course_id=project.course_id,
+        after={
+            "title": m.title,
+            "deadline": deadline.isoformat(),
+            "deliverables": created_deliverables,
+        },
+        request=request,
+    )
+    session.flush()
+    return milestone_detail(session, user, project.id, m.id)
+
+
+def update_milestone(
+    session: Session,
+    user: User,
+    project_id: UUID,
+    milestone_id: UUID,
+    cmd: UpdateMilestone,
+    request=None,
+) -> MilestoneDetailDTO:
+    project = lock_project_for_write(session, user, project_id).project
+    m = _milestone(session, project.id, milestone_id, lock=True)
+    _open(m)
+    before = {
+        "title": m.title,
+        "description": m.description,
+        "deadline": m.deadline.isoformat() if m.deadline else None,
+    }
+    changed = False
+    if "title" in cmd.model_fields_set and cmd.title is not None:
+        title = cmd.title.strip()
+        if not title:
+            raise ApiError(
+                422, "MILESTONE_TITLE_REQUIRED", "请填写里程碑名称。", details={"field": "title"}
+            )
+        if m.title != title:
+            m.title = title
+            changed = True
+    if "description" in cmd.model_fields_set:
+        desc = (cmd.description or "").strip() or None
+        if m.description != desc:
+            m.description = desc
+            changed = True
+    if "deadline" in cmd.model_fields_set and cmd.deadline is not None:
+        new_deadline = _normalize_deadline(cmd.deadline)
+        old_deadline = m.deadline
+        if (
+            old_deadline is None
+            or (old_deadline.replace(tzinfo=UTC) if old_deadline.tzinfo is None else old_deadline)
+            != new_deadline
+        ):
+            reason_text = (cmd.reason or "").strip()
+            if reason_text:
+                session.add(
+                    BMilestoneDateChange(
+                        id=uuid4(),
+                        milestone_id=m.id,
+                        project_id=project.id,
+                        old_deadline=old_deadline,
+                        new_deadline=new_deadline,
+                        reason=reason_text,
+                        changed_by=user.id,
+                        changed_at=now(),
+                    )
+                )
+            m.deadline = new_deadline
+            changed = True
+    if changed:
+        m.lock_version += 1
+        session.flush()
+        record_audit(
+            session,
+            actor=user,
+            action="project.milestone.updated",
+            target=("milestone", m.id),
+            project_id=project.id,
+            course_id=project.course_id,
+            before=before,
+            after={
+                "title": m.title,
+                "description": m.description,
+                "deadline": m.deadline.isoformat() if m.deadline else None,
+            },
+            reason=(cmd.reason or "").strip() or None,
+            request=request,
+        )
+        session.flush()
+    return milestone_detail(session, user, project.id, m.id)
+
+
+def delete_milestone(
+    session: Session,
+    user: User,
+    project_id: UUID,
+    milestone_id: UUID,
+    request=None,
+) -> DeleteMilestoneDTO:
+    project, m = _leader_write(session, user, project_id, milestone_id)
+    _open(m)
+    title = m.title
+    deliverable_ids = list(
+        session.scalars(
+            select(BMilestoneDeliverable.id).where(BMilestoneDeliverable.milestone_id == m.id)
+        )
+    )
+    if deliverable_ids:
+        session.execute(
+            delete(BMilestoneDeliverableEvent).where(
+                BMilestoneDeliverableEvent.deliverable_id.in_(deliverable_ids)
+            )
+        )
+    session.execute(delete(TaskMilestone).where(TaskMilestone.milestone_id == m.id))
+    session.execute(delete(BMilestoneDeliverable).where(BMilestoneDeliverable.milestone_id == m.id))
+    session.execute(delete(BMilestoneDateChange).where(BMilestoneDateChange.milestone_id == m.id))
+    session.delete(m)
+    session.flush()
+    record_audit(
+        session,
+        actor=user,
+        action="project.milestone.deleted",
+        target=("milestone", milestone_id),
+        project_id=project.id,
+        course_id=project.course_id,
+        before={"title": title},
+        request=request,
+    )
+    session.flush()
+    return DeleteMilestoneDTO(deleted=True, id=str(milestone_id))
 
 
 def add_deliverable(
@@ -643,7 +845,10 @@ __all__ = [
     "add_deliverable",
     "check_deliverable",
     "complete",
+    "create_milestone",
+    "delete_milestone",
     "list_milestones",
     "milestone_detail",
     "reschedule",
+    "update_milestone",
 ]

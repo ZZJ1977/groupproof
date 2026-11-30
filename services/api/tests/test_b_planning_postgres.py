@@ -158,7 +158,7 @@ def test_personal_project_can_plan_without_a_frozen_baseline(b_engine):
         assert response.status_code == 201, response.text
 
 
-def test_plan_needs_a_frozen_baseline_and_members(b_engine):
+def test_course_project_can_edit_draft_plan_before_baseline_freeze_and_members_only(b_engine):
     with Session(b_engine) as session:
         world = build_b_world(session)
         session.commit()
@@ -166,9 +166,9 @@ def test_plan_needs_a_frozen_baseline_and_members(b_engine):
         modules, _ = seed(api, world)
         assert plan(api, world)["status"] == "none"
         assert plan(api, world)["baseline_required"] is True
-        assert plan(api, world)["can_edit"] is False
-        assert error(create(api, world, body(modules))) == "BASELINE_NOT_FROZEN"
-        freeze_baseline(b_engine, world)
+        assert plan(api, world)["can_edit"] is True
+        created_resp = create(api, world, body(modules))
+        assert created_resp.status_code == 201, created_resp.text
         teacher = api.as_user(world.teacher_id)
         assert plan(teacher, world)["can_edit"] is False  # staff read only
         assert error(create(teacher, world, body(modules))) == "PROJECT_MEMBER_REQUIRED"
@@ -387,17 +387,17 @@ def test_freeze_unlock_and_read_only(setup, b_engine):
     members = world.student_ids
     a = created(api, world, body(modules, title="A", weight=60, assignee_ids=[str(members[0])]))
     b = created(api, world, body(modules, title="B", weight=30, assignee_ids=[str(members[1])]))
-    for user in members[:2]:
-        assert confirm(api, world, user).status_code == 200
+    assert confirm(api, world, members[0]).status_code == 200
     response = api.post(
         p(world, "/plan/freeze"), {"expected_version": plan(api, world)["lock_version"]}
     )
     assert error(response) == "PLAN_NOT_READY"
     details = response.json()["error"]["details"]
     assert {i["code"] for i in details["issues"]} == {"root_weight_total"}
-    assert {u["id"] for u in details["unconfirmed"]} == {str(m) for m in members[2:]}
+    # Only members[1] (with a task) blocks freeze; 0-task members[2:] are exempt.
+    assert {u["id"] for u in details["unconfirmed"]} == {str(members[1])}
     b = put(api, world, b, weight=40).json()["data"]  # members[1] must confirm again
-    for user in members:
+    for user in members[:2]:
         assert confirm(api, world, user).status_code == 200
     stale = api.post(p(world, "/plan/freeze"), {"expected_version": 0})
     assert error(stale) == "VERSION_CONFLICT"

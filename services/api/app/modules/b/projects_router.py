@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
+from fastapi.responses import JSONResponse
 
 from app.api.errors import ApiError
 from app.api.responses import SuccessResponse
@@ -27,6 +28,8 @@ from app.modules.b.projects_schemas import (
     CreatedProjectDTO,
     CreateProject,
     DraftDTO,
+    ImportFilesResultDTO,
+    ImportFilesToMaterials,
     MaterialDTO,
     OverviewDTO,
     ProjectTemplateDTO,
@@ -41,6 +44,9 @@ router = APIRouter(
     tags=["b-projects"], dependencies=[Depends(private_response)], responses=ERROR_RESPONSES
 )
 MaterialTexts = Annotated[MaterialTextPort, Depends(get_material_text_port)]
+OptionalIdempotencyKey = Annotated[
+    str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+]
 
 
 def _write(session, request, user, key, operation, payload, execute, status_code=200, **extra):
@@ -224,6 +230,43 @@ def upload_inline_material(
         lambda: service.upload_inline_material(session, user, project_id, command, request),
         201,
     )
+
+
+@router.post(
+    "/projects/{project_id}/materials/import-files",
+    status_code=201,
+    response_model=SuccessResponse[ImportFilesResultDTO],
+)
+def import_files_to_materials(
+    project_id: UUID,
+    command: ImportFilesToMaterials,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    texts: MaterialTexts,
+    key: OptionalIdempotencyKey = None,
+):
+    payload = command.model_dump(mode="json")
+    if key:
+        return _write(
+            session,
+            request,
+            user,
+            key,
+            f"project_material.import_files:{project_id}",
+            payload,
+            lambda: service.import_files_to_materials(
+                session, user, project_id, command, texts, request
+            ),
+            201,
+        )
+    try:
+        data = service.import_files_to_materials(session, user, project_id, command, texts, request)
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    return JSONResponse(envelope(data, request), status_code=201)
 
 
 @router.get(

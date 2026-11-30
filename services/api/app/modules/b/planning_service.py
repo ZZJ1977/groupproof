@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -69,6 +70,7 @@ from app.modules.b.planning_schemas import (
     CriterionDTO,
     CriterionInput,
     DeleteTask,
+    ForceFreezePlan,
     FreezePlan,
     IssueDTO,
     MemberConfirmationDTO,
@@ -305,10 +307,13 @@ def plan_frozen() -> ApiError:
 
 
 def _writer(session: Session, user: User, project_id: UUID):
-    """Member + writable project + policy-ready baseline + draft plan (project row locked first)."""
+    """Member + writable project + draft plan (project row locked first).
+
+    Both course and independent projects can edit draft tasks before baseline freeze
+    so the team can review everything together in the unified confirmation flow.
+    """
     relation = lock_project_for_write(session, user, project_id)
     project = relation.project
-    _require_baseline(project)
     plan = _latest_plan(session, project.id, lock=True)
     if plan is None:
         plan = _new_draft(session, project, user, based_on=None)
@@ -801,16 +806,205 @@ def confirm_mine(
     return plan_view(session, user, project.id)
 
 
-# ---------------------------------------------------------------- B5-05 freeze + unlock
+# ---------------------------------------------------------------- B5-05 freeze + unlock + rebalance
+
+
+def _distribute_weights(weights: list[int], target: int) -> list[int]:
+    """Proportional largest-remainder integer distribution summing strictly to target.
+
+    - All-zero weights fall back to an equal split.
+    - Every item receives at least 1 whenever len(weights) <= target (matching tasks.weight > 0).
+    """
+    n = len(weights)
+    if n == 0:
+        return []
+    if n == 1:
+        return [max(1, target)]
+    if n > target:
+        return [1] * n
+
+    cleaned = [max(0, int(w)) for w in weights]
+    total = sum(cleaned)
+    if total <= 0:
+        shares = [target / n] * n
+    else:
+        shares = [target * w / total for w in cleaned]
+
+    floors = [max(1, int(math.floor(s))) for s in shares]
+    diff = target - sum(floors)
+    if diff > 0:
+        order = sorted(range(n), key=lambda i: (-(shares[i] - floors[i]), i))
+        for idx in order[:diff]:
+            floors[idx] += 1
+    elif diff < 0:
+        to_remove = -diff
+        while to_remove > 0:
+            candidates = [i for i in range(n) if floors[i] > 1]
+            if not candidates:
+                break
+            candidates.sort(key=lambda i: (shares[i] - floors[i], -floors[i], i))
+            for idx in candidates:
+                if to_remove == 0:
+                    break
+                floors[idx] -= 1
+                to_remove -= 1
+    return floors
+
+
+def _rebalance_plan_weights(
+    session: Session,
+    user: User,
+    project: Project,
+    plan: PlanVersion,
+    *,
+    request=None,
+    record_event: bool = True,
+) -> bool:
+    """Normalize draft planned root task weights to 100 and recursively normalize children."""
+    facts = _facts(session, project.id)
+    if not facts.tasks:
+        return False
+
+    by_id = {t.id: t for t in facts.tasks}
+    roots = [t for t in facts.tasks if t.parent_task_id is None or t.parent_task_id not in by_id]
+    planned_roots = [
+        t
+        for t in roots
+        if (facts.meta[t.id].origin if t.id in facts.meta else "manual") != "ai_code"
+    ]
+    target_roots = planned_roots if planned_roots else roots
+
+    changes: list[tuple[Task, int, int]] = []
+
+    def apply_group(group: list[Task], target_sum: int) -> None:
+        if not group or len(group) > target_sum:
+            return
+        new_weights = _distribute_weights([int(t.weight) for t in group], target_sum)
+        for task, new_w in zip(group, new_weights, strict=True):
+            old_w = int(task.weight)
+            if old_w != new_w:
+                changes.append((task, old_w, new_w))
+                task.weight = new_w
+
+    apply_group(target_roots, 100)
+
+    # Top-down recursive normalization of children so parent weights are updated first.
+    children_map: dict[UUID, list[Task]] = {}
+    for t in facts.tasks:
+        if t.parent_task_id is not None and t.parent_task_id != t.id and t.parent_task_id in by_id:
+            children_map.setdefault(t.parent_task_id, []).append(t)
+
+    visited: set[UUID] = set()
+
+    def walk_children(parent: Task) -> None:
+        if parent.id in visited:
+            return
+        visited.add(parent.id)
+        kids = children_map.get(parent.id, [])
+        if not kids:
+            return
+        planned_kids = [
+            c
+            for c in kids
+            if (facts.meta[c.id].origin if c.id in facts.meta else "manual") != "ai_code"
+        ]
+        target_kids = planned_kids if planned_kids else kids
+        apply_group(target_kids, int(parent.weight))
+        for kid in kids:
+            walk_children(kid)
+
+    for root in roots:
+        walk_children(root)
+
+    if not changes:
+        return False
+
+    session.flush()
+    updated_facts = _facts(session, project.id)
+    for task, _old_w, _new_w in changes:
+        meta = updated_facts.meta.get(task.id)
+        if meta is None:
+            meta = BTaskMeta(
+                task_id=task.id,
+                project_id=project.id,
+                seq=_next_task_seq(session, project.id),
+                content_version=0,
+                origin="manual",
+            )
+            session.add(meta)
+        meta.content_version = (meta.content_version or 0) + 1
+        _add_version(
+            session, task, plan, meta.content_version, _task_snapshot(updated_facts, task), user.id
+        )
+        if task.status != "completed":
+            task.lock_version += 1
+
+    plan.lock_version += 1
+    session.flush()
+    if record_event:
+        record_audit(
+            session,
+            actor=user,
+            action="project.plan.weights_rebalanced",
+            target=("plan_version", plan.id),
+            project_id=project.id,
+            course_id=project.course_id,
+            after={
+                "updated_tasks": len(changes),
+                "weights": {str(t.id): new_w for t, _old_w, new_w in changes},
+            },
+            request=request,
+        )
+        session.flush()
+    return True
+
+
+def rebalance_weights(session: Session, user: User, project_id: UUID, request=None) -> PlanDTO:
+    _, project, plan = _writer(session, user, project_id)
+    _rebalance_plan_weights(session, user, project, plan, request=request, record_event=True)
+    return plan_view(session, user, project.id)
 
 
 def _target(project_id: UUID) -> dict:
     return {"kind": "plan", "id": project_id, "project_id": project_id}
 
 
+def _freeze_plan_row(
+    session: Session,
+    user: User,
+    project: Project,
+    plan: PlanVersion,
+    facts: Facts,
+    *,
+    forced: bool = False,
+    reason: str | None = None,
+) -> None:
+    moment = now()
+    snap = {
+        **(plan.snapshot_json if isinstance(plan.snapshot_json, dict) else {}),
+        "tasks": [
+            {
+                "id": str(t.id),
+                "code": facts.code(t.id),
+                "content_version": facts.content_version(t.id),
+                **_task_snapshot(facts, t),
+            }
+            for t in facts.tasks
+        ],
+        "frozen_by": str(user.id),
+        "frozen_at": moment.isoformat(),
+    }
+    if forced:
+        snap["force_frozen"] = True
+        snap["force_freeze_reason"] = reason
+    plan.snapshot_json = snap
+    plan.status, plan.frozen_at, plan.confirmed_at = FROZEN, moment, moment
+    plan.lock_version += 1
+    session.flush()
+
+
 def freeze(session: Session, user: User, project_id: UUID, cmd: FreezePlan, request=None):
     project = lock_project_for_write(session, user, project_id, leader=True).project
-    _require_baseline(project)
     plan = _latest_plan(session, project.id, lock=True)
     if plan is None:
         raise ApiError(409, "PLAN_NOT_STARTED", "还没有任务计划草稿。")
@@ -820,8 +1014,11 @@ def freeze(session: Session, user: User, project_id: UUID, cmd: FreezePlan, requ
     facts = _facts(session, project.id)
     issues = _issues(session, project.id, facts)
     members = _members(session, project.id)
+    # 0-task members are exempt from blocking plan freeze.
     unconfirmed = [
-        c.user for c in _confirmations(session, plan, facts, members) if c.state != "confirmed"
+        c.user
+        for c in _confirmations(session, plan, facts, members)
+        if c.task_count > 0 and c.state != "confirmed"
     ]
     if issues or unconfirmed:
         parts = []
@@ -838,31 +1035,14 @@ def freeze(session: Session, user: User, project_id: UUID, cmd: FreezePlan, requ
                 "unconfirmed": [p.model_dump(mode="json") for p in unconfirmed],
             },
         )
-    moment = now()
-    plan.snapshot_json = {
-        **plan.snapshot_json,
-        "tasks": [
-            {
-                "id": str(t.id),
-                "code": facts.code(t.id),
-                "content_version": facts.content_version(t.id),
-                **_task_snapshot(facts, t),
-            }
-            for t in facts.tasks
-        ],
-        "frozen_by": str(user.id),
-        "frozen_at": moment.isoformat(),
-    }
-    plan.status, plan.frozen_at, plan.confirmed_at = FROZEN, moment, moment
-    plan.lock_version += 1
-    session.flush()
+    _freeze_plan_row(session, user, project, plan, facts, forced=False)
     for member_id in members:
         notify(
             session,
             recipient=member_id,
             category="project",
             title=f"「{project.name}」的任务计划 v{plan.version_no} 已冻结",
-            description="全部组员已确认分配，可以按计划开始任务了。",
+            description="全部负责任务的组员已确认分配，可以按计划开始任务了。",
             target=_target(project.id),
             dedupe_key=f"b:plan-frozen:{plan.id}",
         )
@@ -874,6 +1054,67 @@ def freeze(session: Session, user: User, project_id: UUID, cmd: FreezePlan, requ
         project_id=project.id,
         course_id=project.course_id,
         after={"version_no": plan.version_no, "tasks": len(facts.tasks)},
+        request=request,
+    )
+    session.flush()
+    return plan_view(session, user, project.id)
+
+
+def force_freeze_plan(
+    session: Session, user: User, project_id: UUID, cmd: ForceFreezePlan, request=None
+) -> PlanDTO:
+    project = lock_project_for_write(session, user, project_id, leader=True).project
+    reason = require_reason(cmd.reason)
+    if len(reason) < 2:
+        raise ApiError(
+            422, "REASON_REQUIRED", "强制冻结请填写至少 2 个字的原因。", details={"field": "reason"}
+        )
+    plan = _latest_plan(session, project.id, lock=True)
+    if plan is None:
+        plan = _new_draft(session, project, user, based_on=None)
+    if plan.status != DRAFT:
+        raise ApiError(409, "PLAN_FROZEN", "任务计划已经冻结。")
+    if cmd.expected_version is not None:
+        require_version(plan.lock_version, cmd.expected_version)
+    facts = _facts(session, project.id)
+    issues = _issues(session, project.id, facts)
+    if issues:
+        raise ApiError(
+            409,
+            "PLAN_NOT_READY",
+            f"还不能强制冻结：{len(issues)} 个计划问题要先处理。",
+            details={"issues": [_issue_dto(i).model_dump(mode="json") for i in issues]},
+        )
+    members = _members(session, project.id)
+    unconfirmed = [
+        c.user.id
+        for c in _confirmations(session, plan, facts, members)
+        if c.task_count > 0 and c.state != "confirmed"
+    ]
+    _freeze_plan_row(session, user, project, plan, facts, forced=True, reason=reason)
+    for member_id in unconfirmed:
+        notify(
+            session,
+            recipient=member_id,
+            category="project",
+            title=f"组长强制冻结了「{project.name}」的任务计划 v{plan.version_no}",
+            description=f"你还没有确认分配，可在规划页补签。原因：{reason}"[:2000],
+            target=_target(project.id),
+            dedupe_key=f"b:plan-forced:{plan.id}:{member_id}",
+        )
+    record_audit(
+        session,
+        actor=user,
+        action="project.plan.force_frozen",
+        target=("plan_version", plan.id),
+        project_id=project.id,
+        course_id=project.course_id,
+        after={
+            "version_no": plan.version_no,
+            "tasks": len(facts.tasks),
+            "unconfirmed": [str(u) for u in unconfirmed],
+        },
+        reason=reason,
         request=request,
     )
     session.flush()
@@ -984,8 +1225,6 @@ def generate_suggestions(
 ) -> SuggestionBatchDTO:
     # Read and ask the AI without holding the project lock; C writers keep going.
     permissions.require_project_member(session, user, project_id)
-    project = session.get(Project, project_id, populate_existing=True)
-    _require_baseline(project)
     latest = _latest_plan(session, project_id)
     if latest is not None and latest.status != DRAFT:
         raise plan_frozen()
@@ -1094,12 +1333,65 @@ def adopt_suggestion(
     _, project, plan = _writer(session, user, project_id)
     row = _pending_suggestion(session, project.id, suggestion_id)
     requirement = session.get(Requirement, row.requirement_id)
+
+    payload = row.proposed_payload_json if isinstance(row.proposed_payload_json, dict) else {}
+    refs = row.source_refs_json if isinstance(row.source_refs_json, dict) else {}
+
+    active_members = set(_members(session, project.id))
+    raw_assignees = (
+        row.suggested_assignee_ids_json
+        or payload.get("assignee_ids")
+        or refs.get("assignee_ids")
+        or []
+    )
+    assignee_ids: list[UUID] = []
+    for raw_uid in raw_assignees if isinstance(raw_assignees, list) else []:
+        try:
+            uid = raw_uid if isinstance(raw_uid, UUID) else UUID(str(raw_uid))
+        except (ValueError, TypeError):
+            continue
+        if uid in active_members and uid not in assignee_ids:
+            assignee_ids.append(uid)
+
+    project_milestones = list(
+        session.scalars(select(Milestone).where(Milestone.project_id == project.id))
+    )
+    ms_by_id = {m.id: m for m in project_milestones}
+    ms_by_title = {m.title.strip(): m.id for m in project_milestones}
+    milestone_ids: list[UUID] = []
+    raw_ms_ids = payload.get("milestone_ids") or refs.get("milestone_ids") or []
+    for raw_mid in raw_ms_ids if isinstance(raw_ms_ids, list) else []:
+        try:
+            mid = raw_mid if isinstance(raw_mid, UUID) else UUID(str(raw_mid))
+        except (ValueError, TypeError):
+            continue
+        if mid in ms_by_id and mid not in milestone_ids:
+            milestone_ids.append(mid)
+    raw_ms_titles = payload.get("milestone_titles") or refs.get("milestone_titles") or []
+    for raw_title in raw_ms_titles if isinstance(raw_ms_titles, list) else []:
+        matched = ms_by_title.get(str(raw_title).strip())
+        if matched is not None and matched not in milestone_ids:
+            milestone_ids.append(matched)
+
+    raw_priority = payload.get("priority") or refs.get("priority")
+    priority = raw_priority if raw_priority in {"high", "medium", "low"} else "medium"
+    weight = cmd.weight
+    if (
+        "weight" not in cmd.model_fields_set
+        and isinstance(row.suggested_weight, int)
+        and 1 <= row.suggested_weight <= 100
+    ):
+        weight = row.suggested_weight
+
     task_input = TaskInput(
         title=row.title,
         description=row.description,
         module_id=requirement.module_id,
         requirement_ids=[requirement.id],
-        weight=cmd.weight,
+        assignee_ids=assignee_ids,
+        milestone_ids=milestone_ids,
+        priority=priority,  # type: ignore[arg-type]
+        weight=weight,
         criteria=[CriterionInput(text=text) for text in row.acceptance_criteria],
     )
     task = _save(
@@ -1217,11 +1509,10 @@ def plan_view(session: Session, user: User, project_id: UUID) -> PlanDTO:
     members = _members(session, project_id)
     baseline_required = _baseline_required(project)
     baseline_frozen = project.setup_status == "frozen"
-    baseline_ready = baseline_frozen or not baseline_required
-    issues = _issues(session, project_id, facts) if baseline_ready else []
+    issues = _issues(session, project_id, facts)
     confirmations = _confirmations(session, plan, facts, members)
     mine = next((c for c in confirmations if c.user.id == user.id), None)
-    writable = relation.member and not relation.read_only and baseline_ready
+    writable = relation.member and not relation.read_only
     modules = session.scalars(
         select(FunctionalModule)
         .where(FunctionalModule.project_id == project_id)

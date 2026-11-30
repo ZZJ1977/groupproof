@@ -237,6 +237,8 @@ def test_inactive_project_or_course_is_read_only(setup, operation, field, value,
         repo.course.status = value
     else:
         setattr(repo.project, field, value)
+        if field == "setup_status":
+            repo.scope.latest_plan.status = "draft"
     repo.scope.task.status = "in_progress" if operation == "progress" else "not_started"
     context = service.read(repo.scope.task.id, user)
     assert context.read_only
