@@ -21,6 +21,13 @@ import { bTasksApi } from "@/student/api/b-tasks";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { AttachCourseControl } from "@/student/projects/AttachCourseControl";
+import {
+  INITIAL_MATERIALS_EMPTY,
+  InitialMaterialsSection,
+  runPostCreateMaterialsFlow,
+  type InitialMaterialsValue,
+} from "@/student/projects/InitialMaterialsSection";
+import { ExistingFilesImportPicker } from "@/student/projects/MaterialsImportPanel";
 import { ProjectSetupCenter } from "@/student/projects/ProjectSetupCenter";
 import {
   OverviewLeftTabsCard,
@@ -62,6 +69,8 @@ export function NewProjectApiPage({ courseId }: { courseId: string }) {
   const [version, setVersion] = useState(0);
   const [loadedGroup, setLoadedGroup] = useState<string | null>(null);
   const [createKey, setCreateKey] = useState(newIdempotencyKey);
+  const [materials, setMaterials] = useState<InitialMaterialsValue>(INITIAL_MATERIALS_EMPTY);
+  const [createStage, setCreateStage] = useState<"creating" | "uploading" | "generating">("creating");
   useEffect(() => {
     if (!draft.data || loadedGroup === groupId) return;
     setForm(draft.data.payload); setStep(Math.min(draft.data.step, wizardSteps.length - 1)); setVersion(draft.data.lock_version); setLoadedGroup(groupId);
@@ -81,8 +90,31 @@ export function NewProjectApiPage({ courseId }: { courseId: string }) {
     },
   });
   const create = useMutation({
-    mutationFn: () => bProjectsApi.create(groupId!, { name: (form.name ?? "").trim(), project_type: form.project_type?.trim() || undefined, description: form.description?.trim() || undefined, expected_group_version: group.data?.lock_version, expected_course_rule_version_id: template.data?.course_rule_version_id ?? undefined }, createKey),
-    onSuccess: (row) => { for (const key of ["b-group", "b-my-courses", "c-home-summary"]) void cache.invalidateQueries({ queryKey: [key] }); router.push(row.href); },
+    mutationFn: async () => {
+      setCreateStage("creating");
+      const row = await bProjectsApi.create(
+        groupId!,
+        {
+          name: (form.name ?? "").trim(),
+          project_type: form.project_type?.trim() || undefined,
+          description: form.description?.trim() || undefined,
+          expected_group_version: group.data?.lock_version,
+          expected_course_rule_version_id: template.data?.course_rule_version_id ?? undefined,
+        },
+        createKey,
+      );
+      const postFlow = await runPostCreateMaterialsFlow(row.project_id, materials, setCreateStage);
+      return { row, postFlow };
+    },
+    onSuccess: ({ row, postFlow }) => {
+      for (const key of ["b-group", "b-my-courses", "c-home-summary"]) void cache.invalidateQueries({ queryKey: [key] });
+      if (postFlow.hadMaterials) {
+        const qs = postFlow.initCode ? `?init=${encodeURIComponent(postFlow.initCode)}` : "";
+        router.push(`/projects/${encodeURIComponent(row.project_id)}/requirements${qs}`);
+      } else {
+        router.push(row.href);
+      }
+    },
     onError: (error) => { setNotice({ tone: "error", text: errorText(error) }); setCreateKey(newIdempotencyKey()); for (const key of ["b-project-draft", "b-group", "b-project-template"]) void cache.invalidateQueries({ queryKey: [key, userId] }); },
   });
 
@@ -129,18 +161,28 @@ export function NewProjectApiPage({ courseId }: { courseId: string }) {
             <div><label className={label} htmlFor="b-project-type">{tr("项目类型（可选）")}</label><input id="b-project-type" className={input} maxLength={80} placeholder={tr("如：软件开发、调研报告")} value={form.project_type ?? ""} disabled={save.isPending} onChange={set("project_type")} /></div>
           </div>}
           {step === 1 && <div><label className={label} htmlFor="b-project-description">{tr("项目简介（可选）")}</label><textarea id="b-project-description" className={input} rows={6} maxLength={5000} value={form.description ?? ""} disabled={save.isPending} onChange={set("description")} /></div>}
-          {step === 2 && <dl className="space-y-2 text-sm">
-            <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("名称")}</dt><dd>{form.name || "—"}</dd></div>
-            <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("类型")}</dt><dd>{form.project_type || tr("未填写")}</dd></div>
-            <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("简介")}</dt><dd className="whitespace-pre-wrap">{form.description || tr("未填写")}</dd></div>
-            <p className="pt-2 text-xs text-slate-500">{tr("创建后会自动带上本组全部成员、课程截止日期和课程里程碑模板。")}</p>
-            {!isLeader && <p className="text-xs text-amber-700">{tr("只有组长可以创建项目，你可以先把草稿填好。")}</p>}
-          </dl>}
+          {step === 2 && <div className="space-y-3">
+            <dl className="space-y-2 text-sm">
+              <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("名称")}</dt><dd>{form.name || "—"}</dd></div>
+              <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("类型")}</dt><dd>{form.project_type || tr("未填写")}</dd></div>
+              <div className="flex gap-3"><dt className="w-20 text-slate-500">{tr("简介")}</dt><dd className="whitespace-pre-wrap">{form.description || tr("未填写")}</dd></div>
+              <p className="pt-2 text-xs text-slate-500">{tr("创建后会自动带上本组全部成员、课程截止日期和课程里程碑模板。")}</p>
+              {!isLeader && <p className="text-xs text-amber-700">{tr("只有组长可以创建项目，你可以先把草稿填好。")}</p>}
+            </dl>
+            {isLeader && (
+              <InitialMaterialsSection
+                idPrefix="course-new-project"
+                value={materials}
+                onChange={setMaterials}
+                disabled={create.isPending}
+              />
+            )}
+          </div>}
           <div className="mt-4 flex justify-between gap-2">
-            <button type="button" className={secondary} disabled={step === 0 || save.isPending} onClick={() => save.mutate(step - 1)}>{tr("上一步")}</button>
+            <button type="button" className={secondary} disabled={step === 0 || save.isPending || create.isPending} onClick={() => save.mutate(step - 1)}>{tr("上一步")}</button>
             {step < wizardSteps.length - 1
               ? <button type="button" className={button} disabled={save.isPending || (step === 0 && !form.name?.trim())} onClick={() => save.mutate(step + 1)}>{save.isPending ? tr("正在保存…") : tr("保存并下一步")}</button>
-              : <button type="button" className={button} disabled={!isLeader || missingRules || invalidSize || group.isFetching || template.isFetching || create.isPending || !form.name?.trim()} onClick={() => create.mutate()}>{create.isPending ? tr("正在创建…") : tr("创建项目")}</button>}
+              : <button type="button" className={button} disabled={!isLeader || missingRules || invalidSize || group.isFetching || template.isFetching || create.isPending || !form.name?.trim()} onClick={() => create.mutate()}>{create.isPending ? (createStage === "uploading" ? tr("正在上传初始资料…") : createStage === "generating" ? tr("AI 正在生成草案…") : tr("正在创建…")) : tr("创建项目")}</button>}
           </div>
         </Panel>
       </StepPane>
@@ -606,7 +648,7 @@ export function ProjectSetupApiPage({ projectId }: { projectId: string }) {
         </Panel>
       )}
       <div id="project-details" className="scroll-mt-20"><BasicInfoStep projectId={projectId} data={data} onSaved={() => void overview.refetch()} /></div>
-      <div id="project-materials" className="scroll-mt-20"><MaterialsStep projectId={projectId} data={data} /></div>
+      <div id="project-materials" className="scroll-mt-20"><MaterialsStep projectId={projectId} courseId={courseId} data={data} /></div>
     </div>
   </div>;
 }
@@ -643,7 +685,7 @@ function BasicInfoStep({ projectId, data, onSaved }: { projectId: string; data: 
   </form></Panel>;
 }
 
-function MaterialsStep({ projectId, data }: { projectId: string; data: BProjectSetup }) {
+function MaterialsStep({ projectId, courseId, data }: { projectId: string; courseId: string | null; data: BProjectSetup }) {
   const tr = useUiText();
   const cache = useQueryClient();
   const errorText = useBErrorMessage();
@@ -695,9 +737,10 @@ function MaterialsStep({ projectId, data }: { projectId: string; data: BProjectS
       </form></Panel>
       <Panel title={tr("上传文件")}>
         <label className={label} htmlFor="b-material-file">{tr("选择文件")}</label>
-        <input id="b-material-file" type="file" className="text-sm" disabled={addFile.isPending} onChange={(event) => { const file = event.target.files?.[0]; if (file) addFile.mutate(file); event.target.value = ""; }} />
+        <input id="b-material-file" type="file" accept=".pdf,.docx,.md,.txt" className="text-sm" disabled={addFile.isPending} onChange={(event) => { const file = event.target.files?.[0]; if (file) addFile.mutate(file); event.target.value = ""; }} />
         <p className="mt-2 text-xs text-slate-500">{addFile.isPending ? tr("正在上传…") : tr("支持 PDF、DOCX、MD、TXT 自动提取正文供需求分析使用；无法读取时会明确提示原因，不会用假正文代替。")}</p>
       </Panel>
+      <ExistingFilesImportPicker projectId={projectId} courseId={courseId} onImported={refresh} />
     </>}
   </div>;
 }
