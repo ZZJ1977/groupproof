@@ -5592,6 +5592,10 @@ const catalog: Record<string, string> = {
  "新增教师账号": "Add teacher account",
  "查看学生管理": "View students",
  "管理教师、助教与管理员账号，并处理教师入驻审核": "Manage teacher, TA, and admin accounts and process onboarding reviews",
- "管理教师、助教与管理员账号，并处理教师入驻审核申请。": "Manage teacher, TA, and admin accounts, and review teacher onboarding applications."
+ "管理教师、助教与管理员账号，并处理教师入驻审核申请。": "Manage teacher, TA, and admin accounts, and review teacher onboarding applications.",
+ "全平台共 {0} 账号": "{0} total platform accounts",
+ "教师 {0} · 助教 {1} · 管理员 {2}": "Teachers {0} · TAs {1} · Admins {2}",
+ "待审核 {0} 条": "{0} pending review",
+ "待审核 0 条": "0 pending reviews"
 };
 export default catalog;

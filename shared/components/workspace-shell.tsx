@@ -1366,7 +1366,7 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
               router.push(chosen.href);
             }
           }}
-          placeholder={ts("searchPlaceholder")}
+          placeholder={kind === "admin" ? ts("adminSearchPlaceholder") : ts("searchPlaceholder")}
           aria-label={ts("searchLabel")}
         />
         {search ? (

@@ -562,6 +562,7 @@
       "retry": "Retry"
     },
     "searchPlaceholder": "Search courses, projects or tasks...",
+    "adminSearchPlaceholder": "Search students, teachers, student IDs or courses...",
     "searchNoResult": "No matches",
     "searching": "Searching…",
     "searchError": "Search is temporarily unavailable",

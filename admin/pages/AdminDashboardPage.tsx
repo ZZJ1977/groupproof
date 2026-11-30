@@ -98,6 +98,10 @@ export function AdminDashboardPage() {
   const hasError = users.isError || teachers.isError || courses.isError || requests.isError;
   const recentUsers = users.data?.items.slice(0, 5) ?? [];
   const roleTotal = users.data?.total ?? "—";
+  const staffQueries = [roleQueries.teacher, roleQueries.ta, roleQueries.admin];
+  const staffTotal: number | string = staffQueries.some((query) => query.isFetching || query.isError || !query.data)
+    ? "—"
+    : staffQueries.reduce((sum, query) => sum + (query.data?.total ?? 0), 0);
   const roleItems = [
     { label: "学生", value: roleQueries.student.data?.total ?? "—", color: "#2563eb" },
     { label: "教师", value: roleQueries.teacher.data?.total ?? "—", color: "#7c3aed" },
@@ -117,15 +121,36 @@ export function AdminDashboardPage() {
     {hasError && <ErrorState onRetry={refresh} />}
     {onlyAdmin && <div role="status" className={styles.notice}><span>当前数据库只有管理员账号，使用端还没有学生、教师或课程数据。</span><Link className={styles.primaryButton} href="/admin/users">新增学生账号<ArrowRight size={14} /></Link></div>}
     <div className={styles.metrics}>
-      <Metric label="用户总数" value={valueOf(users)} hint="来自统一身份服务" trend="当前环境" icon={Users} />
-      <Link href="/admin/teacher-verifications?tab=reviews" className="block rounded-2xl no-underline transition hover:opacity-95">
-        <Metric label="待审核教师" value={valueOf(teachers)} hint="需要管理员处理" trend={teachers.data?.total ? "有待办" : "队列为空"} icon={UserCheck} tone={teachers.data?.total ? "amber" : "blue"} />
+      <Link href="/admin/users" className="block rounded-2xl no-underline transition hover:opacity-95 [&>div]:h-full">
+        <Metric label="学生总数" value={valueOf(roleQueries.student)} hint={tr("全平台共 {0} 账号", { 0: valueOf(users) })} trend="学生管理" icon={Users} />
       </Link>
-      <Metric label="课程总数" value={valueOf(courses)} hint="草稿、已发布和已结束" trend="生命周期汇总" icon={BookOpen} />
-      <Metric label="待审批访问" value={valueOf(requests)} hint="临时只读授权申请" trend={requests.data?.total ? "有待办" : "暂无待办"} icon={ShieldCheck} tone={requests.data?.total ? "amber" : "blue"} />
+      <Link href="/admin/teacher-verifications" className="block rounded-2xl no-underline transition hover:opacity-95 [&>div]:h-full">
+        <Metric
+          label="教师与管理员"
+          value={staffTotal}
+          hint={tr("教师 {0} · 助教 {1} · 管理员 {2}", { 0: valueOf(roleQueries.teacher), 1: valueOf(roleQueries.ta), 2: valueOf(roleQueries.admin) })}
+          trend={teachers.data?.total ? tr("待审核 {0} 条", { 0: teachers.data.total }) : tr("待审核 0 条")}
+          icon={UserCheck}
+          tone={teachers.data?.total ? "amber" : "blue"}
+        />
+      </Link>
+      <Link href="/admin/courses" className="block rounded-2xl no-underline transition hover:opacity-95 [&>div]:h-full">
+        <Metric label="课程总数" value={valueOf(courses)} hint="草稿、已发布和已结束" trend="生命周期汇总" icon={BookOpen} />
+      </Link>
+      <Link href="/admin/access-requests" className="block rounded-2xl no-underline transition hover:opacity-95 [&>div]:h-full">
+        <Metric label="待审批访问" value={valueOf(requests)} hint="临时只读授权申请" trend={requests.data?.total ? "有待办" : "暂无待办"} icon={ShieldCheck} tone={requests.data?.total ? "amber" : "blue"} />
+      </Link>
     </div>
     <div className={styles.twoColumns}>
-      <Box title="最近账号" action={<Link className="gp-link inline-flex items-center gap-1" href="/admin/users">查看学生管理 <ArrowRight size={14} /></Link>}>
+      <Box
+        title="最近账号"
+        action={
+          <span className="inline-flex flex-wrap items-center gap-3">
+            <Link className="gp-link inline-flex items-center gap-1" href="/admin/users">学生管理 <ArrowRight size={14} /></Link>
+            <Link className="gp-link inline-flex items-center gap-1" href="/admin/teacher-verifications">教师管理 <ArrowRight size={14} /></Link>
+          </span>
+        }
+      >
         <div className={styles.panelBody}>
           {!users.isFetching && !users.isError && !recentUsers.length && <Empty>暂无使用端账号</Empty>}
           {recentUsers.map((user) => <Link key={user.id} href={user.roles.includes("student") ? `/admin/users?user=${encodeURIComponent(user.id)}` : `/admin/teacher-verifications?user=${encodeURIComponent(user.id)}`} className="flex items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0">

@@ -562,6 +562,7 @@
       "retry": "重试"
     },
     "searchPlaceholder": "搜索课程、项目或任务...",
+    "adminSearchPlaceholder": "搜索学生、教师、学号或课程...",
     "searchNoResult": "无匹配结果",
     "searching": "正在搜索…",
     "searchError": "搜索暂不可用，请稍后重试",
