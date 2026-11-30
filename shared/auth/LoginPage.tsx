@@ -52,6 +52,7 @@ function useErrorText() {
 }
 
 function ErrorNote({ message, requestId, retryAfter }: { message: string; requestId: string | null; retryAfter: number | null }) {
+  const locale = useLocale();
   const t = useTranslations("common");
   return (
     <div role="alert">
@@ -59,7 +60,7 @@ function ErrorNote({ message, requestId, retryAfter }: { message: string; reques
       {retryAfter !== null && <p className="mt-1 text-[11px] text-[#c3313f]">{t("retryAfter", { seconds: retryAfter })}</p>}
       {requestId && (
         <p className="mt-1 text-[11px] text-[#8d9aad]">
-          {t("requestId")}：<code>{requestId}</code>
+          {t("requestId")}{locale === "en" ? ": " : "："}<code>{requestId}</code>
         </p>
       )}
     </div>

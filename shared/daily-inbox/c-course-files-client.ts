@@ -1,5 +1,6 @@
 import { createApiClient } from "@/shared/lib/api-client";
 import { CApiError } from "@/shared/daily-inbox/c-client";
+import { tr } from "@/shared/i18n/tr";
 import type { components, paths } from "@/packages/domain/api.generated";
 
 type Schema = components["schemas"];
@@ -7,7 +8,7 @@ export type CourseFileQuery = paths["/api/v1/courses/{course_id}/files"]["get"][
 
 function uuid(value: string): string {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
-    throw new CApiError(422, "INVALID_RESOURCE_ID", "课程或资料地址无效，请从已授权入口重新打开。", null);
+    throw new CApiError(422, "INVALID_RESOURCE_ID", tr("课程或资料地址无效，请从已授权入口重新打开。"), null);
   }
   return value;
 }
@@ -24,7 +25,7 @@ function unwrap<T>(result: { data?: { data: T }; error?: unknown; response: Resp
   const error = record(envelope.error);
   throw new CApiError(result.response.status,
     !result.response.ok && typeof error.code === "string" ? error.code : "INVALID_API_RESPONSE",
-    typeof error.message === "string" ? error.message : "课程资料暂不可用，请重试。",
+    typeof error.message === "string" ? error.message : tr("课程资料暂不可用，请重试。"),
     typeof meta.request_id === "string" ? meta.request_id : result.response.headers.get("X-Request-Id"));
 }
 

@@ -1449,7 +1449,7 @@ export function ActivityApiPage() {
               <h2 className="text-sm font-bold text-slate-900">动态时间线</h2>
               <span className="text-xs text-slate-500">按时间查看自己的开发、证据和协作记录</span>
             </div>
-            <span className="text-xs text-slate-500 tabular-nums">共 {data.total} 条 · 第 {data.page} 页</span>
+            <span className="text-xs text-slate-500 tabular-nums">{tr("共 {0} 条 · 第 {1} 页", { 0: data.total, 1: data.page })}</span>
           </div>
 
           {data.items.length > 0 ? (
@@ -1479,7 +1479,7 @@ export function ActivityApiPage() {
                           </span>
                         </div>
                         <div className="mt-0.5 text-xs text-slate-500">
-                          {`${activityLabels[item.event_type] ?? categoryLabels[item.category]} · ${item.project_name}`}
+                          {tr("{0} · {1}", { 0: activityLabels[item.event_type] ?? categoryLabels[item.category], 1: item.project_name })}
                         </div>
                       </div>
                     </div>
@@ -1497,7 +1497,7 @@ export function ActivityApiPage() {
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/40 px-4 py-2.5 text-xs text-slate-500">
-            <span>共 {data.total} 条 · 第 {data.page} 页</span>
+            <span>{tr("共 {0} 条 · 第 {1} 页", { 0: data.total, 1: data.page })}</span>
             <div className="flex items-center gap-2">
               <button className={buttonClass} type="button" disabled={page <= 1} onClick={() => updateQuery({ page: String(page - 1) })}>
                 上一页

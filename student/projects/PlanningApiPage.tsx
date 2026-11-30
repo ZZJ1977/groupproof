@@ -25,6 +25,7 @@ import { useUrlFilters } from "@/shared/lib/use-url-filters";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning" | "info"; text: string; items?: string[] } | undefined;
@@ -413,7 +414,7 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
                           <TaskOriginBadge task={task} compact className="ml-1.5" />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                          {task.assignees.map((a) => a.name ?? tr("组员")).join("、") || (
+                          {task.assignees.map((a) => a.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、") || (
                             <span className="text-amber-700">{tr("未分配")}</span>
                           )}
                         </td>
@@ -482,7 +483,7 @@ export function PlanningApiPage({ projectId }: { projectId: string }) {
               className={tabClass(rightTab === "assist")}
               onClick={() => setRightTab("assist")}
             >
-              <span>{tr("AI 任务建议")} · {tr("版本")}</span>
+              <span>{tr("AI 任务建议 · 版本")}</span>
               {pendingSuggestionsCount > 0 && (
                 <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-sky-700">
                   {pendingSuggestionsCount}
@@ -1016,7 +1017,7 @@ function PlanHistorySection({ plan }: { plan: BPlan }) {
     <div className="border-t border-slate-100 pt-4">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">
-          {tr("计划版本")} ({plan.history.length})
+          {tr("计划版本 ({0})", { 0: plan.history.length })}
         </h2>
         {plan.baseline_version_no && (
           <span className="text-[11px] text-slate-400">{tr("基于需求基线 v{0}", { 0: plan.baseline_version_no })}</span>
@@ -1032,7 +1033,10 @@ function PlanHistorySection({ plan }: { plan: BPlan }) {
               className="flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/50 px-3 py-2"
             >
               <span className="font-medium text-slate-800">
-                v{h.version_no} · {h.status === "frozen" ? tr("已冻结") : h.status === "archived" ? tr("已解锁（历史）") : tr("草稿")}
+                {tr("v{0} · {1}", {
+                  0: h.version_no,
+                  1: h.status === "frozen" ? tr("已冻结") : h.status === "archived" ? tr("已解锁（历史）") : tr("草稿"),
+                })}
               </span>
               {h.frozen_at && (
                 <span className="font-mono text-[11px] text-slate-400">

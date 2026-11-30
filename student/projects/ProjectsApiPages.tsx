@@ -560,7 +560,7 @@ export function ProjectSetupApiPage({ projectId }: { projectId: string }) {
   const courseId = overview.data.course_id;
   const frozenCourseFiles = currentBaseline.data?.snapshot?.course_files ?? [];
   return <div>
-    <PageHeader title={data.name} description={`${tr("项目设置中心")} · ${tr(setupLabel[data.setup_status]) ?? data.setup_status}`} actions={<Link href={`/projects/${projectId}`} className={secondary}>{tr("项目总览")}</Link>} />
+    <PageHeader title={data.name} description={tr("项目设置中心 · {0}", { 0: tr(setupLabel[data.setup_status] ?? data.setup_status) })} actions={<Link href={`/projects/${projectId}`} className={secondary}>{tr("项目总览")}</Link>} />
     <ProjectSetupCenter projectId={projectId} overview={overview.data} initialSetup={data} />
     <div className="mx-auto mt-5 max-w-[960px] space-y-4">
       {!courseId && overview.data.is_leader && overview.data.lifecycle === "active" && (
@@ -660,7 +660,17 @@ function MaterialsStep({ projectId, data }: { projectId: string; data: BProjectS
   });
   const addFile = useMutation({
     mutationFn: (file: File) => bProjectsApi.addFile(projectId, file),
-    onSuccess: (row) => { setNotice({ tone: row.extract_status === "ready" ? "success" : "warning", text: row.extract_status === "ready" ? tr("已添加「{0}」", { 0: row.title }) : tr("已添加「{0}」，{1}{2}", { 0: row.title, 1: tr(extractLabel[row.extract_status].text), 2: row.extract_reason ? `：${row.extract_reason}` : "" }) }); refresh(); },
+    onSuccess: (row) => {
+      setNotice({
+        tone: row.extract_status === "ready" ? "success" : "warning",
+        text: row.extract_status === "ready"
+          ? tr("已添加「{0}」", { 0: row.title })
+          : row.extract_reason
+            ? tr("已添加「{0}」，{1}：{2}", { 0: row.title, 1: tr(extractLabel[row.extract_status].text), 2: row.extract_reason })
+            : tr("已添加「{0}」，{1}", { 0: row.title, 1: tr(extractLabel[row.extract_status].text) }),
+      });
+      refresh();
+    },
     onError: (error) => setNotice({ tone: "error", text: errorText(error) }),
   });
   const detail = useQuery({ queryKey: ["b-material", userId, projectId, openId], queryFn: () => bProjectsApi.material(projectId, openId!), enabled: Boolean(openId), ...queryPolicy });

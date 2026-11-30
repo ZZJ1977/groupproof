@@ -14,6 +14,7 @@ import { useUrlFilters } from "@/shared/lib/use-url-filters";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, dateOnly, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning" | "info"; text: string } | undefined;
@@ -91,7 +92,7 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
         bProjectsApi.overview(projectId),
       ]);
       if (!checklist.in_scope.trim()) {
-        const modNames = board.data.modules.map((m) => m.name).filter(Boolean).slice(0, 6).join("、");
+        const modNames = board.data.modules.map((m) => m.name).filter(Boolean).slice(0, 6).join(getUiLocale() === "en" ? ", " : "、");
         const autoScope = modNames
           ? tr("覆盖 {0} 等功能模块的核心需求实现与验收交付。", { 0: modNames })
           : tr("覆盖当前已整理的全部功能需求实现与验收交付。");
@@ -507,7 +508,7 @@ function TraceTab({ projectId, requirementId }: { projectId: string; requirement
       <p className="font-medium text-slate-900">{tr("任务：")}<Link className="gp-link" href={task.href}>{task.title}</Link></p>
       <ul className="mt-2 space-y-1.5 pl-2.5">{task.criteria.map((c) => <li key={c.id} className="border-l-2 border-slate-200 pl-2.5">
         <p className="text-slate-700">{tr("验收标准 {0}：{1} ", { 0: c.key, 1: c.text })}{c.needs_recheck && <StatusBadge tone="amber" label={tr("需要重新检查")} />}</p>
-        <p className="mt-1 text-[11px] text-slate-500">{tr("证据：")}{data.evidence_status === "unavailable" ? <Unavailable text={tr("暂不可用{0}", { 0: data.evidence_reason ? `（${data.evidence_reason}）` : "" })} /> : c.evidence.length === 0 ? <Unavailable text={tr("还没有证据")} /> : c.evidence.map((e) => <Link key={e.id} className="gp-link mr-2" href={e.href}>{e.title}</Link>)}</p>
+        <p className="mt-1 text-[11px] text-slate-500">{tr("证据：")}{data.evidence_status === "unavailable" ? <Unavailable text={data.evidence_reason ? tr("暂不可用（{0}）", { 0: data.evidence_reason }) : tr("暂不可用")} /> : c.evidence.length === 0 ? <Unavailable text={tr("还没有证据")} /> : c.evidence.map((e) => <Link key={e.id} className="gp-link mr-2" href={e.href}>{e.title}</Link>)}</p>
       </li>)}</ul>
       <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-500">{tr("验收结果：")}{task.verification.status === "unavailable" ? <Unavailable text={tr("暂不可用（验收服务未接入）")} /> : <Link className="gp-link" href={task.verification.href}>{task.verification.state ?? tr("查看")}</Link>}</p>
     </li>)}</ul>}

@@ -11,6 +11,7 @@ import { bRequirementsApi, type BConflict, type BPriority, type BRequirement, ty
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning" | "info"; text: string } | undefined;
@@ -207,7 +208,7 @@ export function RequirementsStep({ projectId }: { projectId: string }) {
                   {isCollapsed ? <ChevronRight size={14} className="text-slate-400" /> : <ChevronDown size={14} className="text-slate-400" />}
                   {tr("{0}（{1} 条）", { 0: module.name, 1: module.requirement_count })}
                 </span>
-                {module.owner?.name && <span className="text-[11px] text-slate-500">{tr("负责人")}：{module.owner.name}</span>}
+                {module.owner?.name && <span className="text-[11px] text-slate-500">{tr("负责人：{0}", { 0: module.owner.name })}</span>}
               </button>
               {!isCollapsed && (
                 <>
@@ -388,7 +389,7 @@ export function BaselineStep({ projectId }: { projectId: string }) {
             <div className="rounded-xl border border-slate-100 bg-white p-3 text-xs">
               <p className="font-semibold text-slate-700">{tr("项目范围")}</p>
               <p className="mt-1 whitespace-pre-wrap text-slate-600">{current.snapshot.scope.in_scope}</p>
-              {current.snapshot.scope.out_of_scope && <p className="mt-1 text-slate-400">{tr("不做范围")}：{current.snapshot.scope.out_of_scope}</p>}
+              {current.snapshot.scope.out_of_scope && <p className="mt-1 text-slate-400">{tr("不做范围：{0}", { 0: current.snapshot.scope.out_of_scope })}</p>}
             </div>
           )}
 
@@ -443,7 +444,7 @@ export function BaselineStep({ projectId }: { projectId: string }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-semibold text-slate-900">{tr("需求基线 v{0} 等待确认", { 0: current.version_no })}</h2>
-              <p className="mt-0.5 text-xs text-slate-500">{tr("还需确认：{0}", { 0: current.waiting_for.map((p) => p.name ?? tr("组员")).join("、") || tr("无") })}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{tr("还需确认：{0}", { 0: current.waiting_for.map((p) => p.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、") || tr("无") })}</p>
             </div>
             <StatusBadge tone="amber" label={`${confirmedCount}/${current.confirmations.length}`} />
           </div>
@@ -514,7 +515,7 @@ export function BaselineStep({ projectId }: { projectId: string }) {
     setNotice(undefined);
     try {
       if (!checklist.in_scope.trim()) {
-        const modNames = board.modules.map((m) => m.name).filter(Boolean).slice(0, 6).join("、");
+        const modNames = board.modules.map((m) => m.name).filter(Boolean).slice(0, 6).join(getUiLocale() === "en" ? ", " : "、");
         const autoScope = modNames
           ? tr("覆盖 {0} 等功能模块的核心需求实现与验收交付。", { 0: modNames })
           : tr("覆盖当前已整理的全部功能需求实现与验收交付。");
@@ -604,7 +605,11 @@ export function BaselineStep({ projectId }: { projectId: string }) {
                   ? <input id={`check-${item.key}`} type="checkbox" className="mt-0.5" disabled={!board.editable || tick.isPending} checked={item.passed} onChange={(e) => tick.mutate({ key: item.key, checked: e.target.checked })} />
                   : <span aria-hidden className={`mt-1 inline-block h-2.5 w-2.5 shrink-0 rounded-full ${item.passed ? "bg-emerald-500" : "bg-slate-300"}`} />}
                 <label htmlFor={item.kind === "manual" ? `check-${item.key}` : undefined} className={item.passed ? "text-slate-700" : "text-slate-500"}>
-                  {item.label}{item.passed ? "" : item.kind === "rule" ? tr("（未满足）") : ""}{item.detail ? `：${item.detail}` : ""}
+                  {(() => {
+                    const base = !item.passed && item.kind === "rule" ? tr("{0}（未满足）", { 0: item.label }) : tr(item.label);
+                    const sep = getUiLocale() === "en" ? ": " : "：";
+                    return item.detail ? `${base}${sep}${tr(item.detail)}` : base;
+                  })()}
                 </label>
               </li>
             ))}

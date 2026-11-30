@@ -170,7 +170,11 @@ export function MembershipChangesApiPanel({ courseId }: { courseId: string }) {
     {rows.isPending ? <div role="status" className="gp-empty">{tr("正在加载…")}</div> : rows.isError ? <Feedback tone="error">{errorText(rows.error)}</Feedback>
       : rows.data.length === 0 ? <EmptyState title={tr("暂无需要审批的成员变动")} />
       : <ul className="divide-y divide-slate-100">{rows.data.map((row) => <li key={row.id} data-testid="membership-request" className="space-y-2 py-3 text-sm">
-        <p className="font-medium">「{row.group_name}」{row.change_type === "leave" ? tr("{0} 申请退出", { 0: row.member?.name ?? tr("成员") }) : tr("组长 {0} 申请移出 {1}", { 0: row.requested_by?.name ?? "", 1: row.member?.name ?? tr("成员") })}</p>
+        <p className="font-medium">
+          {row.change_type === "leave"
+            ? tr("「{0}」{1} 申请退出", { 0: row.group_name, 1: row.member?.name ?? tr("成员") })
+            : tr("「{0}」组长 {1} 申请移出 {2}", { 0: row.group_name, 1: row.requested_by?.name ?? "", 2: row.member?.name ?? tr("成员") })}
+        </p>
         <p className="text-xs text-slate-500">{tr("原因：{0} · 提交于 {1}", { 0: row.reason, 1: dateOnly(row.created_at, tr("未设置")) })}</p>
         {row.handovers.length > 0 ? <ul className="ml-4 list-disc text-xs text-slate-600">{row.handovers.map((h) => <li key={h.task_id}>{h.code ?? ""} {h.title} → {h.to_user?.name ?? tr("组员")}</li>)}</ul> : <p className="text-xs text-slate-500">{tr("没有需要交接的任务。")}</p>}
         <div className="flex flex-wrap items-center gap-2"><label className="sr-only" htmlFor={`mc-comment-${row.id}`}>{tr("老师意见")}</label><input id={`mc-comment-${row.id}`} className="min-w-[240px] flex-1 rounded border border-slate-200 px-2 py-1.5 text-sm" placeholder={tr("意见（驳回或要求补充时必填）")} value={comments[row.id] ?? ""} onChange={(e) => setComments({ ...comments, [row.id]: e.target.value })} />

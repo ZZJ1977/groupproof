@@ -1,3 +1,5 @@
+import { tr } from "@/shared/i18n/tr";
+
 export type ProjectNavItem = {
   label: string;
   href: string;
@@ -92,57 +94,57 @@ export function buildSetupCards(input: SetupCardInput): SetupCard[] {
   const cards: SetupCard[] = [
     {
       id: "details",
-      title: "项目信息",
-      description: input.detailsComplete ? "名称和项目说明已就绪。" : "补充项目说明、类型和时间安排。",
+      title: tr("项目信息"),
+      description: input.detailsComplete ? tr("名称和项目说明已就绪。") : tr("补充项目说明、类型和时间安排。"),
       href: `${base}/setup#project-details`,
-      actionLabel: input.detailsComplete ? "查看设置" : "完善信息",
+      actionLabel: input.detailsComplete ? tr("查看设置") : tr("完善信息"),
       status: input.detailsComplete ? "complete" : course ? "required" : "in_progress",
       required: course,
     },
     {
       id: "members",
-      title: "项目成员",
-      description: input.memberCount > 1 ? `已有 ${input.memberCount} 位成员。` : "当前为个人项目，可随时邀请协作者。",
+      title: tr("项目成员"),
+      description: input.memberCount > 1 ? tr("已有 {0} 位成员。", { 0: input.memberCount }) : tr("当前为个人项目，可随时邀请协作者。"),
       href: `${base}#project-members`,
-      actionLabel: "管理成员",
+      actionLabel: tr("管理成员"),
       status: input.memberCount > 0 ? "complete" : "required",
       required: true,
     },
     {
       id: "github",
-      title: "GitHub 仓库",
-      description: input.githubBindings > 0 ? `已连接 ${input.githubBindings} 个仓库。` : "绑定仓库后同步提交、PR 和 CI 活动。",
+      title: tr("GitHub 仓库"),
+      description: input.githubBindings > 0 ? tr("已连接 {0} 个仓库。", { 0: input.githubBindings }) : tr("绑定仓库后同步提交、PR 和 CI 活动。"),
       href: `${base}/settings#github-integration`,
-      actionLabel: input.githubBindings > 0 ? "管理 GitHub 仓库" : "绑定 GitHub 仓库",
+      actionLabel: input.githubBindings > 0 ? tr("管理 GitHub 仓库") : tr("绑定 GitHub 仓库"),
       status: integrationStatus(input.githubBindings, input.githubAvailable !== false, course && input.githubRequired === true),
       required: course && input.githubRequired === true,
     },
     {
       id: "feishu",
-      title: "飞书群聊",
-      description: input.feishuBindings > 0 ? `已连接 ${input.feishuBindings} 个群聊。` : "接入项目群，沉淀可追溯的协作记录。",
+      title: tr("飞书群聊"),
+      description: input.feishuBindings > 0 ? tr("已连接 {0} 个群聊。", { 0: input.feishuBindings }) : tr("接入项目群，沉淀可追溯的协作记录。"),
       href: `${base}/settings#feishu-integration`,
-      actionLabel: input.feishuBindings > 0 ? "管理飞书群" : "接入飞书群",
+      actionLabel: input.feishuBindings > 0 ? tr("管理飞书群") : tr("接入飞书群"),
       status: integrationStatus(input.feishuBindings, input.feishuAvailable !== false, false),
       required: false,
     },
     {
       id: "materials",
-      title: "项目资料",
-      description: input.materialCount > 0 ? `已保存 ${input.materialCount} 份可追溯资料。` : "添加课程要求、需求说明或项目文件。",
+      title: tr("项目资料"),
+      description: input.materialCount > 0 ? tr("已保存 {0} 份可追溯资料。", { 0: input.materialCount }) : tr("添加课程要求、需求说明或项目文件。"),
       href: `${base}/setup#project-materials`,
-      actionLabel: input.materialCount > 0 ? "查看资料" : "添加资料",
+      actionLabel: input.materialCount > 0 ? tr("查看资料") : tr("添加资料"),
       status: input.materialCount > 0 ? "complete" : "not_started",
       required: false,
     },
     {
       id: "requirements",
-      title: "需求与模块",
+      title: tr("需求与模块"),
       description: input.requirementCount > 0 && input.moduleCount > 0
-        ? `已整理 ${input.requirementCount} 条需求和 ${input.moduleCount} 个模块。`
-        : "手动整理需求，或从资料中辅助提取。",
+        ? tr("已整理 {0} 条需求和 {1} 个模块。", { 0: input.requirementCount, 1: input.moduleCount })
+        : tr("手动整理需求，或从资料中辅助提取。"),
       href: `${base}/requirements`,
-      actionLabel: input.requirementCount > 0 ? "管理需求" : "开始整理",
+      actionLabel: input.requirementCount > 0 ? tr("管理需求") : tr("开始整理"),
       status: input.requirementCount > 0 && input.moduleCount > 0 ? "complete" : course ? "required" : "not_started",
       required: course,
     },
@@ -151,10 +153,10 @@ export function buildSetupCards(input: SetupCardInput): SetupCard[] {
   if (input.unresolvedConflictCount > 0) {
     cards.push({
       id: "conflicts",
-      title: "待处理冲突",
-      description: `${input.unresolvedConflictCount} 项资料内容需要确定采用版本。`,
+      title: tr("待处理冲突"),
+      description: tr("{0} 项资料内容需要确定采用版本。", { 0: input.unresolvedConflictCount }),
       href: `${base}/requirements?section=conflicts`,
-      actionLabel: "处理冲突",
+      actionLabel: tr("处理冲突"),
       status: "attention",
       required: course,
     });
@@ -163,21 +165,21 @@ export function buildSetupCards(input: SetupCardInput): SetupCard[] {
   cards.push(
     {
       id: "baseline",
-      title: "需求基线",
+      title: tr("需求基线"),
       description: input.baselineFrozen
-        ? "正式需求版本已经冻结。"
-        : course ? "课程项目需由团队确认正式需求范围。" : "需要正式版本时，可选择冻结当前需求。",
+        ? tr("正式需求版本已经冻结。")
+        : course ? tr("课程项目需由团队确认正式需求范围。") : tr("需要正式版本时，可选择冻结当前需求。"),
       href: `${base}/requirements?section=baseline`,
-      actionLabel: input.baselineFrozen ? "查看基线" : input.baselineStarted ? "继续确认" : "查看基线选项",
+      actionLabel: input.baselineFrozen ? tr("查看基线") : input.baselineStarted ? tr("继续确认") : tr("查看基线选项"),
       status: input.baselineFrozen ? "complete" : input.baselineStarted ? "in_progress" : course ? "required" : "not_started",
       required: course,
     },
     {
       id: "plan",
-      title: "任务计划",
-      description: input.hasPlan ? "任务结构已经建立。" : "拆分任务、负责人、里程碑和验收标准。",
+      title: tr("任务计划"),
+      description: input.hasPlan ? tr("任务结构已经建立。") : tr("拆分任务、负责人、里程碑和验收标准。"),
       href: `${base}/tasks?view=plan`,
-      actionLabel: input.hasPlan ? "查看计划" : "制定计划",
+      actionLabel: input.hasPlan ? tr("查看计划") : tr("制定计划"),
       status: input.hasPlan ? "complete" : "not_started",
       required: false,
     },

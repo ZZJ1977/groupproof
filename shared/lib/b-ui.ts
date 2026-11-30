@@ -1,4 +1,5 @@
 import { apiErrorText } from "@/shared/i18n/api-error-text";
+import { tr } from "@/shared/i18n/tr";
 
 /** Shared class names for B/D student workspace pages (modern rounded controls, soft borders). */
 export const button = "inline-flex shrink-0 whitespace-nowrap min-h-9 items-center justify-center gap-2 rounded-lg border border-transparent bg-[var(--gp-action)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-all hover:bg-[var(--gp-action-hover)] hover:shadow-sm active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50";
@@ -8,7 +9,7 @@ export const input = "w-full rounded-lg border border-slate-200/90 bg-white px-3
 export const label = "mb-1.5 block text-xs font-semibold text-slate-600";
 export const queryPolicy = { retry: false, refetchOnWindowFocus: false } as const;
 export const card = "rounded-2xl border border-slate-200/75 bg-white/95 p-5 shadow-xs";
-export const dateOnly = (value: string | null | undefined, fallback = "未设置") => (value ? value.slice(0, 10) : fallback);
+export const dateOnly = (value: string | null | undefined, fallback = "未设置") => (value ? value.slice(0, 10) : tr(fallback));
 export const dateTime = (value: string | null | undefined, fallback = "未设置") =>
-  value ? value.slice(0, 16).replace("T", " ") : fallback;
+  value ? value.slice(0, 16).replace("T", " ") : tr(fallback);
 export const errorText = (error: unknown): string => apiErrorText(error);

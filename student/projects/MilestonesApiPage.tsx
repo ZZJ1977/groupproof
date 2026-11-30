@@ -10,6 +10,7 @@ import { bMilestonesApi, type BDeliverable, type BMilestone, type BMilestoneDeta
 import { useWorkspace } from "@/shared/lib/workspace";
 import { useBErrorMessage } from "@/student/projects/use-b-error";
 import { button, dateOnly, input, label, queryPolicy, secondary } from "@/shared/lib/b-ui";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 type Notice = { tone: "success" | "error" | "warning"; text: string; items?: string[] } | undefined;
@@ -293,7 +294,7 @@ export function MilestoneDetailApiPage({ projectId, milestoneId }: { projectId: 
                     <tr key={t.id} data-testid="milestone-task" className="hover:bg-slate-50/70">
                       <td className="whitespace-nowrap px-4 py-2 font-mono text-slate-500">{t.code ?? "—"}</td>
                       <td className="px-3 py-2 font-medium text-slate-900"><Link className="gp-link" href={t.href}>{t.title}</Link></td>
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-600">{t.assignees.map((a) => a.name ?? tr("组员")).join("、") || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-600">{t.assignees.map((a) => a.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、") || "—"}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-slate-600">{tr(taskStatus[t.status]) ?? t.status}</td>
                       <td className="whitespace-nowrap px-4 py-2 text-right font-semibold tabular-nums text-slate-700">{t.progress_percent}%</td>
                     </tr>
@@ -340,7 +341,18 @@ export function MilestoneDetailApiPage({ projectId, milestoneId }: { projectId: 
                 </div>
                 {history === d.id && (
                   <ul data-testid="deliverable-history" className="ml-6 space-y-0.5 text-[11px] text-slate-500">
-                    {d.history.map((h, i) => <li key={i}>{when(h.at)} {h.actor?.name ?? tr("组长")} {h.action === "checked" ? tr("勾选") : tr("取消勾选")}{h.file ? `（${h.file.name}）` : ""}</li>)}
+                    {d.history.map((h, i) => {
+                      const actor = h.actor?.name ?? tr("组长");
+                      const ts = when(h.at);
+                      const text = h.action === "checked"
+                        ? h.file
+                          ? tr("{0} {1} 勾选（{2}）", { 0: ts, 1: actor, 2: h.file.name })
+                          : tr("{0} {1} 勾选", { 0: ts, 1: actor })
+                        : h.file
+                          ? tr("{0} {1} 取消勾选（{2}）", { 0: ts, 1: actor, 2: h.file.name })
+                          : tr("{0} {1} 取消勾选", { 0: ts, 1: actor });
+                      return <li key={i}>{text}</li>;
+                    })}
                   </ul>
                 )}
               </li>

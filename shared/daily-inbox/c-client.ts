@@ -1,4 +1,5 @@
 import { createApiClient } from "@/shared/lib/api-client";
+import { tr } from "@/shared/i18n/tr";
 import type { components, paths } from "@/packages/domain/api.generated";
 
 type Schema = components["schemas"];
@@ -38,7 +39,7 @@ export function unwrap<T>(result: { data?: { data: T }; error?: unknown; respons
   throw new CApiError(
     result.response.status,
     !result.response.ok && typeof error.code === "string" ? error.code : "INVALID_API_RESPONSE",
-    typeof error.message === "string" ? error.message : "服务暂不可用，请重试。",
+    typeof error.message === "string" ? error.message : tr("服务暂不可用，请重试。"),
     typeof meta.request_id === "string" ? meta.request_id : result.response.headers.get("X-Request-Id"),
   );
 }
