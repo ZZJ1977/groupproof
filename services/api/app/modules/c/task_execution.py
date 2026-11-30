@@ -176,8 +176,8 @@ class SqlExecutionRepository:
             responsible_ids=responsible_ids,
             dependency_ids=sorted((item.depends_on_task_id for item in dependencies), key=str),
             latest_plan=access.latest_plan,
-            has_frozen_plan=access.has_frozen_plan,
-            user_confirmed_planning=access.user_confirmed_planning,
+            has_frozen_plan=getattr(access, "has_frozen_plan", False),
+            user_confirmed_planning=getattr(access, "user_confirmed_planning", False),
         )
 
     def add_event(self, event: ProgressEvent) -> None:

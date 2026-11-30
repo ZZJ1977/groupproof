@@ -82,7 +82,9 @@ def save_note(
     if replay is not None:
         return replay
     require_task_plan(
-        access.latest_plan, task.id, allow_confirmed_pending=access.user_confirmed_planning
+        access.latest_plan,
+        task.id,
+        allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
     )
     if task.status not in {"in_progress", "pending_submission"}:
         raise ApiError(409, "TASK_STATE_CONFLICT", "This task is not accepting note changes.")

@@ -624,7 +624,7 @@ def _apply_activity_command(
         require_task_plan(
             access.latest_plan,
             command.task_id,
-            allow_confirmed_pending=access.user_confirmed_planning,
+            allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
         )
     if row is None:
         row = ActivityRecordState(

@@ -42,8 +42,8 @@ def require_contributor(access: ProjectAccess) -> None:
         access.project,
         access.course,
         latest_plan=access.latest_plan,
-        has_frozen_plan=access.has_frozen_plan,
-        user_confirmed=access.user_confirmed_planning,
+        has_frozen_plan=getattr(access, "has_frozen_plan", False),
+        user_confirmed=getattr(access, "user_confirmed_planning", False),
     )
 
 
@@ -268,7 +268,9 @@ def create_evidence(
         return replay
     task = task_in_project(session, command.task_id, project_id)
     require_task_plan(
-        access.latest_plan, task.id, allow_confirmed_pending=access.user_confirmed_planning
+        access.latest_plan,
+        task.id,
+        allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
     )
     if task.status not in {"in_progress", "pending_submission"}:
         raise ApiError(409, "TASK_STATE_CONFLICT", "This task is not accepting new evidence.")
@@ -427,7 +429,9 @@ def decide_evidence(
     if decision == "adopted":
         task = task_in_project(session, row.task_id, project_id)
         require_task_plan(
-            access.latest_plan, task.id, allow_confirmed_pending=access.user_confirmed_planning
+            access.latest_plan,
+            task.id,
+            allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
         )
         if row.status not in {"candidate", "pending_confirmation"} or row.source_changed:
             raise ApiError(
@@ -530,7 +534,9 @@ def batch_adopt_evidence(
             )
         task = task_in_project(session, row.task_id, project_id)
         require_task_plan(
-            access.latest_plan, task.id, allow_confirmed_pending=access.user_confirmed_planning
+            access.latest_plan,
+            task.id,
+            allow_confirmed_pending=getattr(access, "user_confirmed_planning", False),
         )
         criteria = list(
             session.scalars(

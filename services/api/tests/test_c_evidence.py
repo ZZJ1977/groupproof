@@ -671,6 +671,8 @@ def test_invalid_uuid_and_extra_status_are_rejected():
 @pytest.mark.parametrize("attribute,value", [("lifecycle", "archived"), ("setup_status", "draft")])
 def test_read_only_project_rejects_evidence_creation(db, scope, attribute, value):
     setattr(scope.project, attribute, value)
+    if attribute == "setup_status":
+        scope.plan.status = "draft"
     db.flush()
     with pytest.raises(ApiError):
         candidate(db, scope)

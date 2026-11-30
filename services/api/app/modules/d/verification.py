@@ -129,16 +129,16 @@ def latest_verification(
 def run_verification(session: Session, project_id: UUID, task_id: UUID, user: User) -> dict:
     access = get_project_access(session, user, project_id, lock=True)
     task = require_task(session, project_id, task_id)
+    has_frozen_plan = getattr(access, "has_frozen_plan", False)
+    user_confirmed = getattr(access, "user_confirmed_planning", False)
     require_execution_write(
         access.project,
         access.course,
         latest_plan=access.latest_plan,
-        has_frozen_plan=access.has_frozen_plan,
-        user_confirmed=access.user_confirmed_planning,
+        has_frozen_plan=has_frozen_plan,
+        user_confirmed=user_confirmed,
     )
-    require_task_plan(
-        access.latest_plan, task_id, allow_confirmed_pending=access.user_confirmed_planning
-    )
+    require_task_plan(access.latest_plan, task_id, allow_confirmed_pending=user_confirmed)
     if not access.member:
         raise ApiError(403, "VERIFICATION_DENIED", "No permission to verify this task.")
     if task.status != "pending_verification":
