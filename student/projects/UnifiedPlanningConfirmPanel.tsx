@@ -322,7 +322,11 @@ export function UnifiedPlanningConfirmPanel({
           </div>
           <div className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
             <p className="text-[11px] text-slate-500">{tr("里程碑")}</p>
-            <p className="mt-0.5 text-base font-bold tabular-nums text-slate-900">{data.counts.milestones}</p>
+            {data.counts.milestones > 0 ? (
+              <p className="mt-0.5 text-base font-bold tabular-nums text-slate-900">{data.counts.milestones}</p>
+            ) : (
+              <p className="mt-1 text-xs font-medium text-slate-400">{tr("未设置（选填）")}</p>
+            )}
           </div>
         </div>
 

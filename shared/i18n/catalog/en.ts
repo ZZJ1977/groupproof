@@ -6013,6 +6013,18 @@ const catalog: Record<string, string> = {
  "例如：截止临近，需按当前分工立即开始开发": "e.g. Deadline approaching, starting development with current assignments",
  "确认拍板生效": "Confirm & Finalize",
  "项目范围说明（可选编辑）": "Project Scope Notes (Optional)",
- "本项目要做什么": "In-Scope Goals"
+ "本项目要做什么": "In-Scope Goals",
+ "创建后自动用 AI 生成需求与任务草案": "Automatically generate draft requirements & tasks with AI after creation",
+ "同时生成阶段里程碑（选填）": "Also generate stage milestones (optional)",
+ "AI 已生成规划草案：{0} 个模块、{1} 条需求、{2} 项任务（未设置里程碑，可按需添加）。{3}": "AI generated planning draft: {0} modules, {1} requirements, {2} tasks (no milestones set; optional).{3}",
+ "AI 已解析项目资料：生成 {0} 个模块、{1} 条需求与 {2} 项任务草案（未设置里程碑，可按需添加），核对后可在「规划确认」一次确认生效。": "AI analyzed project materials: generated {0} modules, {1} requirements, and {2} draft tasks (no milestones set; optional). Review and confirm once in Plan Confirmation.",
+ "AI 一键生成规划草案": "AI One-Click Generate Plan Draft",
+ "未设置（选填）": "Not set (optional)",
+ "里程碑（选填）": "Milestones (Optional)",
+ "未设置里程碑（选填，不影响任务规划与执行）": "No milestones set (optional — does not block task planning or execution)",
+ "当前未设置里程碑": "No Milestones Set",
+ "里程碑为选填项，可按需新建阶段节点，也可以直接只用任务推进项目。": "Milestones are optional — add stage checkpoints as needed, or run the project directly with tasks.",
+ "项目与初始资料已创建，AI 已生成规划草案，请核对后在「规划确认」一次确认生效。": "Project and initial materials created. AI has generated a planning draft — review and confirm once in Plan Confirmation.",
+ "项目与初始资料已上传成功，点击「AI 一键生成规划草案」即可生成规划草案。": "Project and initial materials uploaded. Click AI One-Click Generate Plan Draft to generate a planning draft."
 };
 export default catalog;

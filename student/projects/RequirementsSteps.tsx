@@ -61,14 +61,22 @@ export function RunStatus({ board, compact = false }: { board: BRequirementsBoar
   const placeholder = run.is_placeholder ? tr("（当前是示例结果，接入真实 AI 后会替换）") : "";
   const isBlueprintRun =
     s.modules_added !== undefined || s.milestones_added !== undefined || s.tasks_added !== undefined;
+  const milestonesAdded = s.milestones_added ?? 0;
   const text = isBlueprintRun
-    ? tr("AI 已生成规划草案：{0} 个模块、{1} 条需求、{2} 个里程碑、{3} 项任务。{4}", {
-        0: s.modules_added ?? 0,
-        1: s.requirements_added ?? 0,
-        2: s.milestones_added ?? 0,
-        3: s.tasks_added ?? 0,
-        4: placeholder,
-      })
+    ? milestonesAdded > 0
+      ? tr("AI 已生成规划草案：{0} 个模块、{1} 条需求、{2} 个里程碑、{3} 项任务。{4}", {
+          0: s.modules_added ?? 0,
+          1: s.requirements_added ?? 0,
+          2: milestonesAdded,
+          3: s.tasks_added ?? 0,
+          4: placeholder,
+        })
+      : tr("AI 已生成规划草案：{0} 个模块、{1} 条需求、{2} 项任务（未设置里程碑，可按需添加）。{3}", {
+          0: s.modules_added ?? 0,
+          1: s.requirements_added ?? 0,
+          2: s.tasks_added ?? 0,
+          3: placeholder,
+        })
     : tr("分析完成：新增 {0} 条需求、{1} 个冲突；保留人工新增或修改的 {2} 条。{3}", {
         0: s.requirements_added ?? 0,
         1: s.conflicts_added ?? 0,
@@ -152,18 +160,26 @@ export function RequirementsStep({ projectId, onOpenMaterials }: { projectId: st
   const [moduleName, setModuleName] = useState("");
   const [draft, setDraft] = useState({ module_id: "", title: "", description: "", priority: "medium" as BPriority });
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
+  const [includeMilestones, setIncludeMilestones] = useState(true);
   const analyse = useMutation({ mutationFn: () => bRequirementsApi.analyse(projectId), onSuccess: () => { setNotice(undefined); refresh(); }, onError: (error) => setNotice({ tone: "error", text: errorText(error) }) });
   const blueprint = useMutation({
-    mutationFn: () => bRequirementsApi.generateBlueprint(projectId),
+    mutationFn: () => bRequirementsApi.generateBlueprint(projectId, { include_milestones: includeMilestones }),
     onSuccess: (res) => {
       setNotice({
         tone: "success",
-        text: tr("AI 已解析项目资料：生成 {0} 个模块、{1} 条需求、{2} 个里程碑与 {3} 项任务草案，核对后可在「规划确认」一次确认生效。", {
-          0: res.modules_added,
-          1: res.requirements_added,
-          2: res.milestones_added,
-          3: res.tasks_added,
-        }),
+        text:
+          res.milestones_added > 0
+            ? tr("AI 已解析项目资料：生成 {0} 个模块、{1} 条需求、{2} 个里程碑与 {3} 项任务草案，核对后可在「规划确认」一次确认生效。", {
+                0: res.modules_added,
+                1: res.requirements_added,
+                2: res.milestones_added,
+                3: res.tasks_added,
+              })
+            : tr("AI 已解析项目资料：生成 {0} 个模块、{1} 条需求与 {2} 项任务草案（未设置里程碑，可按需添加），核对后可在「规划确认」一次确认生效。", {
+                0: res.modules_added,
+                1: res.requirements_added,
+                2: res.tasks_added,
+              }),
       });
       refresh();
     },
@@ -193,21 +209,32 @@ export function RequirementsStep({ projectId, onOpenMaterials }: { projectId: st
         <RunStatus board={board} />
       </div>
       {board.editable && (
-        <div className="flex flex-wrap items-center gap-2">
-          {onOpenMaterials && (
-            <button type="button" className={compactSecondary} onClick={onOpenMaterials}>
-              <Upload size={13} />
-              {tr("上传/导入资料")}
+        <div className="flex flex-col items-end gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {onOpenMaterials && (
+              <button type="button" className={compactSecondary} onClick={onOpenMaterials}>
+                <Upload size={13} />
+                {tr("上传/导入资料")}
+              </button>
+            )}
+            <button type="button" className={compactBtn} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => blueprint.mutate()}>
+              <Sparkles size={13} />
+              {blueprint.isPending ? tr("AI 正在生成全流程规划…") : tr("AI 一键生成规划草案")}
             </button>
-          )}
-          <button type="button" className={compactBtn} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => blueprint.mutate()}>
-            <Sparkles size={13} />
-            {blueprint.isPending ? tr("AI 正在生成全流程规划…") : tr("AI 一键生成需求·任务·里程碑")}
-          </button>
-          <button type="button" className={compactSecondary} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => analyse.mutate()}>
-            <Bot size={13} />
-            {board.latest_run ? tr("重新分析") : tr("开始分析")}
-          </button>
+            <button type="button" className={compactSecondary} disabled={running || analyse.isPending || blueprint.isPending} onClick={() => analyse.mutate()}>
+              <Bot size={13} />
+              {board.latest_run ? tr("重新分析") : tr("开始分析")}
+            </button>
+          </div>
+          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-500">
+            <input
+              type="checkbox"
+              checked={includeMilestones}
+              disabled={running || blueprint.isPending}
+              onChange={(event) => setIncludeMilestones(event.target.checked)}
+            />
+            <span>{tr("同时生成阶段里程碑（选填）")}</span>
+          </label>
         </div>
       )}
     </div>

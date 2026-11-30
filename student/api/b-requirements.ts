@@ -61,7 +61,12 @@ const p = (projectId: string, suffix: string) => `/api/v1/projects/${id(projectI
 export const bRequirementsApi = {
   board: (projectId: string) => bRequest<BRequirementsBoard>({ path: p(projectId, "/setup/requirements") }),
   analyse: (projectId: string) => bRequest<BAnalysisRun>({ method: "POST", path: p(projectId, "/analysis") }),
-  generateBlueprint: (projectId: string) => bRequest<BBlueprintResult>({ method: "POST", path: p(projectId, "/ai/generate-plan") }),
+  generateBlueprint: (projectId: string, options?: { include_milestones?: boolean }) =>
+    bRequest<BBlueprintResult>({
+      method: "POST",
+      path: p(projectId, "/ai/generate-plan"),
+      body: { include_milestones: options?.include_milestones ?? true },
+    }),
   run: (projectId: string, runId: string) => bRequest<BAnalysisRun>({ path: p(projectId, `/analysis/${id(runId)}`) }),
   createModule: (projectId: string, body: { name: string; owner_id?: string | null }) =>
     bRequest<BModule>({ method: "POST", path: p(projectId, "/modules"), body }),

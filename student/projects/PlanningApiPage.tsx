@@ -1030,12 +1030,14 @@ function Checks({
   value,
   onChange,
   disabled,
+  emptyText,
 }: {
   legend: string;
   options: { id: string; name: string }[];
   value: string[];
   onChange: (next: string[]) => void;
   disabled: boolean;
+  emptyText?: string;
 }) {
   const tr = useUiText();
   return (
@@ -1045,7 +1047,7 @@ function Checks({
         {value.length > 0 && <span className="ml-1.5 font-normal text-slate-400">({value.length})</span>}
       </legend>
       {options.length === 0 ? (
-        <p className="text-xs text-slate-400">{tr("没有可选项")}</p>
+        <p className="text-xs text-slate-400">{emptyText ?? tr("没有可选项")}</p>
       ) : (
         <div className="max-h-32 space-y-1 overflow-y-auto rounded-lg border border-slate-200 p-2">
           {options.map((o) => (
@@ -1246,11 +1248,12 @@ function TaskEditor({
           disabled={readOnly}
         />
         <Checks
-          legend={tr("里程碑")}
+          legend={tr("里程碑（选填）")}
           options={plan.milestones}
           value={form.milestone_ids}
           onChange={(v) => set({ milestone_ids: v })}
           disabled={readOnly}
+          emptyText={tr("未设置里程碑（选填，不影响任务规划与执行）")}
         />
         <fieldset>
           <legend className={label}>{tr("验收标准（至少一条）")}</legend>

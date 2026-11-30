@@ -505,8 +505,8 @@ export function MilestonesApiPage({ projectId }: { projectId: string }) {
       ) : list.data.items.length === 0 ? (
         <div className={`${cardClass} p-6`}>
           <EmptyState
-            title={tr("还没有里程碑")}
-            description={tr("可以直接手动新建里程碑，或前往需求页用 AI 一键生成需求、任务与里程碑草案。")}
+            title={tr("当前未设置里程碑")}
+            description={tr("里程碑为选填项，可按需新建阶段节点，也可以直接只用任务推进项目。")}
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
                 {canEdit && (

@@ -12,6 +12,7 @@ export type InitialMaterialsValue = {
   files: File[];
   pastedText: string;
   autoGenerate: boolean;
+  includeMilestones: boolean;
 };
 
 export type PostCreateFlowResult = {
@@ -23,6 +24,7 @@ export const INITIAL_MATERIALS_EMPTY: InitialMaterialsValue = {
   files: [],
   pastedText: "",
   autoGenerate: true,
+  includeMilestones: true,
 };
 
 export function hasInitialMaterials(value: InitialMaterialsValue): boolean {
@@ -75,7 +77,7 @@ export async function runPostCreateMaterialsFlow(
 
   onStage?.("generating");
   try {
-    await bRequirementsApi.generateBlueprint(projectId);
+    await bRequirementsApi.generateBlueprint(projectId, { include_milestones: value.includeMilestones });
     return { hadMaterials: true, initCode: "ai_done" };
   } catch (error) {
     if (error instanceof BApiError && (error.status === 503 || error.code === "AI_UNAVAILABLE")) {
@@ -198,20 +200,34 @@ export function InitialMaterialsSection({
             />
           </div>
 
-          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-sky-200/70 bg-sky-50/60 px-2.5 py-2 text-xs text-slate-700">
-            <input
-              id={`${idPrefix}-auto-ai`}
-              type="checkbox"
-              className="mt-0.5"
-              disabled={disabled}
-              checked={value.autoGenerate}
-              onChange={(event) => onChange({ ...value, autoGenerate: event.target.checked })}
-            />
-            <span className="flex items-center gap-1.5 leading-snug">
-              <Sparkles size={13} className="shrink-0 text-sky-600" />
-              <span>{tr("创建后自动用 AI 生成需求、任务与里程碑草案")}</span>
-            </span>
-          </label>
+          <div className="space-y-1.5 rounded-lg border border-sky-200/70 bg-sky-50/60 px-2.5 py-2 text-xs text-slate-700">
+            <label className="flex cursor-pointer items-start gap-2">
+              <input
+                id={`${idPrefix}-auto-ai`}
+                type="checkbox"
+                className="mt-0.5"
+                disabled={disabled}
+                checked={value.autoGenerate}
+                onChange={(event) => onChange({ ...value, autoGenerate: event.target.checked })}
+              />
+              <span className="flex items-center gap-1.5 leading-snug">
+                <Sparkles size={13} className="shrink-0 text-sky-600" />
+                <span>{tr("创建后自动用 AI 生成需求与任务草案")}</span>
+              </span>
+            </label>
+            {value.autoGenerate && (
+              <label className="ml-5 flex cursor-pointer items-center gap-2 text-[11px] text-slate-600">
+                <input
+                  id={`${idPrefix}-include-milestones`}
+                  type="checkbox"
+                  disabled={disabled}
+                  checked={value.includeMilestones}
+                  onChange={(event) => onChange({ ...value, includeMilestones: event.target.checked })}
+                />
+                <span>{tr("同时生成阶段里程碑（选填）")}</span>
+              </label>
+            )}
+          </div>
         </div>
       )}
     </div>

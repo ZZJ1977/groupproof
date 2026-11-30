@@ -86,13 +86,13 @@ export function RequirementsApiPage({ projectId }: { projectId: string }) {
 
   const initBanner: Notice =
     filters.init === "ai_done"
-      ? { tone: "success", text: tr("项目与初始资料已创建，AI 已生成需求、任务与里程碑草案，请核对后在「规划确认」一次确认生效。") }
+      ? { tone: "success", text: tr("项目与初始资料已创建，AI 已生成规划草案，请核对后在「规划确认」一次确认生效。") }
       : filters.init === "ai_unavailable"
         ? { tone: "warning", text: tr("项目与初始资料已创建成功，但 AI 服务当前暂不可用；你可以稍后点击「AI 一键生成」或先手动整理需求。") }
         : filters.init === "ai_failed"
           ? { tone: "warning", text: tr("项目与初始资料已创建，但自动 AI 生成未能完成，请点击「AI 一键生成」重试。") }
           : filters.init === "materials_done"
-            ? { tone: "success", text: tr("项目与初始资料已上传成功，点击「AI 一键生成需求·任务·里程碑」即可生成规划草案。") }
+            ? { tone: "success", text: tr("项目与初始资料已上传成功，点击「AI 一键生成规划草案」即可生成规划草案。") }
             : filters.init === "materials_partial"
               ? { tone: "warning", text: tr("项目已创建，部分初始资料上传失败，可通过右上角「上传/导入资料」补充。") }
               : undefined;
