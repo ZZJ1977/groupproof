@@ -6028,6 +6028,17 @@ const catalog: Record<string, string> = {
  "项目与初始资料已上传成功，点击「AI 一键生成规划草案」即可生成规划草案。": "Project and initial materials uploaded. Click AI One-Click Generate Plan Draft to generate a planning draft.",
  "你已完成确认，现在可以直接开始执行自己的任务；其余成员确认后规划将自动冻结。": "You have confirmed and can start executing your assigned tasks now; the plan will freeze automatically once remaining members confirm.",
  "该文件已导入过，已跳过重复导入": "This file was already imported (duplicate skipped)",
- "未找到该文件或暂无访问权限": "File not found or no access permission"
+ "未找到该文件或暂无访问权限": "File not found or no access permission",
+ "已全部交付": "All delivered",
+ "智能归集证据": "Smart Collect Evidence",
+ "正在智能归集…": "Collecting evidence…",
+ "一键采纳候选 ({0})": "Adopt Candidates ({0})",
+ "已一键采纳 {0} 条正式证据。": "Adopted {0} formal evidence items.",
+ "已自动归集 {0} 条候选证据（GitHub {1} · 文件 {2} · 飞书 {3}）": "Collected {0} candidate evidence items (GitHub {1} · Files {2} · Feishu {3})",
+ "已自动恢复 {0} 条误标来源变化的 GitHub 证据": "Restored {0} GitHub evidence items previously marked source-changed",
+ "当前 GitHub、项目文件与飞书协作结论均已归集完毕，暂无新增候选证据。": "GitHub, project files, and Feishu insights are already up to date with no new candidate evidence.",
+ "从机器人所在群选择": "Select from bot's joined chats",
+ "选择已拉入机器人的飞书群（或下方手填）": "Choose a Feishu chat the bot has joined (or enter ID below)",
+ "可直接从上方列表选择已拉入机器人的群聊，或手动填写以 oc_ 开头的群聊 ID；平台凭证由后台统一管理。": "Select a chat the bot has joined above, or enter an oc_ chat ID manually; platform credentials are managed centrally."
 };
 export default catalog;

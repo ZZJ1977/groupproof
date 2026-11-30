@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileCode2, GitCommitHorizontal, Plus } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileCode2, GitCommitHorizontal, Plus, Sparkles } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, Panel, StatusBadge } from "@/shared/components/common";
 import { useWorkspace } from "@/shared/lib/workspace";
 import { formatDate } from "@/shared/lib/utils";
@@ -11,6 +11,7 @@ import { CApiError } from "@/shared/daily-inbox/c-client";
 import type { components, paths } from "@/packages/domain/api.generated";
 import { EvidenceCapturePanel } from "@/student/execution/EvidenceCapturePanel";
 import { parseEvidenceDetails } from "@/student/execution/evidence-format";
+import { projectRequest } from "@/shared/lib/integration-request";
 import { useUrlQuery } from "@/shared/lib/use-url-query";
 import { accessFailure, apiButton, ApiFailure, apiInput, ApiPager, isUuid, pageNumber, projectApi, queryPolicy, safeHttps, useCommandKey, versionFailure } from "@/shared/lib/c-project-api";
 import { tr } from "@/shared/i18n/tr";
@@ -231,6 +232,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false);
   const [quickAdoptBusy, setQuickAdoptBusy] = useState<string | null>(null);
+  const [autoCollecting, setAutoCollecting] = useState(false);
   const busyRef = useRef(false);
   const key = useCommandKey();
   const denial = blocked || [context.error, list.error, detail.error].find(accessFailure);
@@ -269,7 +271,76 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
   const adoptableTaskEvidences = activeTaskEvidences.filter(
     (ev) => ["candidate", "pending_confirmation"].includes(ev.status) && canDecide(ev),
   );
+  const adoptableVisibleEvidences = (rows?.items ?? []).filter(
+    (ev) => !ev.source_changed && ["candidate", "pending_confirmation"].includes(ev.status) && canDecide(ev),
+  );
   const hasActiveFilters = Boolean(filters.q || filters.status || filters.source_type || filters.task_id || filters.author_id || filters.criterion_id);
+
+  async function runAutoCollect() {
+    if (autoCollecting || busyRef.current || !access?.permissions.can_capture_evidence) return;
+    setAutoCollecting(true);
+    setError(null);
+    setNotice("");
+    try {
+      const result = await projectRequest<{
+        github_created: number;
+        github_healed: number;
+        file_created: number;
+        feishu_created: number;
+        total_created: number;
+      }>(`/api/v1/projects/${encodeURIComponent(projectId)}/evidence/auto-collect`, { method: "POST" });
+      await refresh();
+      if (result.total_created > 0 || result.github_healed > 0) {
+        const parts: string[] = [];
+        if (result.total_created > 0) {
+          parts.push(
+            tr("已自动归集 {0} 条候选证据（GitHub {1} · 文件 {2} · 飞书 {3}）", {
+              0: result.total_created,
+              1: result.github_created,
+              2: result.file_created,
+              3: result.feishu_created,
+            }),
+          );
+        }
+        if (result.github_healed > 0) {
+          parts.push(tr("已自动恢复 {0} 条误标来源变化的 GitHub 证据", { 0: result.github_healed }));
+        }
+        setNotice(parts.join("；") + "。");
+      } else {
+        setNotice(tr("当前 GitHub、项目文件与飞书协作结论均已归集完毕，暂无新增候选证据。"));
+      }
+    } catch (next) {
+      setError(next);
+      if (accessFailure(next)) deny(next);
+    } finally {
+      setAutoCollecting(false);
+    }
+  }
+
+  async function quickAdoptVisible() {
+    if (quickAdoptBusy || busyRef.current || adoptableVisibleEvidences.length === 0) return;
+    const targets = adoptableVisibleEvidences.slice(0, 50);
+    setQuickAdoptBusy("visible");
+    setError(null);
+    setNotice("");
+    try {
+      const result = await projectApi.batchAdopt(
+        projectId,
+        {
+          items: targets.map((ev) => ({ evidence_id: ev.id, expected_version: ev.lock_version })),
+          reason: "批量核对候选证据内容符合对应交付标准，确认采纳为正式证据。",
+        },
+        `quick-adopt-visible-${Date.now()}`,
+      );
+      await refresh();
+      setNotice(tr("已一键采纳 {0} 条正式证据。", { 0: result.count }));
+    } catch (next) {
+      setError(next);
+      if (accessFailure(next)) deny(next);
+    } finally {
+      setQuickAdoptBusy(null);
+    }
+  }
 
   function toggleRowExpand(id: string) {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -405,12 +476,36 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
       actions={<div className="flex flex-wrap items-center gap-2">
         {selectedTask && <Link className={apiButton} href={`/projects/${projectId}/tasks`}>返回任务列表</Link>}
         {access?.permissions.can_capture_evidence && (
+          <button
+            type="button"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--gp-action)] px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-[var(--gp-action-hover)] disabled:opacity-50"
+            disabled={autoCollecting || busy || context.isFetching || list.isFetching}
+            onClick={() => void runAutoCollect()}
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            {autoCollecting ? tr("正在智能归集…") : tr("智能归集证据")}
+          </button>
+        )}
+        {!selectedTask && adoptableVisibleEvidences.length > 0 && (
+          <button
+            type="button"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700 disabled:opacity-50"
+            disabled={quickAdoptBusy !== null || busy || autoCollecting}
+            onClick={() => void quickAdoptVisible()}
+          >
+            <CheckCircle2 size={14} aria-hidden="true" />
+            {quickAdoptBusy === "visible"
+              ? tr("正在批量采纳…")
+              : tr("一键采纳候选 ({0})", { 0: adoptableVisibleEvidences.length })}
+          </button>
+        )}
+        {access?.permissions.can_capture_evidence && (
           <button type="button" className={apiButton} onClick={() => setCreating(!creating)}>
             <Plus size={14} className="mr-1 inline-block" />
             {creating ? "关闭新增表单" : "添加候选证据"}
           </button>
         )}
-        <button className={apiButton} disabled={busy || context.isFetching || list.isFetching} onClick={() => void refresh()}>刷新证据</button>
+        <button className={apiButton} disabled={busy || autoCollecting || context.isFetching || list.isFetching} onClick={() => void refresh()}>刷新证据</button>
       </div>}
     />
     {denial ? <ApiFailure error={denial} retry={() => void refresh()} /> : <>

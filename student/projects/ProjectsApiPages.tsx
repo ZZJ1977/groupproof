@@ -472,9 +472,16 @@ export function ProjectOverviewApiPage({ projectId }: { projectId: string }) {
               <span className="text-xl font-semibold tabular-nums text-slate-900">{stats.milestone_count}</span>
               <span
                 className="truncate text-xs text-slate-500"
-                title={project.next_milestone?.title ?? tr("暂无里程碑")}
+                title={
+                  project.next_milestone?.title ??
+                  (stats.milestone_count > 0 ? tr("已全部交付") : tr("未设置（选填）"))
+                }
               >
-                {project.next_milestone ? project.next_milestone.title : tr("暂无里程碑")}
+                {project.next_milestone
+                  ? project.next_milestone.title
+                  : stats.milestone_count > 0
+                    ? tr("已全部交付")
+                    : tr("未设置（选填）")}
               </span>
             </div>
           </div>

@@ -11,7 +11,70 @@ from app.db.models import Project, User
 from app.modules.a.github_activity import DatabaseGithubActivityPort
 from app.modules.c.activity_ports import ActivitySourceQuery, GithubActivityPort
 from app.modules.c.evidence_service import append_source_change, content_hash
-from app.modules.c.models import Evidence, EvidenceSourceSnapshot
+from app.modules.c.models import Evidence, EvidenceDecision, EvidenceSourceSnapshot
+
+
+def _commit_immutable_core(source_payload: object) -> tuple[str, str, str, str] | None:
+    """提取 Git commit 的不可变核心字段，忽略分支归属与延迟补全的文件差异元数据。"""
+    if not isinstance(source_payload, dict):
+        return None
+    sha = str(source_payload.get("external_id") or source_payload.get("sha") or "").strip()
+    if not sha:
+        return None
+    return (
+        sha,
+        str(source_payload.get("title") or "").strip(),
+        str(source_payload.get("message") or "").strip(),
+        str(source_payload.get("author_login") or "").strip(),
+    )
+
+
+def _sync_commit_metadata_only(session: Session, evidence: Evidence, item) -> bool:
+    """不可变且仍存在的 GitHub commit 仅在分支/文件差异补全变化时不视为来源篡改。
+
+    返回 True 表示已就地对齐元数据（无需触发 append_source_change）；
+    若此前因分支/元数据变化被误标为 source_changed 的候选证据，也会自动自愈恢复。
+    """
+    if item.kind != "commit" or item.source.availability != "available":
+        return False
+    latest = session.scalar(
+        select(EvidenceSourceSnapshot)
+        .where(EvidenceSourceSnapshot.evidence_id == evidence.id)
+        .order_by(EvidenceSourceSnapshot.version_no.desc())
+        .limit(1)
+    )
+    if (
+        latest is None
+        or latest.source_identity != item.source.identity
+        or not isinstance(latest.content_json, dict)
+        or latest.content_json.get("availability") != "available"
+    ):
+        return False
+    prev_core = _commit_immutable_core(latest.content_json.get("source"))
+    curr_core = _commit_immutable_core(item.source.content)
+    if prev_core is None or prev_core != curr_core:
+        return False
+
+    latest.source_revision = item.source.revision
+    latest.content_hash = content_hash(
+        {"availability": item.source.availability, "source": item.source.content}
+    )
+    latest.content_json = {
+        "source_id": latest.content_json.get("source_id") or str(item.id),
+        "availability": item.source.availability,
+        "source": item.source.content,
+    }
+    if evidence.status == "candidate" and evidence.source_changed:
+        last_decision = session.scalar(
+            select(EvidenceDecision)
+            .where(EvidenceDecision.evidence_id == evidence.id)
+            .order_by(EvidenceDecision.created_at.desc(), EvidenceDecision.id.desc())
+            .limit(1)
+        )
+        if last_decision is None or last_decision.decision == "source_changed":
+            evidence.source_changed = False
+    session.flush()
+    return True
 
 
 def _normalize_legacy_auto_snapshot(session: Session, evidence: Evidence, item) -> None:
@@ -91,6 +154,8 @@ def reconcile_github_evidence(session: Session, actor: User, project_id: UUID) -
         for item in records.items:
             for evidence in by_source[item.id]:
                 _normalize_legacy_auto_snapshot(session, evidence, item)
+                if _sync_commit_metadata_only(session, evidence, item):
+                    continue
                 append_source_change(
                     session, evidence, actor.id, item.source, "GitHub 同步确认来源发生变化。"
                 )

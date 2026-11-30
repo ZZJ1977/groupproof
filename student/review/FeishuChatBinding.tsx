@@ -13,6 +13,7 @@ import type { components } from "@/packages/domain/api.generated";
 import { ProjectRequestError, integrationErrorText, projectRequest } from "@/shared/lib/integration-request";
 
 type LinkedChat = components["schemas"]["LinkedFeishuChatDTO"];
+type AvailableChat = components["schemas"]["FeishuAvailableChatDTO"];
 type SyncResult = components["schemas"]["FeishuSyncDTO"];
 
 export function FeishuChatBinding({ projectId, userId, canManage }: {
@@ -35,6 +36,16 @@ export function FeishuChatBinding({ projectId, userId, canManage }: {
   const entries = linked.isSuccess ? linked.data : null;
   const connected = Boolean(entries && entries.length > 0);
   const writable = canManage && linked.isSuccess;
+  const formVisible = writable && (showBindForm || entries?.length === 0);
+  const availableChats = useQuery({
+    queryKey: ["project-integration-feishu-available-chats", userId, projectId],
+    queryFn: ({ signal }) => projectRequest<AvailableChat[]>(`${base}/available-chats`, { signal }),
+    enabled: formVisible,
+    staleTime: 30_000,
+    retry: false,
+  });
+  const linkedIdSet = new Set((entries ?? []).map((item) => item.chat_id));
+  const selectableChats = (availableChats.data ?? []).filter((item) => !linkedIdSet.has(item.chat_id));
 
   async function perform(action: "bind" | "sync") {
     if (!writable || busy) return;
@@ -67,12 +78,35 @@ export function FeishuChatBinding({ projectId, userId, canManage }: {
 
   const bindForm = (
     <form
-      className="space-y-2"
+      className="space-y-2.5"
       onSubmit={(event) => {
         event.preventDefault();
         if (chatId.trim()) void perform("bind");
       }}
     >
+      {selectableChats.length > 0 && (
+        <div className="space-y-1">
+          <label className="block text-xs font-semibold text-slate-700" htmlFor="integration-feishu-chat-select">
+            {tr("从机器人所在群选择")}
+          </label>
+          <select
+            id="integration-feishu-chat-select"
+            className="h-9 w-full rounded-lg border border-slate-200/90 bg-white px-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-sky-500 focus:ring-2 focus:ring-sky-500/15 disabled:bg-slate-50"
+            value={selectableChats.some((c) => c.chat_id === chatId) ? chatId : ""}
+            disabled={Boolean(busy)}
+            onChange={(event) => {
+              if (event.target.value) setChatId(event.target.value);
+            }}
+          >
+            <option value="">{tr("选择已拉入机器人的飞书群（或下方手填）")}</option>
+            {selectableChats.map((chat) => (
+              <option key={chat.chat_id} value={chat.chat_id}>
+                {chat.name ? `${chat.name} (${chat.chat_id})` : chat.chat_id}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       <label className="block text-xs font-semibold text-slate-700" htmlFor="integration-feishu-chat">
         飞书群聊 ID
       </label>
@@ -92,7 +126,9 @@ export function FeishuChatBinding({ projectId, userId, canManage }: {
         </Button>
       </div>
       <p id="integration-feishu-chat-hint" className="text-[11px] text-slate-500">
-        将 GroupProof 机器人拉入目标群后填写以 oc_ 开头的群聊 ID；平台凭证由后台统一管理。
+        {selectableChats.length > 0
+          ? tr("可直接从上方列表选择已拉入机器人的群聊，或手动填写以 oc_ 开头的群聊 ID；平台凭证由后台统一管理。")
+          : "将 GroupProof 机器人拉入目标群后填写以 oc_ 开头的群聊 ID；平台凭证由后台统一管理。"}
       </p>
     </form>
   );
