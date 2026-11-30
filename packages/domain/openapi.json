@@ -2699,6 +2699,39 @@
         "title": "AuthAuditPageDTO",
         "type": "object"
       },
+      "AutoCollectEvidenceDTO": {
+        "properties": {
+          "feishu_created": {
+            "title": "Feishu Created",
+            "type": "integer"
+          },
+          "file_created": {
+            "title": "File Created",
+            "type": "integer"
+          },
+          "github_created": {
+            "title": "Github Created",
+            "type": "integer"
+          },
+          "github_healed": {
+            "title": "Github Healed",
+            "type": "integer"
+          },
+          "total_created": {
+            "title": "Total Created",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "github_created",
+          "github_healed",
+          "file_created",
+          "feishu_created",
+          "total_created"
+        ],
+        "title": "AutoCollectEvidenceDTO",
+        "type": "object"
+      },
       "BatchAction": {
         "properties": {
           "action_key": {
@@ -12505,6 +12538,22 @@
           "meta"
         ],
         "title": "SuccessResponse[AuthAuditPageDTO]",
+        "type": "object"
+      },
+      "SuccessResponse_AutoCollectEvidenceDTO_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AutoCollectEvidenceDTO"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "SuccessResponse[AutoCollectEvidenceDTO]",
         "type": "object"
       },
       "SuccessResponse_BatchAdoptEvidenceDTO_": {
@@ -34113,6 +34162,117 @@
           }
         },
         "summary": "Create",
+        "tags": [
+          "c",
+          "c-evidence"
+        ]
+      }
+    },
+    "/api/v1/projects/{project_id}/evidence/auto-collect": {
+      "post": {
+        "operationId": "auto_collect_api_v1_projects__project_id__evidence_auto_collect_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Demo-User-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_AutoCollectEvidenceDTO_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Verified A authentication is required."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No project permission or resource is read-only."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found in the requested project."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Stale lock version, idempotency conflict, or invalid state transition."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid UUID, missing reason, or invalid task/source/criterion binding."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "A file storage or verified external source adapter is not connected."
+          }
+        },
+        "summary": "Auto Collect",
         "tags": [
           "c",
           "c-evidence"
