@@ -362,7 +362,7 @@ function NotificationCenterPopover({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={ts("notifications")}
-        title={unreadCount === null ? "未读数暂不可用" : `未读通知 ${unreadCount} 条`}
+        title={unreadCount === null ? tr("未读数暂不可用") : tr("未读通知 {0} 条", { 0: unreadCount })}
         className={cn("gp-icon-button relative", hasUnread && "lux-bell-unread")}
         onClick={(event) => {
           if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useLocale } from "next-intl";
 import { ArrowRight, BookOpen, RefreshCw, ShieldCheck, UserCheck, Users } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspace } from "@/shared/lib/workspace";
@@ -8,9 +9,12 @@ import { cIdentityClient, type IdentityAdminPage, type IdentityAdminUser } from 
 import { createGovernanceClient } from "@/admin/api/c-governance-client";
 import { Box, Empty, Header, Metric } from "@/admin/components/primitives";
 import styles from "@/admin/components/governance.module.css";
+import { tr } from "@/shared/i18n/tr";
 
 const governance = createGovernanceClient();
 const querySettings = { staleTime: 0, gcTime: 0, retry: false } as const;
+const roleLabels: Record<string, string> = { student: "学生", leader: "组长", teacher: "教师", ta: "助教", admin: "管理员" };
+const accountStatusLabels: Record<string, string> = { enabled: "可用", disabled: "已停用" };
 
 function valueOf<T extends { total: number }>(query: { data?: T; isFetching: boolean; isError: boolean }) {
   if (query.isFetching) return "…";
@@ -49,6 +53,7 @@ function ServiceStatus({ label, ready, loading }: { label: string; ready: boolea
 }
 
 export function AdminDashboardPage() {
+  const locale = useLocale();
   const { userId } = useWorkspace();
   const users = useQuery({
     queryKey: ["admin-dashboard-users", userId],
@@ -123,15 +128,15 @@ export function AdminDashboardPage() {
           {!users.isFetching && !users.isError && !recentUsers.length && <Empty>暂无使用端账号</Empty>}
           {recentUsers.map((user) => <Link key={user.id} href={`/admin/users?user=${encodeURIComponent(user.id)}`} className="flex items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0">
             <span className="min-w-0"><strong className="block truncate text-sm text-slate-900">{user.name ?? "未命名账号"}</strong><span className="mt-1 block truncate text-xs text-slate-500">{user.schoolEmail ?? "暂无学校邮箱"}</span></span>
-            <span className="shrink-0 text-xs text-slate-500">{user.roles.join("、")} · {user.status}</span>
+            <span className="shrink-0 text-xs text-slate-500">{user.roles.map((r) => tr(roleLabels[r] ?? r)).join(locale === "en" ? ", " : "、")} · {tr(accountStatusLabels[user.status] ?? user.status)}</span>
           </Link>)}
         </div>
       </Box>
       <Box title="待处理事项">
         <div className={styles.panelBody}>
-          <QuickLink href="/admin/teacher-verifications" title="教师审核" description={`${teachers.data?.total ?? "—"} 条待审核申请`} icon={UserCheck} />
+          <QuickLink href="/admin/teacher-verifications" title="教师审核" description={tr("{0} 条待审核申请", { 0: teachers.data?.total ?? "—" })} icon={UserCheck} />
           <div className="h-3" />
-          <QuickLink href="/admin/access-requests" title="访问审批" description={`${requests.data?.total ?? "—"} 条待审批申请`} icon={ShieldCheck} />
+          <QuickLink href="/admin/access-requests" title="访问审批" description={tr("{0} 条待审批申请", { 0: requests.data?.total ?? "—" })} icon={ShieldCheck} />
         </div>
       </Box>
     </div>

@@ -6,7 +6,14 @@ import { Info, Search } from "lucide-react";
 import { PageHeader, Panel, ProgressBar } from "@/shared/components/common";
 import type { MockData, Role, SystemLog } from "@/shared/types/domain";
 import styles from "./governance.module.css";
-import { tr } from "@/shared/i18n/tr";
+import { getUiLocale, tr } from "@/shared/i18n/tr";
+
+export function intlLocale(): string {
+  const locale = getUiLocale();
+  if (locale === "en") return "en-US";
+  if (locale === "zh-Hant") return "zh-TW";
+  return "zh-CN";
+}
 
 export function Header({
   title,
@@ -102,14 +109,14 @@ export function formatDate(value?: string) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat(intlLocale(), { year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 }
 
 export function formatDateTime(value?: string) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat(intlLocale(), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
 export function newId(prefix: string) {
