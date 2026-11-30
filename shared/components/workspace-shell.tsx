@@ -1094,7 +1094,12 @@ function WorkspaceShellInner({ children, kind }: { children: ReactNode; kind: "s
       items: [
         { label: t("adminItems.overview"), href: "/admin", icon: Home },
         { label: t("adminItems.users"), href: "/admin/users", icon: Users },
-        { label: t("adminItems.teacherVerifications"), href: "/admin/teacher-verifications", icon: ShieldCheck },
+        {
+          label: t("adminItems.teacherVerifications"),
+          href: "/admin/teacher-verifications",
+          icon: ShieldCheck,
+          matchPrefixes: ["/admin/teacher-verifications", "/admin/teacher-reviews"],
+        },
         { label: t("adminItems.courses"), href: "/admin/courses", icon: BookOpen },
         { label: t("adminItems.accessRequests"), href: "/admin/access-requests", icon: ShieldCheck },
       ],

@@ -538,8 +538,8 @@
     },
     "adminItems": {
       "overview": "Admin overview",
-      "users": "Users",
-      "teacherVerifications": "Teacher reviews",
+      "users": "Students",
+      "teacherVerifications": "Teachers & Staff",
       "courses": "Courses",
       "logs": "System logs",
       "aiUsage": "AI usage",

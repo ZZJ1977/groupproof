@@ -115,18 +115,20 @@ export function AdminDashboardPage() {
   return <main className={styles.page}>
     <Header title="管理总览" description="查看使用端账号和课程治理状态，快速处理待办事项。" action={<button type="button" className={styles.button} onClick={refresh}><RefreshCw size={15} />刷新数据</button>} />
     {hasError && <ErrorState onRetry={refresh} />}
-    {onlyAdmin && <div role="status" className={styles.notice}><span>当前数据库只有管理员账号，使用端还没有学生、教师或课程数据。</span><Link className={styles.primaryButton} href="/admin/users">新增账号<ArrowRight size={14} /></Link></div>}
+    {onlyAdmin && <div role="status" className={styles.notice}><span>当前数据库只有管理员账号，使用端还没有学生、教师或课程数据。</span><Link className={styles.primaryButton} href="/admin/users">新增学生账号<ArrowRight size={14} /></Link></div>}
     <div className={styles.metrics}>
       <Metric label="用户总数" value={valueOf(users)} hint="来自统一身份服务" trend="当前环境" icon={Users} />
-      <Metric label="待审核教师" value={valueOf(teachers)} hint="需要管理员处理" trend={teachers.data?.total ? "有待办" : "队列为空"} icon={UserCheck} tone={teachers.data?.total ? "amber" : "blue"} />
+      <Link href="/admin/teacher-verifications?tab=reviews" className="block rounded-2xl no-underline transition hover:opacity-95">
+        <Metric label="待审核教师" value={valueOf(teachers)} hint="需要管理员处理" trend={teachers.data?.total ? "有待办" : "队列为空"} icon={UserCheck} tone={teachers.data?.total ? "amber" : "blue"} />
+      </Link>
       <Metric label="课程总数" value={valueOf(courses)} hint="草稿、已发布和已结束" trend="生命周期汇总" icon={BookOpen} />
       <Metric label="待审批访问" value={valueOf(requests)} hint="临时只读授权申请" trend={requests.data?.total ? "有待办" : "暂无待办"} icon={ShieldCheck} tone={requests.data?.total ? "amber" : "blue"} />
     </div>
     <div className={styles.twoColumns}>
-      <Box title="最近账号" action={<Link className="gp-link inline-flex items-center gap-1" href="/admin/users">查看用户目录 <ArrowRight size={14} /></Link>}>
+      <Box title="最近账号" action={<Link className="gp-link inline-flex items-center gap-1" href="/admin/users">查看学生管理 <ArrowRight size={14} /></Link>}>
         <div className={styles.panelBody}>
           {!users.isFetching && !users.isError && !recentUsers.length && <Empty>暂无使用端账号</Empty>}
-          {recentUsers.map((user) => <Link key={user.id} href={`/admin/users?user=${encodeURIComponent(user.id)}`} className="flex items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0">
+          {recentUsers.map((user) => <Link key={user.id} href={user.roles.includes("student") ? `/admin/users?user=${encodeURIComponent(user.id)}` : `/admin/teacher-verifications?user=${encodeURIComponent(user.id)}`} className="flex items-center justify-between gap-3 border-b border-slate-100 py-3 last:border-0">
             <span className="min-w-0"><strong className="block truncate text-sm text-slate-900">{user.name ?? "未命名账号"}</strong><span className="mt-1 block truncate text-xs text-slate-500">{user.schoolEmail ?? "暂无学校邮箱"}</span></span>
             <span className="shrink-0 text-xs text-slate-500">{user.roles.map((r) => tr(roleLabels[r] ?? r)).join(locale === "en" ? ", " : "、")} · {tr(accountStatusLabels[user.status] ?? user.status)}</span>
           </Link>)}
@@ -134,7 +136,7 @@ export function AdminDashboardPage() {
       </Box>
       <Box title="待处理事项">
         <div className={styles.panelBody}>
-          <QuickLink href="/admin/teacher-verifications" title="教师审核" description={tr("{0} 条待审核申请", { 0: teachers.data?.total ?? "—" })} icon={UserCheck} />
+          <QuickLink href="/admin/teacher-verifications?tab=reviews" title="教师身份审核" description={tr("{0} 条待审核申请", { 0: teachers.data?.total ?? "—" })} icon={UserCheck} />
           <div className="h-3" />
           <QuickLink href="/admin/access-requests" title="访问审批" description={tr("{0} 条待审批申请", { 0: requests.data?.total ?? "—" })} icon={ShieldCheck} />
         </div>
@@ -158,8 +160,8 @@ export function AdminDashboardPage() {
     </Box>
     <Box title="管理入口">
       <div className="grid gap-3 p-[18px] sm:grid-cols-2 lg:grid-cols-3">
-        <QuickLink href="/admin/users" title="用户管理" description="创建、查询、停用和恢复账号" icon={Users} />
-        <QuickLink href="/admin/teacher-verifications" title="教师审核" description="处理教师身份申请和历史结果" icon={UserCheck} />
+        <QuickLink href="/admin/users" title="学生管理" description="创建、查询、停用和恢复学生账号" icon={Users} />
+        <QuickLink href="/admin/teacher-verifications" title="教师管理" description="管理教师、助教与管理员账号，并处理教师入驻审核" icon={UserCheck} />
         <QuickLink href="/admin/courses" title="课程管理" description="查看课程状态和生命周期" icon={BookOpen} />
         <QuickLink href="/admin/logs" title="系统日志" description="查看认证与业务审计记录" icon={ShieldCheck} />
         <QuickLink href="/admin/ai-usage" title="AI 使用情况" description="查看模型调用和计费完整性" icon={RefreshCw} />

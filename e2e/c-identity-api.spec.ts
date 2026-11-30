@@ -153,7 +153,7 @@ test("create account keeps values and shows field-level validation errors", asyn
   await page.route("**/api/v1/c-admin/users?**", (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 10 } }));
   await page.route("**/api/v1/c-admin/users", (route) => route.fulfill({ status: 422, json: { error: { code: "VALIDATION_ERROR", details: { fieldErrors: { username: "用户名已存在", schoolEmail: "学校邮箱格式不正确" } } }, meta: { request_id: "req-identity-422" } } }));
   await page.goto("/admin/users");
-  await page.getByRole("button", { name: "新增账号", exact: true }).click();
+  await page.getByRole("button", { name: "新增学生账号", exact: true }).click();
   const username = page.getByLabel("用户名", { exact: true });
   const schoolEmail = page.getByLabel("学校邮箱", { exact: true });
   await username.fill("fixture.teacher");
@@ -176,7 +176,7 @@ test("blocked account actions and unverified teacher approvals explain the next 
   await page.getByLabel("处理原因", { exact: true }).fill("核对停用权限");
   await expect(page.getByRole("button", { name: "确认停用", exact: true })).toBeDisabled();
 
-  await page.goto("/admin/teacher-verifications");
+  await page.goto("/admin/teacher-verifications?tab=reviews");
   await page.route("**/api/v1/c-admin/teacher-applications?**", (route) => route.fulfill({ json: { items: [{ ...application, emailVerified: false }], total: 1, page: 1, pageSize: 10 } }));
   await page.reload();
   await page.getByRole("button", { name: "查看", exact: true }).click();
@@ -187,14 +187,14 @@ test("blocked account actions and unverified teacher approvals explain the next 
 test("C7-02 submits the selected identity and school email to A's account service", async ({ page }) => {
   await session(page);
   await page.route("**/api/v1/c-admin/users?**", (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 10 } }));
+  await page.route("**/api/v1/c-admin/teacher-applications?**", (route) => route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 10 } }));
   await page.route("**/api/v1/c-admin/users", (route) => {
     expect(route.request().postDataJSON()).toEqual({ name: "李老师", username: "fixture.teacher", identity: "teacher", submitForReview: true, schoolEmail: "teacher@must.edu.mo" });
     expect(route.request().headers()["x-csrf-token"]).toBe("identity-fixture-csrf");
     return route.fulfill({ status: 201, json: { id: "teacher-id", passwordSetup: "forgot_password" } });
   });
-  await page.goto("/admin/users");
-  await page.getByRole("button", { name: "新增账号" }).click();
-  await page.getByLabel("身份", { exact: true }).selectOption("teacher");
+  await page.goto("/admin/teacher-verifications");
+  await page.getByRole("button", { name: "新增教师账号" }).click();
   await page.getByLabel("姓名", { exact: true }).fill("李老师");
   await page.getByLabel("用户名", { exact: true }).fill("fixture.teacher");
   await page.getByLabel("学校邮箱", { exact: true }).fill("teacher@must.edu.mo");
@@ -306,7 +306,7 @@ for (const teachers of [false, true]) {
       present = false;
       return route.fulfill({ status: 404, json: { code: "NOT_FOUND" } });
     });
-    await page.goto(teachers ? "/admin/teacher-verifications" : "/admin/users");
+    await page.goto(teachers ? "/admin/teacher-verifications?tab=reviews" : "/admin/users");
     await page.getByRole("button", { name: "查看", exact: true }).click();
     const reason = page.getByLabel("处理原因", { exact: true });
     const confirm = page.getByRole("button", { name: teachers ? "通过" : "确认停用", exact: true });
@@ -357,7 +357,7 @@ test("C7-03 teacher approval preserves reasons on a conflict and never approves 
     if (writes === 2) return route.fulfill({ json: { id: application.id, status: "approved" } });
     return route.fulfill({ status: 409, json: { code: "CONFLICT" } });
   });
-  await page.goto("/admin/teacher-verifications");
+  await page.goto("/admin/teacher-verifications?tab=reviews");
   await page.getByRole("button", { name: "查看", exact: true }).click();
   await page.getByLabel("处理原因", { exact: true }).fill("已核对申请");
   await expect(page.getByRole("button", { name: "通过", exact: true })).toBeDisabled();
@@ -388,7 +388,7 @@ test("C7-03 review history filters and pagination persist; saved basis and decis
   });
   let writes = 0;
   await page.route("**/api/v1/c-admin/teacher-applications/identity-application/review", (route) => { writes++; return route.fulfill({ status: 500 }); });
-  await page.goto("/admin/teacher-verifications");
+  await page.goto("/admin/teacher-verifications?tab=reviews");
   await expect(page.getByRole("button", { name: "查看", exact: true })).toBeVisible();
   expect(queries.at(-1)?.get("status")).toBe("pending");
   await page.getByRole("button", { name: "查看", exact: true }).click();

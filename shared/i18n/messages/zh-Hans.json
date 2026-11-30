@@ -538,8 +538,8 @@
     },
     "adminItems": {
       "overview": "管理总览",
-      "users": "用户管理",
-      "teacherVerifications": "教师审核",
+      "users": "学生管理",
+      "teacherVerifications": "教师管理",
       "courses": "课程管理",
       "logs": "系统日志",
       "aiUsage": "AI 使用情况",
