@@ -4545,6 +4545,10 @@ const catalog: Record<string, string> = {
  "快捷教职筛选": "Quick staff role filter",
  "教职目录摘要": "Staff directory summary",
  "学生目录摘要": "Student directory summary",
- "教师 / 管理员": "Teacher / Admin"
+ "教师 / 管理员": "Teacher / Admin",
+ "全平台共 {0} 账号 · 7 日活跃 {1}": "{0} total accounts · {1} active in 7d",
+ "教师 {0} · 助教 {1} · 管理员 {2}": "Teachers {0} · TAs {1} · Admins {2}",
+ "待审核申请 {0} 条 · 需尽快处理": "{0} pending applications · Review soon",
+ "待审核申请 0 条": "0 pending applications"
 };
 export default catalog;

@@ -549,7 +549,7 @@
       "prodBanner": "正式環境模式（main / Production）· 所有管理操作將直接影響真實師生與課程資料，請謹慎核對。"
     },
     "searchPlaceholder": "搜尋課程、專案或任務...",
-    "adminSearchPlaceholder": "搜尋使用者、學號或課程...",
+    "adminSearchPlaceholder": "搜尋學生、教師、學號或課程...",
     "searchNoResult": "無符合結果",
     "searching": "正在搜尋…",
     "searchError": "搜尋暫不可用，請稍後重試",

@@ -549,7 +549,7 @@
       "prodBanner": "Production mode (main / Production) · All administrative actions directly affect live student, teacher, and course records."
     },
     "searchPlaceholder": "Search courses, projects or tasks...",
-    "adminSearchPlaceholder": "Search users, student IDs or courses...",
+    "adminSearchPlaceholder": "Search students, teachers, student IDs or courses...",
     "searchNoResult": "No matches",
     "searching": "Searching…",
     "searchError": "Search is temporarily unavailable",

@@ -70,15 +70,13 @@ function formatCostAmount(raw: string): string {
 
 function StackedSummaryBar({
   title,
-  href,
-  linkLabel,
+  links,
   items,
   total,
   footer,
 }: {
   title: string;
-  href: string;
-  linkLabel: string;
+  links: { href: string; label: string }[];
   items: { label: string; value: number; color: string }[];
   total: number;
   footer?: string;
@@ -91,9 +89,13 @@ function StackedSummaryBar({
     <div className={styles.compositionCell}>
       <div className={styles.compositionHead}>
         <span className={styles.compositionTitle}>{title}</span>
-        <Link className="gp-link inline-flex items-center gap-0.5 text-[11px]" href={href}>
-          {linkLabel} <ArrowRight size={11} />
-        </Link>
+        <span className="inline-flex flex-wrap items-center gap-2">
+          {links.map((link) => (
+            <Link key={link.href} className="gp-link inline-flex items-center gap-0.5 text-[11px]" href={link.href}>
+              {link.label} <ArrowRight size={11} />
+            </Link>
+          ))}
+        </span>
       </div>
       <div className={styles.compositionTrack} role="img" aria-label={ariaSummary}>
         {total > 0 ? (
@@ -260,6 +262,12 @@ export function AdminDashboardPage() {
 
   const onlyAdmin = Boolean(users && users.total === 1 && teaching && teaching.courses_total === 0);
   const verifiedRate = users && users.total > 0 ? `${Math.round((users.verified_school_email / users.total) * 100)}%` : "—";
+  const studentTotal = users?.by_role?.student ?? 0;
+  const teacherCount = users?.by_role?.teacher ?? 0;
+  const taCount = users?.by_role?.ta ?? 0;
+  const adminCount = users?.by_role?.admin ?? 0;
+  const staffTotal = teacherCount + taCount + adminCount;
+  const pendingTeachers = queues?.pending_teacher_applications ?? 0;
   const aiCostFormatted = ai
     ? Object.entries(ai.cost_by_currency).map(([c, v]) => `${c} ${formatCostAmount(v)}`).join(" · ")
     : "";
@@ -397,21 +405,33 @@ export function AdminDashboardPage() {
         <div className={styles.metrics}>
           <Link href="/admin/users" className={styles.kpiLink}>
             <Metric
-              label="用户总数"
-              value={users ? users.total : loading ? "…" : "—"}
-              hint={users ? tr("近 7 日新增 +{0} · 7 日活跃 {1}", { 0: users.new_last_7d, 1: users.active_last_7d }) : "来自统一身份服务"}
+              label="学生总数"
+              value={users ? studentTotal : loading ? "…" : "—"}
+              hint={users ? tr("全平台共 {0} 账号 · 7 日活跃 {1}", { 0: users.total, 1: users.active_last_7d }) : "来自统一身份服务"}
               trend={tr("学校邮箱验证率 {0}", { 0: verifiedRate })}
               icon={Users}
             />
           </Link>
-          <Link href="/admin/teacher-verifications?tab=reviews" className={styles.kpiLink}>
+          <Link href="/admin/teacher-verifications" className={styles.kpiLink}>
             <Metric
-              label="待审核教师"
-              value={queues ? queues.pending_teacher_applications : loading ? "…" : "—"}
-              hint="教师身份申请队列"
-              trend={queues?.pending_teacher_applications ? "需要尽快审批" : "队列为空"}
+              label="教师与管理员"
+              value={users ? staffTotal : loading ? "…" : "—"}
+              hint={
+                users
+                  ? tr("教师 {0} · 助教 {1} · 管理员 {2}", {
+                      0: teacherCount,
+                      1: taCount,
+                      2: adminCount,
+                    })
+                  : "来自统一身份服务"
+              }
+              trend={
+                pendingTeachers > 0
+                  ? tr("待审核申请 {0} 条 · 需尽快处理", { 0: pendingTeachers })
+                  : tr("待审核申请 0 条")
+              }
               icon={UserCheck}
-              tone={queues?.pending_teacher_applications ? "amber" : "blue"}
+              tone={pendingTeachers > 0 ? "amber" : "blue"}
             />
           </Link>
           <Link href="/admin/courses" className={styles.kpiLink}>
@@ -932,8 +952,10 @@ export function AdminDashboardPage() {
             <div className={styles.compositionBar}>
               <StackedSummaryBar
                 title="用户角色"
-                href="/admin/users"
-                linkLabel="学生管理"
+                links={[
+                  { href: "/admin/users", label: "学生" },
+                  { href: "/admin/teacher-verifications", label: "教师" },
+                ]}
                 items={roleItems}
                 total={users?.total ?? 0}
                 footer={
@@ -948,8 +970,7 @@ export function AdminDashboardPage() {
               />
               <StackedSummaryBar
                 title="课程状态"
-                href="/admin/courses"
-                linkLabel="课程管理"
+                links={[{ href: "/admin/courses", label: "课程管理" }]}
                 items={courseItems}
                 total={teaching?.courses_total ?? 0}
                 footer={
