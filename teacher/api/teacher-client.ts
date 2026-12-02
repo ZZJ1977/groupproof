@@ -178,11 +178,178 @@ export type TeacherGroupMember = {
   open_task_count: number;
 };
 
+export type TeacherGroupAnalyticsMember = {
+  user_id: string;
+  name: string;
+  role: string;
+  formal_share: number;
+  task_credit: number;
+  assigned_tasks: number;
+  completed_tasks: number;
+  formal_evidence_count: number;
+  commits: number;
+  pull_requests: number;
+  additions: number;
+  deletions: number;
+  net_lines: number;
+  feishu_insight_mentions: number;
+  activity_share: number;
+};
+
+export type TeacherGroupAnalytics = {
+  task_status_counts: {
+    completed: number;
+    pending_verification: number;
+    in_progress: number;
+    pending_submission: number;
+    not_started: number;
+    total: number;
+  };
+  code_summary: {
+    total_commits: number;
+    total_prs: number;
+    merged_prs: number;
+    total_additions: number;
+    total_deletions: number;
+    net_lines: number;
+    ci_runs: number;
+    ci_passed: number;
+  };
+  feishu_summary: {
+    linked_chats_count: number;
+    total_insights: number;
+    category_counts: Record<string, number>;
+  };
+  contribution_status: "none" | "draft" | "frozen" | string;
+  contribution_version: number | null;
+  members: TeacherGroupAnalyticsMember[];
+};
+
+export type TeacherGroupReportPreviewSection = {
+  key: string;
+  title: string;
+  content: string;
+};
+
+export type TeacherGroupReportPreviewReview = {
+  action: string;
+  reason: string | null;
+  actor_name: string | null;
+  created_at: string | null;
+};
+
+export type TeacherGroupReportPreview = {
+  report_id: string;
+  project_id: string;
+  status: string;
+  version: number;
+  locale: string | null;
+  submitted_at: string | null;
+  finalized_at: string | null;
+  updated_at: string | null;
+  chapter_order: string[];
+  sections: TeacherGroupReportPreviewSection[];
+  markdown_download_url: string | null;
+  export_request_url: string | null;
+  reviews: TeacherGroupReportPreviewReview[];
+};
+
 export type TeacherGroupDetail = {
   group: PlazaGroup;
   members: TeacherGroupMember[];
   milestones: BMilestone[];
   member_changes_href: string;
+  analytics?: TeacherGroupAnalytics | null;
+  report_preview?: TeacherGroupReportPreview | null;
+};
+
+export type ImportGroupsCreatedGroup = {
+  id: string;
+  name: string;
+  member_count: number;
+  leader_id: string | null;
+};
+
+export type ImportGroupsAssignedStudent = {
+  student_id: string;
+  student_name: string | null;
+  student_number: string | null;
+  group_id: string;
+  group_name: string;
+  is_leader: boolean;
+};
+
+export type ImportGroupsSkippedItem = {
+  line: number;
+  group_name: string;
+  identifier: string;
+  reason: string;
+};
+
+export type ImportGroupsErrorItem = {
+  line: number;
+  group_name: string;
+  identifier: string;
+  code: string;
+  message: string;
+};
+
+export type ImportGroupsSummary = {
+  created_groups_count: number;
+  assigned_students_count: number;
+  skipped_count: number;
+  errors_count: number;
+};
+
+export type ImportGroupsResult = {
+  created_groups: ImportGroupsCreatedGroup[];
+  assigned_students: ImportGroupsAssignedStudent[];
+  skipped: ImportGroupsSkippedItem[];
+  errors: ImportGroupsErrorItem[];
+  summary: ImportGroupsSummary;
+};
+
+export type TeacherNotificationScope = "all" | "group" | "ungrouped";
+
+export type SendClassNotificationInput = {
+  title: string;
+  body: string;
+  target_scope: TeacherNotificationScope;
+  group_id?: string | null;
+  locale?: string;
+};
+
+export type SendClassNotificationResult = {
+  batch_id: string;
+  course_id: string;
+  title: string;
+  body: string;
+  target_scope: TeacherNotificationScope;
+  group_id: string | null;
+  group_name: string | null;
+  sent_count: number;
+  recipients_count: number;
+  created_at: string;
+};
+
+export type SentNotificationItem = {
+  batch_id: string;
+  title: string;
+  body: string;
+  target_scope: TeacherNotificationScope;
+  group_id: string | null;
+  group_name: string | null;
+  sent_count: number;
+  recipients_count: number;
+  sender_id: string | null;
+  sender_name: string | null;
+  created_at: string;
+};
+
+export type SentNotificationsResponse = {
+  course_id: string;
+  can_send: boolean;
+  items: SentNotificationItem[];
 };
 
 export type CreateClassInput = {
@@ -285,8 +452,37 @@ export const teacherClassesApi = {
       body,
       idempotencyKey,
     }),
-  groupDetail: (courseId: string, groupId: string) =>
-    bRequest<TeacherGroupDetail>({ path: `/api/v1/teacher/classes/${id(courseId)}/groups/${id(groupId)}` }),
+  groupDetail: (courseId: string, groupId: string, locale?: string) =>
+    bRequest<TeacherGroupDetail>({
+      path: `/api/v1/teacher/classes/${id(courseId)}/groups/${id(groupId)}`,
+      query: locale ? { locale } : undefined,
+    }),
+  importGroups: (
+    courseId: string,
+    body: { raw_text: string; locale?: string },
+    idempotencyKey?: string,
+  ) =>
+    bRequest<ImportGroupsResult>({
+      method: "POST",
+      path: `/api/v1/teacher/courses/${id(courseId)}/groups/import`,
+      body,
+      idempotencyKey,
+    }),
+  sendCourseNotification: (
+    courseId: string,
+    body: SendClassNotificationInput,
+    idempotencyKey?: string,
+  ) =>
+    bRequest<SendClassNotificationResult>({
+      method: "POST",
+      path: `/api/v1/teacher/courses/${id(courseId)}/notifications/send`,
+      body,
+      idempotencyKey,
+    }),
+  listSentNotifications: (courseId: string) =>
+    bRequest<SentNotificationsResponse>({
+      path: `/api/v1/teacher/courses/${id(courseId)}/notifications/sent`,
+    }),
   deleteGroup: (courseId: string, groupId: string, idempotencyKey?: string) =>
     bRequest<{ deleted: boolean; course_id: string; group_id: string }>({
       method: "DELETE",

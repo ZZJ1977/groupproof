@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, Calendar, ShieldCheck, Users } from "lucide-react";
+import { AlertTriangle, ArrowRight, Calendar, Send, ShieldCheck, Users } from "lucide-react";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import { dateTime, errorText } from "@/shared/lib/b-ui";
 import { cn } from "@/shared/lib/utils";
@@ -120,6 +120,14 @@ export function TeacherClassHomeApiPage({ courseId }: { courseId: string }) {
           </div>
 
           <div className="flex max-w-full flex-wrap items-center gap-2">
+            <Link
+              href={`/notifications?compose=1&course=${encodeURIComponent(courseId)}`}
+              data-variant="outline"
+              className={buttonVariants({ variant: "outline", size: "sm", pill: true })}
+            >
+              <Send size={14} />
+              {tr("发送班级通知")}
+            </Link>
             <Link
               href={`/teacher/courses/${courseId}/projects`}
               data-variant="outline"

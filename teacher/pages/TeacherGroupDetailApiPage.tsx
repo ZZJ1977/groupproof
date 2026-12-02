@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -18,32 +18,150 @@ import {
   GitCommitHorizontal,
   ListTree,
   Lock,
-  MessageSquare,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   Users,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { ProgressBar } from "@/shared/components/common";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import { apiErrorText } from "@/shared/i18n/api-error-text";
 import { dateTime, errorText } from "@/shared/lib/b-ui";
 import { cn } from "@/shared/lib/utils";
-import { ContributionDistributionBar } from "@/student/review/ContributionCharts";
+import {
+  ContributionDistributionBar,
+  MemberComparisonChart,
+  ProjectStatusDonutPanel,
+} from "@/student/review/ContributionCharts";
 import {
   contributionRequest,
   fetchContributionAnalytics,
+  type ProjectContributionAnalytics,
 } from "@/student/review/contribution-analytics";
 import { GroupProgressBar } from "@/teacher/components/GroupProgressBar";
 import {
   TeacherFeedbackPill,
   type TeacherFeedbackTone,
 } from "@/teacher/components/TeacherFeedbackPill";
+import { TeacherGroupReportPanel } from "@/teacher/components/TeacherGroupReportPanel";
 import { BApiError } from "@/student/api/b-client";
-import { teacherClassesApi, teacherKeys } from "@/teacher/api/teacher-client";
+import {
+  teacherClassesApi,
+  teacherKeys,
+  type TeacherGroupAnalytics,
+} from "@/teacher/api/teacher-client";
 import { useTeacherPermissions } from "@/teacher/hooks/use-teacher-permissions";
 import { tr } from "@/shared/i18n/tr";
 import { useWorkspace } from "@/shared/lib/workspace";
+
+const MEMBER_PALETTE = [
+  "#0284c7",
+  "#059669",
+  "#7c3aed",
+  "#d97706",
+  "#e11d48",
+  "#0d9488",
+  "#4f46e5",
+  "#ca8a04",
+];
+
+function buildAnalyticsFromTeacherSummary(
+  projectId: string,
+  projectName: string,
+  summary: TeacherGroupAnalytics,
+): ProjectContributionAnalytics {
+  const members = summary.members.map((m, idx) => {
+    const weightedTaskProgress =
+      m.assigned_tasks > 0 ? Math.round((m.completed_tasks / m.assigned_tasks) * 100) : 0;
+    return {
+      userId: m.user_id,
+      name: m.name,
+      color: MEMBER_PALETTE[idx % MEMBER_PALETTE.length],
+      formalShare: m.formal_share,
+      taskCredit: m.task_credit,
+      formalTasks: [],
+      assignedCount: m.assigned_tasks,
+      completedCount: m.completed_tasks,
+      pendingVerificationCount: 0,
+      inProgressCount: Math.max(0, m.assigned_tasks - m.completed_tasks),
+      pendingSubmissionCount: 0,
+      notStartedCount: 0,
+      assignedWeight: m.assigned_tasks,
+      weightedTaskProgress,
+      assignedTasks: [],
+      commits: m.commits,
+      additions: m.additions,
+      deletions: m.deletions,
+      filesChanged: 0,
+      pullRequests: m.pull_requests,
+      githubLogin: null,
+      lastCommitAt: null,
+      collabTopics: m.feishu_insight_mentions,
+      collabRecords: 0,
+      collabScore: m.feishu_insight_mentions * 2,
+      activityShare: m.activity_share,
+    };
+  });
+
+  const totalFormalCredit = members.reduce((acc, m) => acc + m.taskCredit, 0);
+  const formalParticipantCount = members.filter((m) => m.formalShare > 0).length;
+  const activeContributorCount = members.filter(
+    (m) => m.formalShare > 0 || m.commits > 0 || m.assignedCount > 0 || m.collabTopics > 0,
+  ).length;
+
+  const snapshot =
+    summary.contribution_status !== "none" && summary.contribution_version !== null
+      ? {
+          id: `teacher-summary-${projectId}`,
+          version: summary.contribution_version,
+          status: summary.contribution_status,
+          formula_version: "v1",
+          calculated_at: "",
+          stale: false,
+          members: summary.members.map((m) => ({
+            user_id: m.user_id,
+            name: m.name,
+            share: m.formal_share,
+            task_credit: m.task_credit,
+            tasks: [],
+          })),
+        }
+      : null;
+
+  return {
+    projectId,
+    projectName,
+    snapshot,
+    originSummary: null,
+    members,
+    tasks: [],
+    taskStatusCounts: {
+      completed: summary.task_status_counts.completed,
+      pendingVerification: summary.task_status_counts.pending_verification,
+      inProgress: summary.task_status_counts.in_progress,
+      pendingSubmission: summary.task_status_counts.pending_submission,
+      notStarted: summary.task_status_counts.not_started,
+      total: summary.task_status_counts.total,
+    },
+    githubStats: null,
+    feishuInsights: null,
+    feishuCategoryCounts: summary.feishu_summary.category_counts,
+    feishuTotalInsights: summary.feishu_summary.total_insights,
+    feishuTotalMessages: 0,
+    totalFormalCredit: Math.round(totalFormalCredit * 100) / 100,
+    formalParticipantCount,
+    activeContributorCount,
+    totalCommits: summary.code_summary.total_commits,
+    totalAdditions: summary.code_summary.total_additions,
+    totalDeletions: summary.code_summary.total_deletions,
+    totalPullRequests: summary.code_summary.total_prs,
+    unmatchedCommits: 0,
+    unmatchedLines: 0,
+    canCalculate: true,
+    canFreeze: true,
+  };
+}
 
 const feishuCard =
   "min-w-0 rounded-[12px] border border-[var(--gp-border,#dee0e3)] bg-[var(--gp-surface,#ffffff)] p-5 shadow-[var(--gp-shadow-card)]";
@@ -69,6 +187,7 @@ export function TeacherGroupDetailApiPage({
   groupId: string;
 }) {
   const qc = useQueryClient();
+  const locale = useLocale();
   const tCode = useTranslations("codeDiscovery");
   const { userId } = useWorkspace();
   const perms = useTeacherPermissions(courseId);
@@ -89,8 +208,8 @@ export function TeacherGroupDetailApiPage({
   });
 
   const detail = useQuery({
-    queryKey: teacherKeys.group(userId, courseId, groupId),
-    queryFn: () => teacherClassesApi.groupDetail(courseId, groupId),
+    queryKey: [...teacherKeys.group(userId, courseId, groupId), locale],
+    queryFn: () => teacherClassesApi.groupDetail(courseId, groupId, locale),
     enabled: Boolean(courseId && groupId),
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
@@ -100,11 +219,54 @@ export function TeacherGroupDetailApiPage({
 
   const contributionQuery = useQuery({
     queryKey: ["teacher-group-contribution", userId, linkedProjectId],
-    queryFn: () => fetchContributionAnalytics(linkedProjectId!),
+    queryFn: () => fetchContributionAnalytics(linkedProjectId!, { teacherPrivacySafe: true }),
     enabled: Boolean(linkedProjectId),
     refetchInterval: 15_000,
     refetchOnWindowFocus: true,
   });
+
+  const teacherAnalyticsSummary = detail.data?.analytics ?? null;
+  const linkedProjectName = detail.data?.group.project?.name ?? "";
+
+  const analytics = useMemo<ProjectContributionAnalytics | null>(() => {
+    const detailed = contributionQuery.data ?? null;
+    if (detailed && teacherAnalyticsSummary) {
+      const summaryMemberMap = new Map(
+        teacherAnalyticsSummary.members.map((m) => [m.user_id, m]),
+      );
+      return {
+        ...detailed,
+        feishuCategoryCounts: teacherAnalyticsSummary.feishu_summary.category_counts,
+        feishuTotalInsights: teacherAnalyticsSummary.feishu_summary.total_insights,
+        feishuTotalMessages: 0,
+        members: detailed.members.map((m) => {
+          const sum = summaryMemberMap.get(m.userId);
+          const mentions = sum ? Math.max(m.collabTopics, sum.feishu_insight_mentions) : m.collabTopics;
+          return {
+            ...m,
+            collabTopics: mentions,
+            collabRecords: 0,
+            collabScore: Math.max(m.collabScore, mentions * 2),
+          };
+        }),
+      };
+    }
+    if (detailed) {
+      return {
+        ...detailed,
+        feishuTotalMessages: 0,
+        members: detailed.members.map((m) => ({ ...m, collabRecords: 0 })),
+      };
+    }
+    if (linkedProjectId && teacherAnalyticsSummary) {
+      return buildAnalyticsFromTeacherSummary(
+        linkedProjectId,
+        linkedProjectName,
+        teacherAnalyticsSummary,
+      );
+    }
+    return null;
+  }, [contributionQuery.data, linkedProjectId, linkedProjectName, teacherAnalyticsSummary]);
 
   const recalcContribution = useMutation({
     mutationFn: () =>
@@ -181,9 +343,12 @@ export function TeacherGroupDetailApiPage({
   const data = detail.data;
   const group = data.group;
   const canManage = perms.loading ? (courseDetail.data?.can_manage ?? false) : perms.manageGroups;
-  const analytics = contributionQuery.data ?? null;
   const snapshot = analytics?.snapshot ?? null;
   const hasFormalSnapshot = Boolean(snapshot && snapshot.members.length > 0);
+  const totalInsightsCount =
+    analytics?.feishuInsights?.items?.length ||
+    analytics?.feishuTotalInsights ||
+    Object.values(analytics?.feishuCategoryCounts ?? {}).reduce((a, b) => a + b, 0);
   const snapshotLabel = !snapshot
     ? tr("未生成正式快照")
     : snapshot.stale
@@ -376,7 +541,7 @@ export function TeacherGroupDetailApiPage({
               )}
             </div>
             <p className="text-xs text-[var(--gp-muted,#646a73)]">
-              {tr("实时汇总学生端任务推进、正式成果验收权重、GitHub 代码提交与协作讨论数据（每 15 秒自动同步）。")}
+              {tr("实时汇总学生端任务推进、正式成果验收权重、GitHub 代码提交与 AI 协作聚合指标（隐藏原始群聊，每 15 秒自动同步）。")}
             </p>
           </div>
 
@@ -453,29 +618,31 @@ export function TeacherGroupDetailApiPage({
           </div>
         ) : analytics ? (
           <div className="space-y-4">
-            {/* 快捷工作台入口条 */}
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={`/projects/${encodeURIComponent(group.project.id)}/tasks`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+            {/* 快捷工作台入口条 + 双端隐私隔离提示 */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  href={`/projects/${encodeURIComponent(group.project.id)}/tasks`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+                >
+                  <ListTree size={13} aria-hidden="true" />
+                  {tr("任务看板与列表")}
+                </Link>
+                <Link
+                  href={`/projects/${encodeURIComponent(group.project.id)}/evidence`}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
+                >
+                  <FileCheck size={13} aria-hidden="true" />
+                  {tr("正式证据中心")}
+                </Link>
+              </div>
+              <span
+                data-testid="teacher-privacy-isolation-badge"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/90 px-3 py-1 text-[11px] font-medium text-emerald-800"
               >
-                <ListTree size={13} aria-hidden="true" />
-                {tr("任务看板与列表")}
-              </Link>
-              <Link
-                href={`/projects/${encodeURIComponent(group.project.id)}/discussions`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
-              >
-                <MessageSquare size={13} aria-hidden="true" />
-                {tr("小组讨论与协作记录")}
-              </Link>
-              <Link
-                href={`/projects/${encodeURIComponent(group.project.id)}/evidence`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#dce6f7] bg-[#f8fbff] px-3 py-1 text-xs font-medium text-[#1d4ed8] transition hover:border-[#93c5fd] hover:bg-[#eff6ff]"
-              >
-                <FileCheck size={13} aria-hidden="true" />
-                {tr("正式证据中心")}
-              </Link>
+                <Lock size={12} aria-hidden="true" />
+                {tr("双端隐私隔离：仅展示聚合指标，不含原始群聊内容")}
+              </span>
             </div>
 
             {/* 5 维实时核心指标卡 */}
@@ -530,16 +697,14 @@ export function TeacherGroupDetailApiPage({
 
               <div className="rounded-[12px] border border-[#e6eefc] bg-[#f8fbff] p-3.5">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--gp-muted,#646a73)]">
-                  <MessageSquare size={14} className="text-[#0284c7]" aria-hidden="true" />
-                  <span>{tr("协作讨论记录")}</span>
+                  <Sparkles size={14} className="text-[#0284c7]" aria-hidden="true" />
+                  <span>{tr("AI 协作结论")}</span>
                 </div>
                 <div className="mt-1.5 text-lg font-bold text-[var(--gp-ink,#1f2329)]">
-                  {tr("{0} 条消息", { 0: analytics.feishuTotalMessages })}
+                  {tr("{0} 项结论", { 0: totalInsightsCount })}
                 </div>
                 <div className="mt-0.5 text-[11px] text-[var(--gp-muted,#646a73)]">
-                  {tr("共 {0} 项 AI 协作结论", {
-                    0: analytics.feishuInsights?.items?.length ?? 0,
-                  })}
+                  {tr("仅聚合分类统计 · 隐藏原始聊天")}
                 </div>
               </div>
 
@@ -564,6 +729,12 @@ export function TeacherGroupDetailApiPage({
                 hasFormalSnapshot={hasFormalSnapshot}
               />
             )}
+
+            {/* 5 维成员对比图 + 项目交付环形图 & 代码净增删 & AI 结论分类分布 */}
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              <MemberComparisonChart members={analytics.members} />
+              <ProjectStatusDonutPanel analytics={analytics} privacySafe />
+            </div>
 
             {/* 成员 5 维实时贡献与工作明细 */}
             {analytics.members.length > 0 && (
@@ -637,7 +808,7 @@ export function TeacherGroupDetailApiPage({
                         <th className="whitespace-nowrap px-3.5 py-2.5">{tr("综合活跃参考")}</th>
                         <th className="whitespace-nowrap px-3.5 py-2.5">{tr("负责任务进度")}</th>
                         <th className="whitespace-nowrap px-3.5 py-2.5">{tr("代码提交 (GitHub)")}</th>
-                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("协作讨论")}</th>
+                        <th className="whitespace-nowrap px-3.5 py-2.5">{tr("AI 协作提及")}</th>
                         <th className="whitespace-nowrap px-3.5 py-2.5 text-right">{tr("详情")}</th>
                       </tr>
                     </thead>
@@ -695,9 +866,8 @@ export function TeacherGroupDetailApiPage({
                               <span className="text-rose-500">-{m.deletions}</span>
                             </td>
                             <td className="gp-tabular px-3.5 py-2.5 text-[var(--gp-ink-soft,#4e5969)]">
-                              {tr("{0} 条 · {1} 结论", {
-                                0: m.collabRecords,
-                                1: m.collabTopics,
+                              {tr("{0} 项结论", {
+                                0: m.collabTopics,
                               })}
                             </td>
                             <td className="whitespace-nowrap px-3.5 py-2.5 text-right">
@@ -719,6 +889,14 @@ export function TeacherGroupDetailApiPage({
           </div>
         ) : null}
       </div>
+
+      {group.project && (
+        <TeacherGroupReportPanel
+          projectId={group.project.id}
+          projectName={group.project.name}
+          reportPreview={data.report_preview}
+        />
+      )}
 
       <div className={cn(feishuCard, "space-y-4")}>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--gp-border-subtle,#ebedf0)] pb-3">

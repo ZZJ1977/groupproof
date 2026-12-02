@@ -377,8 +377,10 @@ export function MemberComparisonChart({ members }: { members: MemberAnalyticsRow
 
 export function ProjectStatusDonutPanel({
   analytics,
+  privacySafe = false,
 }: {
   analytics: ProjectContributionAnalytics;
+  privacySafe?: boolean;
 }) {
   const locale = useLocale();
   const intlLocale = toIntlLocale(locale);
@@ -425,8 +427,14 @@ export function ProjectStatusDonutPanel({
 
   const categoryBreakdown = useMemo(() => {
     const counts = new Map<string, number>();
-    for (const item of insightItems) {
-      counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+    if (insightItems.length > 0) {
+      for (const item of insightItems) {
+        counts.set(item.category, (counts.get(item.category) ?? 0) + 1);
+      }
+    } else if (analytics.feishuCategoryCounts) {
+      for (const [key, value] of Object.entries(analytics.feishuCategoryCounts)) {
+        if (value > 0) counts.set(key, value);
+      }
     }
     const knownKeys = new Set<string>(FEISHU_CATEGORY_META.map((c) => c.key));
     const rows: { key: string; label: string; color: string; count: number }[] = FEISHU_CATEGORY_META.map(
@@ -443,7 +451,15 @@ export function ProjectStatusDonutPanel({
       rows.push({ key: "other", label: "其他协作", color: "#64748b", count: otherCount });
     }
     return rows.filter((row) => row.count > 0);
-  }, [insightItems]);
+  }, [analytics.feishuCategoryCounts, insightItems]);
+
+  const totalInsightCount =
+    insightItems.length > 0
+      ? insightItems.length
+      : Math.max(
+          analytics.feishuTotalInsights ?? 0,
+          categoryBreakdown.reduce((acc, row) => acc + row.count, 0),
+        );
 
   const totalChurn = analytics.totalAdditions + analytics.totalDeletions;
   const netLines = analytics.totalAdditions - analytics.totalDeletions;
@@ -534,11 +550,11 @@ export function ProjectStatusDonutPanel({
             飞书 AI 协作结论分布
           </span>
           <span className="shrink-0 whitespace-nowrap font-mono text-[11px] font-semibold tabular-nums text-slate-600">
-            {insightItems.length > 0 ? tr("共 {0} 项结论", { 0: insightItems.length }) : tr("暂未生成")}
+            {totalInsightCount > 0 ? tr("共 {0} 项结论", { 0: totalInsightCount }) : tr("暂未生成")}
           </span>
         </div>
 
-        {insightItems.length > 0 ? (
+        {totalInsightCount > 0 && categoryBreakdown.length > 0 ? (
           <>
             <div
               className="mt-2 flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100"
@@ -546,13 +562,13 @@ export function ProjectStatusDonutPanel({
               aria-label="飞书 AI 协作结论分类分布条"
             >
               {categoryBreakdown.map((cat) => {
-                const pct = Math.round((cat.count / insightItems.length) * 100);
+                const pct = Math.round((cat.count / totalInsightCount) * 100);
                 return (
                   <div
                     key={cat.label}
                     title={tr("{0}：{1} 项 ({2}%)", { 0: cat.label, 1: cat.count, 2: pct })}
                     style={{
-                      width: `${(cat.count / insightItems.length) * 100}%`,
+                      width: `${(cat.count / totalInsightCount) * 100}%`,
                       backgroundColor: cat.color,
                     }}
                     className="h-full min-w-[4px] first:rounded-l-full last:rounded-r-full"
@@ -562,7 +578,7 @@ export function ProjectStatusDonutPanel({
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               {categoryBreakdown.map((cat) => {
-                const pct = Math.round((cat.count / insightItems.length) * 100);
+                const pct = Math.round((cat.count / totalInsightCount) * 100);
                 return (
                   <span
                     key={cat.label}
@@ -723,7 +739,9 @@ export function ProjectStatusDonutPanel({
               飞书协作汇总
             </span>
             <span className="shrink-0 whitespace-nowrap font-mono text-xs font-bold tabular-nums text-slate-900">
-              {tr("{0} 条消息", { 0: analytics.feishuTotalMessages })}
+              {privacySafe
+                ? tr("共 {0} 项结论", { 0: totalInsightCount })
+                : tr("{0} 条消息", { 0: analytics.feishuTotalMessages })}
             </span>
           </div>
           {insightItems.length > 0 ? (
@@ -750,6 +768,10 @@ export function ProjectStatusDonutPanel({
                   {insightFollowup}
                 </div>
               </div>
+            </div>
+          ) : privacySafe && totalInsightCount > 0 ? (
+            <div className="mt-2.5 flex h-[46px] items-center justify-center rounded-lg bg-white/70 px-2 text-center text-[11px] text-slate-600 ring-1 ring-slate-200/60">
+              {tr("已启用双端隐私隔离，仅展示 AI 分类聚合统计")}
             </div>
           ) : (
             <div className="mt-2.5 flex h-[46px] items-center justify-center rounded-lg bg-white/60 text-[11px] text-slate-400 ring-1 ring-slate-200/50">
