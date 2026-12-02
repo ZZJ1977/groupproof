@@ -6247,6 +6247,8 @@ export interface components {
         };
         /** ActivitySummaryBatchRequest */
         ActivitySummaryBatchRequest: {
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
             /** Source Ids */
             source_ids: string[];
         };
@@ -6427,6 +6429,8 @@ export interface components {
             assignee_ids?: string[] | null;
             /** Description */
             description?: string | null;
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
             /** Module Id */
             module_id?: string | null;
             /** Parent Task Id */
@@ -6525,6 +6529,8 @@ export interface components {
         };
         /** AnalyzeCodeRequest */
         AnalyzeCodeRequest: {
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
             /** Requirements */
             requirements: components["schemas"]["ImplRequirement"][];
         };
@@ -6535,6 +6541,8 @@ export interface components {
              * @default false
              */
             force: boolean;
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
         };
         /** AppealInput */
         AppealInput: {
@@ -6590,6 +6598,8 @@ export interface components {
         };
         /** ApproveCodeDiscoveryRequest */
         ApproveCodeDiscoveryRequest: {
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
             /** Reason */
             reason?: string | null;
         };
@@ -9046,6 +9056,8 @@ export interface components {
              * @default true
              */
             include_milestones: boolean;
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
         };
         /** GithubActivityDTO */
         GithubActivityDTO: {
@@ -10008,6 +10020,8 @@ export interface components {
              * @default false
              */
             includes_appendix: boolean;
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
         };
         /** RegisterCourseFile */
         RegisterCourseFile: {
@@ -10162,6 +10176,8 @@ export interface components {
              * @default
              */
             instruction: string;
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
         };
         /** RiskTransition */
         RiskTransition: {
@@ -10257,6 +10273,8 @@ export interface components {
         };
         /** ScanCodeDiscoveriesRequest */
         ScanCodeDiscoveriesRequest: {
+            /** Locale */
+            locale?: ("zh-Hans" | "zh-Hant" | "en") | null;
             /**
              * Max Commits
              * @default 60
@@ -12200,7 +12218,9 @@ export interface operations {
     };
     get_feishu_collaboration_insights_api_v1_a_projects__project_id__feishu_insights_get: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12233,7 +12253,9 @@ export interface operations {
     };
     analyze_feishu_collaboration_insights_api_v1_a_projects__project_id__feishu_insights_analyze_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12304,7 +12326,9 @@ export interface operations {
     };
     sync_feishu_api_v1_a_projects__project_id__feishu_sync_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12375,7 +12399,9 @@ export interface operations {
     };
     get_github_activity_summary_api_v1_a_projects__project_id__github_activity__activity_id__summary_get: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12409,7 +12435,9 @@ export interface operations {
     };
     generate_github_activity_summary_api_v1_a_projects__project_id__github_activity__activity_id__summary_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12444,6 +12472,7 @@ export interface operations {
     list_github_activity_summaries_api_v1_a_projects__project_id__github_activity_summaries_get: {
         parameters: {
             query?: {
+                locale?: string | null;
                 source_ids?: string[];
             };
             header?: {
@@ -12478,7 +12507,9 @@ export interface operations {
     };
     generate_github_activity_summaries_api_v1_a_projects__project_id__github_activity_summaries_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12515,7 +12546,9 @@ export interface operations {
     };
     analyze_github_code_api_v1_a_projects__project_id__github_analyze_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -12660,7 +12693,9 @@ export interface operations {
     };
     sync_github_api_v1_a_projects__project_id__github_sync_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -20230,7 +20265,9 @@ export interface operations {
     };
     generate_ai_blueprint_api_v1_projects__project_id__ai_generate_plan_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
                 "X-Demo-User-Id"?: string | null;
@@ -20313,7 +20350,9 @@ export interface operations {
     };
     start_analysis_api_v1_projects__project_id__analysis_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
                 "X-Demo-User-Id"?: string | null;
@@ -22678,7 +22717,9 @@ export interface operations {
     };
     auto_collect_api_v1_projects__project_id__evidence_auto_collect_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -25290,7 +25331,9 @@ export interface operations {
     };
     scan_code_discoveries_api_v1_projects__project_id__plan_code_discoveries_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "Idempotency-Key"?: string | null;
                 "X-Demo-User-Id"?: string | null;
@@ -25373,7 +25416,9 @@ export interface operations {
     };
     adopt_code_discovery_api_v1_projects__project_id__plan_code_discoveries__suggestion_id__adopt_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "Idempotency-Key"?: string | null;
                 "X-Demo-User-Id"?: string | null;
@@ -25457,7 +25502,9 @@ export interface operations {
     };
     approve_code_discovery_api_v1_projects__project_id__plan_code_discoveries__suggestion_id__approve_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "Idempotency-Key"?: string | null;
                 "X-Demo-User-Id"?: string | null;
@@ -26033,7 +26080,9 @@ export interface operations {
     };
     generate_suggestions_api_v1_projects__project_id__plan_suggestions_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
                 "X-Demo-User-Id"?: string | null;
@@ -27254,7 +27303,9 @@ export interface operations {
     };
     refresh_report_api_v1_projects__project_id__reports_refresh_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -27539,7 +27590,9 @@ export interface operations {
     };
     ai_rewrite_section_api_v1_projects__project_id__reports_versions__version_no__sections__section_key__ai_rewrite_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -28151,7 +28204,9 @@ export interface operations {
     };
     risk_explanation_api_v1_projects__project_id__risk_explanation_get: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -29202,7 +29257,9 @@ export interface operations {
     };
     read_verification_api_v1_projects__project_id__tasks__task_id__verification_get: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -29238,7 +29295,9 @@ export interface operations {
     };
     create_verification_api_v1_projects__project_id__tasks__task_id__verification_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header?: {
                 "X-Demo-User-Id"?: string | null;
             };
@@ -29350,7 +29409,9 @@ export interface operations {
     };
     sync_code_progress_api_v1_projects__project_id__tasks_sync_code_progress_post: {
         parameters: {
-            query?: never;
+            query?: {
+                locale?: string | null;
+            };
             header: {
                 "Idempotency-Key": string;
                 "X-Demo-User-Id"?: string | null;
