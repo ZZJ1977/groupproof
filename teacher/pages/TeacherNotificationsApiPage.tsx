@@ -27,6 +27,7 @@ import {
 import { useUrlQuery } from "@/shared/lib/use-url-query";
 import { cn, formatDate } from "@/shared/lib/utils";
 import { useWorkspace } from "@/shared/lib/workspace";
+import { SendClassNotificationCard } from "@/teacher/components/SendClassNotificationCard";
 import { TeacherFeedbackPill } from "@/teacher/components/TeacherFeedbackPill";
 import { TeacherSegmentedTabs } from "@/teacher/components/TeacherSegmentedTabs";
 
@@ -407,6 +408,11 @@ export function TeacherNotificationsApiPage() {
           )}
         </div>
       </div>
+
+      <SendClassNotificationCard
+        initialCourseId={query.get("course")}
+        defaultExpanded={query.get("compose") === "1"}
+      />
 
       {denied ? (
         <div className={cn(FEISHU_INBOX_CARD, "flex flex-wrap items-center justify-between gap-3")}>

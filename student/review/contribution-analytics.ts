@@ -110,6 +110,8 @@ export type ProjectContributionAnalytics = {
   taskStatusCounts: TaskStatusCounts;
   githubStats: GithubActivityStats | null;
   feishuInsights: FeishuCollaborationInsights | null;
+  feishuCategoryCounts?: Record<string, number> | null;
+  feishuTotalInsights?: number;
   feishuTotalMessages: number;
   totalFormalCredit: number;
   formalParticipantCount: number;
@@ -714,7 +716,11 @@ async function fetchAllFeishuActivities(projectId: string): Promise<{ items: Act
   return { items, total: first.total };
 }
 
-export async function fetchContributionAnalytics(projectId: string): Promise<ProjectContributionAnalytics> {
+export async function fetchContributionAnalytics(
+  projectId: string,
+  options?: { teacherPrivacySafe?: boolean },
+): Promise<ProjectContributionAnalytics> {
+  const teacherPrivacySafe = Boolean(options?.teacherPrivacySafe);
   const encodedId = encodeURIComponent(projectId);
   const [
     snapshotRes,
@@ -733,7 +739,7 @@ export async function fetchContributionAnalytics(projectId: string): Promise<Pro
     projectRequest<GithubActivityStats>(`/api/v1/a/projects/${encodedId}/github/stats?range=all`),
     projectApi.activities(projectId, "github", { kind: "pull_request", page: 1, page_size: 50 }),
     projectRequest<FeishuCollaborationInsights>(`/api/v1/a/projects/${encodedId}/feishu/insights`),
-    fetchAllFeishuActivities(projectId),
+    teacherPrivacySafe ? Promise.resolve({ items: [], total: 0 }) : fetchAllFeishuActivities(projectId),
   ]);
 
   if (snapshotRes.status === "rejected") {

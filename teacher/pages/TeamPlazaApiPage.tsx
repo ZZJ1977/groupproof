@@ -3,7 +3,7 @@
 import { type DragEvent, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ChevronDown, ChevronUp, Clock, Plus, Users } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Clock, FileSpreadsheet, Plus, Users } from "lucide-react";
 import { useConfirmDialog } from "@/shared/components/ConfirmDialog";
 import { Button, buttonVariants } from "@/shared/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import {
 import { errorText } from "@/shared/lib/b-ui";
 import { cn } from "@/shared/lib/utils";
 import type { AssignOption, DragStudentPayload } from "@/teacher/components/StudentEntity";
+import { ImportGroupsSheet } from "@/teacher/components/ImportGroupsSheet";
 import { TeamCard } from "@/teacher/components/TeamCard";
 import {
   TeamUndoPill470,
@@ -214,6 +215,7 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
   const { userId } = useWorkspace();
   const perms = useTeacherPermissions(courseId);
   const [creatingGroup, setCreatingGroup] = useState(false);
+  const [importingGroups, setImportingGroups] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupDirection, setGroupDirection] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
@@ -614,19 +616,32 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
               />
             )}
             {canManage && (
-              <Button
-                type="button"
-                variant="default"
-                size="sm"
-                pill
-                onClick={() => {
-                  setCreateError(null);
-                  setCreatingGroup(true);
-                }}
-              >
-                <Plus size={15} />
-                新建队伍
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  pill
+                  data-testid="plaza-import-groups-btn"
+                  onClick={() => setImportingGroups(true)}
+                >
+                  <FileSpreadsheet size={15} />
+                  {tr("导入分组表格")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  pill
+                  onClick={() => {
+                    setCreateError(null);
+                    setCreatingGroup(true);
+                  }}
+                >
+                  <Plus size={15} />
+                  新建队伍
+                </Button>
+              </>
             )}
           </div>
         </div>
@@ -640,6 +655,26 @@ export function TeamPlazaApiPage({ courseId }: { courseId: string }) {
           </div>
         )}
       </div>
+
+      <ImportGroupsSheet
+        courseId={courseId}
+        open={importingGroups && canManage}
+        onOpenChange={setImportingGroups}
+        onImported={async (res) => {
+          setFeedback({
+            tone: "success",
+            message: tr("导入完成：新建 {0} 支队伍，成功分配 {1} 名学生。", {
+              0: res.summary?.created_groups_count ?? res.created_groups.length,
+              1: res.summary?.assigned_students_count ?? res.assigned_students.length,
+            }),
+          });
+          await Promise.all([
+            qc.invalidateQueries({ queryKey: teacherKeys.plaza(userId, courseId) }),
+            qc.invalidateQueries({ queryKey: ["b-teacher-roster", userId, courseId] }),
+            qc.invalidateQueries({ queryKey: teacherKeys.classDetail(userId, courseId) }),
+          ]);
+        }}
+      />
 
       <Sheet
         open={creatingGroup && canManage}
