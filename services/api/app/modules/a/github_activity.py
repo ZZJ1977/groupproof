@@ -291,14 +291,9 @@ def _upsert(
             or _source_revision({key: getattr(row, key) for key in values}, kind=kind) == revision
         )
         if same_source:
-            if (
-                row.author_user_id != values["author_user_id"]
-                or row.detail != values["detail"]
-                or row.revision != revision
-            ):
+            if row.author_user_id != values["author_user_id"] or row.detail != values["detail"]:
                 row.author_user_id = values["author_user_id"]
                 row.detail = values["detail"]
-                row.revision = revision
                 row.synced_at = now
             return
     for key, value in values.items():
