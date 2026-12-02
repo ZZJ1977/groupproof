@@ -27,6 +27,7 @@ GITHUB_API = "https://api.github.com"
 TOKEN_REFRESH_MARGIN = 300
 MAX_BRANCH_PAGES = 50
 _NAME = re.compile(r"[A-Za-z0-9_.-]{1,100}")
+_APP_SLUG = re.compile(r"[A-Za-z0-9_-]{1,100}")
 
 
 def _unavailable(message: str = "GitHub 暂时不可用，请稍后重试。") -> ApiError:
@@ -41,6 +42,20 @@ class GithubSettings:
     app_slug: str = ""  # GitHub App 的公开名称（链接里的 groupproof-staging），用于生成安装链接
 
 
+@dataclass(frozen=True)
+class GithubPublicConfig:
+    configured: bool
+    app_slug: str | None
+    install_url: str | None
+
+
+def github_install_url(app_slug: str | None) -> str | None:
+    slug = (app_slug or "").strip()
+    if not slug or not _APP_SLUG.fullmatch(slug):
+        return None
+    return f"https://github.com/apps/{slug}/installations/new"
+
+
 def github_settings() -> GithubSettings | None:
     app_id = os.environ.get("GITHUB_APP_ID", "").strip()
     key = os.environ.get("GITHUB_APP_PRIVATE_KEY", "").strip()
@@ -49,6 +64,15 @@ def github_settings() -> GithubSettings | None:
     # Railway 变量里换行常被存成 \n 字面量，这里还原。
     slug = os.environ.get("GITHUB_APP_SLUG", "").strip()
     return GithubSettings(app_id=app_id, private_key=key.replace("\\n", "\n"), app_slug=slug)
+
+
+def github_public_config() -> GithubPublicConfig:
+    settings = github_settings()
+    if settings is None:
+        return GithubPublicConfig(configured=False, app_slug=None, install_url=None)
+    install_url = github_install_url(settings.app_slug)
+    slug = settings.app_slug.strip() if install_url is not None else None
+    return GithubPublicConfig(configured=True, app_slug=slug, install_url=install_url)
 
 
 def parse_repo_url(value: str) -> tuple[str, str]:
@@ -105,18 +129,19 @@ class GithubClient:
     def installation_for_repo(self, owner: str, repo: str) -> int:
         response = self._get(f"/repos/{owner}/{repo}/installation", self._app_jwt())
         if response.status_code == 404:
+            install_url = self._install_url()
             raise ApiError(
                 422,
                 "GITHUB_APP_NOT_INSTALLED",
                 "请先把 GroupProof 的 GitHub App 安装到该仓库所在的账号，然后再绑定。",
-                {"install_url": self._install_url()} if self._settings.app_slug else None,
+                {"install_url": install_url} if install_url else None,
             )
         if response.status_code != 200:
             raise _unavailable()
         return int(response.json()["id"])
 
-    def _install_url(self) -> str:
-        return f"https://github.com/apps/{self._settings.app_slug}/installations/new"
+    def _install_url(self) -> str | None:
+        return github_install_url(self._settings.app_slug)
 
     def installation_token(self, installation_id: int) -> str:
         with self._token_lock:
