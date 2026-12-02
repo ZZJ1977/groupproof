@@ -107,7 +107,10 @@ function StructuredEvidenceDetails({
     parsed.implementation ||
     parsed.impact ||
     parsed.verification ||
-    parsed.originalCommit ||
+    parsed.judgmentBasis ||
+    parsed.linkedTaskText ||
+    parsed.originalCommitTitle ||
+    parsed.commitAuthor ||
     parsed.changedFiles.length > 0 ||
     parsed.otherLines.length > 0 ||
     criterionIds.length > 0,
@@ -119,7 +122,7 @@ function StructuredEvidenceDetails({
 
   return (
     <div className="space-y-2.5 text-xs leading-5 text-slate-700">
-      {(parsed.commitTag || parsed.originalCommit || url) && (
+      {(parsed.commitTag || parsed.originalCommitTitle || parsed.commitAuthor || url) && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200/80 bg-white px-3 py-2">
           {parsed.commitTag && (
             <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800">
@@ -127,8 +130,12 @@ function StructuredEvidenceDetails({
               {parsed.commitTag}
             </span>
           )}
-          {parsed.originalCommit && (
-            <span className="min-w-0 flex-1 text-slate-600">{parsed.originalCommit}</span>
+          {(parsed.originalCommitTitle || parsed.commitAuthor) && (
+            <span className="min-w-0 flex-1 text-slate-600">
+              {parsed.originalCommitTitle}
+              {parsed.originalCommitTitle && parsed.commitAuthor ? " · " : ""}
+              {parsed.commitAuthor && tr("提交人：{0}", { 0: parsed.commitAuthor })}
+            </span>
           )}
           {url && (
             <a
@@ -145,22 +152,36 @@ function StructuredEvidenceDetails({
 
       {parsed.implementation && (
         <div>
-          <span className="font-semibold text-slate-900">{tr("实现内容：")}</span>
+          <span className="font-semibold text-slate-900">{tr("实现内容：")}</span>{" "}
           <span>{parsed.implementation}</span>
         </div>
       )}
 
       {parsed.impact && (
         <div>
-          <span className="font-semibold text-slate-900">{tr("影响范围：")}</span>
+          <span className="font-semibold text-slate-900">{tr("影响范围：")}</span>{" "}
           <span>{parsed.impact}</span>
         </div>
       )}
 
       {parsed.verification && (
         <div>
-          <span className="font-semibold text-slate-900">{tr("验证说明：")}</span>
+          <span className="font-semibold text-slate-900">{tr("验证说明：")}</span>{" "}
           <span>{parsed.verification}</span>
+        </div>
+      )}
+
+      {parsed.judgmentBasis && (
+        <div>
+          <span className="font-semibold text-slate-900">{tr("判断依据：")}</span>{" "}
+          <span>{parsed.judgmentBasis}</span>
+        </div>
+      )}
+
+      {parsed.linkedTaskText && (
+        <div>
+          <span className="font-semibold text-slate-900">{tr("所属任务：")}</span>{" "}
+          <span>{parsed.linkedTaskText}</span>
         </div>
       )}
 
@@ -175,12 +196,17 @@ function StructuredEvidenceDetails({
       {parsed.changedFiles.length > 0 && (
         <div className="space-y-1">
           <div className="font-semibold text-slate-900">{tr("变动文件：")}</div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {parsed.changedFiles.map((filePath) => (
               <code key={filePath} className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-slate-700">
                 {filePath}
               </code>
             ))}
+            {parsed.changedFilesTotal && parsed.changedFilesTotal > parsed.changedFiles.length && (
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">
+                {tr("共 {0} 个文件", { 0: parsed.changedFilesTotal })}
+              </span>
+            )}
           </div>
         </div>
       )}

@@ -12,7 +12,7 @@ import hashlib
 import json
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -27,10 +27,29 @@ from app.modules.a.models import ActivitySummary, FeishuAttachment, FeishuMessag
 
 logger = logging.getLogger("groupproof.a.feishu_insights")
 
+SupportedLocale = Literal["zh-Hans", "zh-Hant", "en"]
+
 SOURCE_TYPE = "feishu_collab"
 PROMPT_VERSION = "feishu-collab-v1"
 MAX_MESSAGES_FOR_AI = 240
 _LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def normalize_locale(raw: str | None) -> SupportedLocale:
+    """规范化前端传入的语言标识，默认回退为 zh-Hans（向后兼容历史调用）。"""
+    token = (raw or "").strip().lower().replace("_", "-")
+    if token == "en" or token.startswith("en-"):
+        return "en"
+    if token in {"zh-hant", "zh-tw", "zh-hk", "zh-mo"} or token.startswith("zh-hant-"):
+        return "zh-Hant"
+    return "zh-Hans"
+
+
+def source_type_for_locale(locale: SupportedLocale) -> str:
+    """按语言隔离缓存键，默认 zh-Hans 复用历史 ``feishu_collab``，无需新增表迁移。"""
+    if locale == "zh-Hans":
+        return SOURCE_TYPE
+    return f"{SOURCE_TYPE}:{locale}"
 
 
 def _iso_utc(dt: datetime) -> str:
@@ -41,6 +60,8 @@ def _iso_utc(dt: datetime) -> str:
 def _sender_label_map(
     messages: list[FeishuMessage],
     known_names: dict[str, str] | None = None,
+    *,
+    locale: SupportedLocale = "zh-Hans",
 ) -> dict[str, str]:
     """优先用项目成员真实姓名标识 sender_open_id，未绑定者退回脱敏标签（群成员 A/B/C…）。"""
     resolved_known: dict[str, str] = {}
@@ -50,6 +71,7 @@ def _sender_label_map(
         if key and name and key not in resolved_known:
             resolved_known[key] = name
 
+    fallback_prefix = "Member" if locale == "en" else "群成員" if locale == "zh-Hant" else "群成员"
     mapping: dict[str, str] = {}
     fallback_idx = 0
     for msg in messages:
@@ -65,17 +87,22 @@ def _sender_label_map(
                 _LETTERS[fallback_idx] if fallback_idx < len(_LETTERS) else str(fallback_idx + 1)
             )
             fallback_idx += 1
-            mapping[key] = f"群成员 {suffix}"
+            mapping[key] = f"{fallback_prefix} {suffix}"
     return mapping
 
 
-def _label_for(msg: FeishuMessage, labels: dict[str, str]) -> str:
+def _label_for(
+    msg: FeishuMessage,
+    labels: dict[str, str],
+    *,
+    locale: SupportedLocale = "zh-Hans",
+) -> str:
     if msg.sender_type == "app":
-        return "群机器人"
+        return "Group Bot" if locale == "en" else "群機器人" if locale == "zh-Hant" else "群机器人"
     key = (msg.sender_open_id or "").strip()
     if key and key in labels:
         return labels[key]
-    return "飞书成员"
+    return "Feishu Member" if locale == "en" else "飛書成員" if locale == "zh-Hant" else "飞书成员"
 
 
 def _is_substantive(msg: FeishuMessage, attachments: list[FeishuAttachment]) -> bool:
@@ -91,22 +118,33 @@ def _is_substantive(msg: FeishuMessage, attachments: list[FeishuAttachment]) -> 
     return True
 
 
-def _message_text_for_ai(msg: FeishuMessage, attachments: list[FeishuAttachment]) -> str:
+def _message_text_for_ai(
+    msg: FeishuMessage,
+    attachments: list[FeishuAttachment],
+    *,
+    locale: SupportedLocale = "zh-Hans",
+) -> str:
     base = (msg.text or "").strip()
+    att_prefix = "Attachment" if locale == "en" else "附件"
     extras: list[str] = []
     for att in attachments:
         name = (att.name or "").strip()
         if name and name not in base:
-            extras.append(f"[附件:{att.kind}] {name}")
+            extras.append(f"[{att_prefix}:{att.kind}] {name}")
         elif not name and not base:
-            extras.append(f"[附件:{att.kind}]")
+            extras.append(f"[{att_prefix}:{att.kind}]")
     combined = " ".join(part for part in [base, *extras] if part).strip()
     if not combined:
         combined = f"[{msg.msg_type}]"
     return combined[:1100]
 
 
-def _load_project_context(session: Session, project_id: UUID) -> dict[str, Any]:
+def _load_project_context(
+    session: Session,
+    project_id: UUID,
+    *,
+    locale: SupportedLocale = "zh-Hans",
+) -> dict[str, Any]:
     project = session.get(Project, project_id)
     if project is None:
         raise ApiError(404, "PROJECT_NOT_FOUND", "项目不存在。")
@@ -139,7 +177,7 @@ def _load_project_context(session: Session, project_id: UUID) -> dict[str, Any]:
         if key and display_name and key not in known_names:
             known_names[key] = display_name
 
-    labels = _sender_label_map(all_messages, known_names=known_names)
+    labels = _sender_label_map(all_messages, known_names=known_names, locale=locale)
     substantive = [m for m in all_messages if _is_substantive(m, attachments_by_msg.get(m.id, []))]
     # 若群聊超过窗口上限，优先保留最新的有效对话记录
     selected = substantive[-MAX_MESSAGES_FOR_AI:]
@@ -162,6 +200,7 @@ def _load_project_context(session: Session, project_id: UUID) -> dict[str, Any]:
             project_id=project_id,
             project_name=project.name[:200],
             member_count=max(1, min(50, member_count)),
+            locale=locale,
             tasks=[
                 ai.CollabTaskBrief(code=code, title=t.title[:240], status=t.status[:32])
                 for code, t in numbered_tasks[:80]
@@ -170,9 +209,9 @@ def _load_project_context(session: Session, project_id: UUID) -> dict[str, Any]:
                 ai.CollabMessageBrief(
                     id=m.id,
                     occurred_at=_iso_utc(m.occurred_at),
-                    sender_label=_label_for(m, labels)[:80],
+                    sender_label=_label_for(m, labels, locale=locale)[:80],
                     msg_type=(m.msg_type or "text")[:40],
-                    text=_message_text_for_ai(m, attachments_by_msg.get(m.id, [])),
+                    text=_message_text_for_ai(m, attachments_by_msg.get(m.id, []), locale=locale),
                 )
                 for m in selected
             ],
@@ -185,6 +224,7 @@ def _load_project_context(session: Session, project_id: UUID) -> dict[str, Any]:
 
     return {
         "project": project,
+        "locale": locale,
         "all_messages": all_messages,
         "substantive": substantive,
         "selected": selected,
@@ -198,10 +238,16 @@ def _load_project_context(session: Session, project_id: UUID) -> dict[str, Any]:
     }
 
 
-def _hydrate_response(ctx: dict[str, Any], cached: ActivitySummary | None) -> dict[str, Any]:
+def _hydrate_response(
+    ctx: dict[str, Any],
+    cached: ActivitySummary | None,
+    *,
+    force_stale: bool = False,
+) -> dict[str, Any]:
     total_messages = len(ctx["all_messages"])
     analyzed_messages = len(ctx["selected"])
     current_hash = ctx["input_hash"]
+    locale: SupportedLocale = ctx.get("locale", "zh-Hans")
 
     base: dict[str, Any] = {
         "status": "empty" if analyzed_messages == 0 else "not_generated",
@@ -227,7 +273,7 @@ def _hydrate_response(ctx: dict[str, Any], cached: ActivitySummary | None) -> di
     base["needs_human_review"] = cached.needs_human_review
     base["error_code"] = cached.error_code
     base["generated_at"] = cached.generated_at
-    base["stale"] = bool(current_hash and cached.input_hash != current_hash)
+    base["stale"] = bool(force_stale or (current_hash and cached.input_hash != current_hash))
 
     result_json = cached.result_json if isinstance(cached.result_json, dict) else {}
     base["overview"] = result_json.get("overview")
@@ -277,9 +323,9 @@ def _hydrate_response(ctx: dict[str, Any], cached: ActivitySummary | None) -> di
                     "id": msg.id,
                     "chat_id": msg.chat_id,
                     "occurred_at": msg.occurred_at,
-                    "sender_label": _label_for(msg, labels),
+                    "sender_label": _label_for(msg, labels, locale=locale),
                     "msg_type": msg.msg_type,
-                    "text": msg.text or _message_text_for_ai(msg, atts),
+                    "text": msg.text or _message_text_for_ai(msg, atts, locale=locale),
                     "attachments": [
                         {
                             "id": a.id,
@@ -319,12 +365,14 @@ def _hydrate_response(ctx: dict[str, Any], cached: ActivitySummary | None) -> di
     return base
 
 
-def _latest_summary(session: Session, project_id: UUID) -> ActivitySummary | None:
+def _latest_summary(
+    session: Session, project_id: UUID, *, source_type: str = SOURCE_TYPE
+) -> ActivitySummary | None:
     return session.scalar(
         select(ActivitySummary)
         .where(
             ActivitySummary.project_id == project_id,
-            ActivitySummary.source_type == SOURCE_TYPE,
+            ActivitySummary.source_type == source_type,
             ActivitySummary.source_id == project_id,
             ActivitySummary.prompt_version == PROMPT_VERSION,
         )
@@ -333,12 +381,26 @@ def _latest_summary(session: Session, project_id: UUID) -> ActivitySummary | Non
     )
 
 
-def get_collaboration_insights(session: Session, actor: User, project_id: UUID) -> dict[str, Any]:
+def get_collaboration_insights(
+    session: Session,
+    actor: User,
+    project_id: UUID,
+    *,
+    locale: str | None = None,
+) -> dict[str, Any]:
     """读取项目最新缓存的飞书协作 AI 结论，并实时关联真实聊天消息详情。"""
     permissions.require_project_read(session, actor, project_id)
-    ctx = _load_project_context(session, project_id)
-    cached = _latest_summary(session, project_id)
-    return _hydrate_response(ctx, cached)
+    resolved_locale = normalize_locale(locale)
+    ctx = _load_project_context(session, project_id, locale=resolved_locale)
+    source_type = source_type_for_locale(resolved_locale)
+    cached = _latest_summary(session, project_id, source_type=source_type)
+    locale_fallback = False
+    if cached is None and source_type != SOURCE_TYPE:
+        # 请求的语言尚未单独生成时，先展示默认缓存并标记 stale=True，便于一键重跑生成对应语言版本
+        cached = _latest_summary(session, project_id, source_type=SOURCE_TYPE)
+        if cached is not None:
+            locale_fallback = True
+    return _hydrate_response(ctx, cached, force_stale=locale_fallback)
 
 
 def analyze_collaboration_insights(
@@ -347,11 +409,14 @@ def analyze_collaboration_insights(
     project_id: UUID,
     *,
     force: bool = False,
+    locale: str | None = None,
     provider: ai.AIProvider | None = None,
 ) -> dict[str, Any]:
     """用 AI 分析项目飞书群聊上下文，提炼分工确认、任务进展与决策结论并缓存。"""
     permissions.require_project_member(session, actor, project_id, write=True)
-    ctx = _load_project_context(session, project_id)
+    resolved_locale = normalize_locale(locale)
+    source_type = source_type_for_locale(resolved_locale)
+    ctx = _load_project_context(session, project_id, locale=resolved_locale)
     payload: ai.FeishuCollaborationInput | None = ctx["payload"]
     if payload is None:
         return _hydrate_response(ctx, None)
@@ -361,7 +426,7 @@ def analyze_collaboration_insights(
 
     exact = session.scalar(
         select(ActivitySummary).where(
-            ActivitySummary.source_type == SOURCE_TYPE,
+            ActivitySummary.source_type == source_type,
             ActivitySummary.source_id == project_id,
             ActivitySummary.source_revision == revision,
             ActivitySummary.prompt_version == PROMPT_VERSION,
@@ -376,7 +441,7 @@ def analyze_collaboration_insights(
         target = ActivitySummary(
             id=uuid4(),
             project_id=project_id,
-            source_type=SOURCE_TYPE,
+            source_type=source_type,
             source_id=project_id,
             source_revision=revision,
             prompt_version=PROMPT_VERSION,

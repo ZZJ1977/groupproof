@@ -248,9 +248,12 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
     staleTime: 30_000,
   });
   const feishuInsightsQuery = useQuery({
-    queryKey: ["a-feishu-collaboration-insights", userId, projectId],
+    queryKey: ["a-feishu-collaboration-insights", userId, projectId, locale],
     queryFn: ({ signal }) =>
-      projectRequest<FeishuCollaborationInsights>(`/api/v1/a/projects/${encodeURIComponent(projectId)}/feishu/insights`, { signal }),
+      projectRequest<FeishuCollaborationInsights>(
+        `/api/v1/a/projects/${encodeURIComponent(projectId)}/feishu/insights?locale=${encodeURIComponent(locale)}`,
+        { signal },
+      ),
     enabled: enabled && sourceType === "feishu" && Boolean(access?.actor.is_member),
     retry: false,
     staleTime: 15_000,
@@ -481,7 +484,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
     try {
       const result = await projectRequest<FeishuCollaborationInsights>(
         `/api/v1/a/projects/${encodeURIComponent(projectId)}/feishu/insights/analyze`,
-        { method: "POST", body: JSON.stringify({ force: true }) },
+        { method: "POST", body: JSON.stringify({ force: true, locale }) },
       );
       await feishuInsightsQuery.refetch();
       setFeishuTabOverride("insights");
@@ -1262,13 +1265,13 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                                               <div className="mt-1 space-y-1 rounded-lg bg-sky-50/50 px-2.5 py-2 text-xs text-slate-600">
                                                 {summary.implementation && (
                                                   <p>
-                                                    <strong className="font-semibold text-slate-800">{tr("实现内容：")}</strong>
+                                                    <strong className="font-semibold text-slate-800">{tr("实现内容：")}</strong>{" "}
                                                     {summary.implementation}
                                                   </p>
                                                 )}
                                                 {summary.impact && (
                                                   <p>
-                                                    <strong className="font-semibold text-slate-700">{tr("影响范围：")}</strong>
+                                                    <strong className="font-semibold text-slate-700">{tr("影响范围：")}</strong>{" "}
                                                     {summary.impact}
                                                   </p>
                                                 )}
@@ -1415,7 +1418,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
                             )}
                             {selectedSummary.impact && (
                               <p className="leading-5 text-slate-600">
-                                <strong className="font-semibold text-slate-800">{tr("影响范围：")}</strong>
+                                <strong className="font-semibold text-slate-800">{tr("影响范围：")}</strong>{" "}
                                 {selectedSummary.impact}
                               </p>
                             )}

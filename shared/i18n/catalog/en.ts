@@ -6072,6 +6072,10 @@ const catalog: Record<string, string> = {
  "暂无法读取机器人所在群列表，可点击「刷新群列表」重试，或直接手动填写下方群聊 ID。": "Unable to load the bot's chat list right now. Click \"Refresh Chat List\" to retry, or enter the chat ID manually below.",
  "暂未检测到机器人所在的新群聊。请先按下方指引将 GroupProof 机器人拉入目标群，再点击「刷新群列表」。": "No new chats with the bot detected yet. Follow the guide below to add the GroupProof bot to your group chat, then click \"Refresh Chat List\".",
  "如何获取飞书群 ID？": "How to get a Feishu Chat ID?",
- "收起获取指引": "Hide chat ID guide"
+ "收起获取指引": "Hide chat ID guide",
+ "群成员 {0}": "Member {0}",
+ "所属任务：": "Task:",
+ "提交人：{0}": "Author: {0}",
+ "共 {0} 个文件": "{0} files total"
 };
 export default catalog;

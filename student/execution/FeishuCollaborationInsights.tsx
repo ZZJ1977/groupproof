@@ -143,6 +143,14 @@ function formatRange(startedAt: string | null, endedAt: string | null): string {
   return formatDate(startedAt || endedAt || "");
 }
 
+function formatSenderLabel(label: string): string {
+  const memberMatch = label.match(/^(?:群成员|群成員|Member)\s+([A-Z0-9]+)$/);
+  if (memberMatch) return tr("群成员 {0}", { 0: memberMatch[1] });
+  if (/^(?:群机器人|群機器人|Group Bot)$/.test(label)) return tr("群机器人");
+  if (/^(?:飞书成员|飛書成員|Feishu Member)$/.test(label)) return tr("飞书成员");
+  return label;
+}
+
 function formatMessageTime(iso: string, localeTag: string): string {
   const dt = new Date(iso);
   if (Number.isNaN(dt.getTime())) return iso;
@@ -412,7 +420,7 @@ export function FeishuCollaborationInsightsPanel({
                 <p className="text-sm leading-6 text-slate-800">{selectedInsight.summary}</p>
                 {selectedInsight.judgment_basis && (
                   <div className="rounded-xl bg-slate-50 px-3 py-2 leading-5 text-slate-600">
-                    <strong className="font-semibold text-slate-700">{tr("判断依据：")}</strong>
+                    <strong className="font-semibold text-slate-700">{tr("判断依据：")}</strong>{" "}
                     {selectedInsight.judgment_basis}
                   </div>
                 )}
@@ -442,7 +450,7 @@ export function FeishuCollaborationInsightsPanel({
                         <span
                           className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${senderBadgeClass(msg.sender_label)}`}
                         >
-                          {msg.sender_label}
+                          {formatSenderLabel(msg.sender_label)}
                         </span>
                         <span className="text-xs text-slate-400">{formatMessageTime(msg.occurred_at, localeTag)}</span>
                       </div>
