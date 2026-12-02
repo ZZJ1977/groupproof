@@ -88,7 +88,7 @@ def _staff_course_predicate(actor: User):
 
 
 def _readable_projects(actor: User):
-    member = (
+    member_exists = (
         select(ProjectMember.id)
         .where(
             ProjectMember.project_id == Project.id,
@@ -96,8 +96,11 @@ def _readable_projects(actor: User):
             ProjectMember.left_at.is_(None),
         )
         .exists()
+    )
+    member = (
+        member_exists
         if actor.global_role == "student"
-        else false()
+        else (Project.course_id.is_(None) & member_exists)
     )
     valid_group = (
         select(ProjectGroup.id)

@@ -115,7 +115,7 @@ def get_project_access(
         if course
         else None
     )
-    member = user.global_role == "student" and membership is not None
+    member = membership is not None and (user.global_role == "student" or project.course_id is None)
     teacher = (
         user.global_role == "teacher"
         and course is not None
@@ -266,11 +266,11 @@ def execution_permissions(
     active_course_staff: bool,
     email_verified: bool,
     temporary_read: bool = False,
+    personal_project: bool = False,
 ) -> ExecutionPermissions:
     if user.status != "active":
         raise ApiError(403, "ACCOUNT_INACTIVE", "The account is not active.")
-    student = user.global_role == "student"
-    member = student and active_member
+    member = active_member and (user.global_role == "student" or personal_project)
     return ExecutionPermissions(
         member=member,
         responsible=member and responsible,
