@@ -390,6 +390,7 @@ def get_collaboration_insights(
 ) -> dict[str, Any]:
     """读取项目最新缓存的飞书协作 AI 结论，并实时关联真实聊天消息详情。"""
     permissions.require_project_read(session, actor, project_id)
+    include_raw_messages = permissions.is_project_member(session, actor, project_id)
     resolved_locale = normalize_locale(locale)
     ctx = _load_project_context(session, project_id, locale=resolved_locale)
     source_type = source_type_for_locale(resolved_locale)
@@ -400,7 +401,13 @@ def get_collaboration_insights(
         cached = _latest_summary(session, project_id, source_type=SOURCE_TYPE)
         if cached is not None:
             locale_fallback = True
-    return _hydrate_response(ctx, cached, force_stale=locale_fallback)
+    response = _hydrate_response(ctx, cached, force_stale=locale_fallback)
+    if not include_raw_messages:
+        # Privacy isolation: course teachers/TAs only see structured insights & counts,
+        # never raw Feishu chat message bodies or raw attachment rows.
+        for item in response.get("items") or []:
+            item["messages"] = []
+    return response
 
 
 def analyze_collaboration_insights(

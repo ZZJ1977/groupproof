@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import io
+import re
 import secrets
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -10,7 +13,7 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
-from app.auth.models import SchoolEmailBinding
+from app.auth.models import SchoolEmailBinding, VerifiedGithubIdentity
 from app.db.models import (
     Course,
     CourseMember,
@@ -18,11 +21,24 @@ from app.db.models import (
     GroupMember,
     Project,
     ProjectGroup,
+    Task,
+    TaskAssignee,
     User,
 )
-from app.modules.a import permissions
+from app.modules.a import ai, permissions
 from app.modules.a.audit import record_audit
+from app.modules.a.github_activity import (
+    _is_excluded_bot_author,
+    _load_project_member_directory,
+    _row_actor_account_id,
+)
 from app.modules.a.inbox import notify
+from app.modules.a.models import (
+    ActivitySummary,
+    AuditEvent,
+    FeishuChatLink,
+    GithubActivity,
+)
 from app.modules.b import groups_service, membership_service
 from app.modules.b.common import now, require_reason, require_version
 from app.modules.b.courses_service import join_mode, whitelist_enabled
@@ -49,13 +65,22 @@ from app.modules.b.teacher_classes_schemas import (
     ClassDetailDTO,
     ClassSettingsDTO,
     ClassTab,
+    CodeSummaryDTO,
     CreateClass,
     DeleteClassResultDTO,
     DeleteGroupResultDTO,
     DeleteWhitelistEntryResultDTO,
     EndClass,
+    FeishuSummaryDTO,
+    GroupImportErrorDTO,
+    GroupImportRequest,
+    GroupImportResultDTO,
+    GroupImportSkipDTO,
+    GroupImportSummaryDTO,
     GroupProgressDTO,
     GroupRefDTO,
+    ImportedGroupSummaryDTO,
+    ImportedStudentAssignmentDTO,
     MilestoneRefDTO,
     PlazaDTO,
     PlazaGroupDTO,
@@ -68,12 +93,22 @@ from app.modules.b.teacher_classes_schemas import (
     RosterFilter,
     RosterStudentDTO,
     RotateInvite,
+    SendClassNotificationRequest,
+    SendClassNotificationResultDTO,
+    SentClassNotificationItemDTO,
+    SentClassNotificationsDTO,
     SetLeader,
+    TaskStatusCountsDTO,
     TeacherClassPageDTO,
     TeacherClassSummaryDTO,
     TeacherCreateGroup,
+    TeacherGroupAnalyticsDTO,
     TeacherGroupDetailDTO,
     TeacherGroupMemberDTO,
+    TeacherGroupReportPreviewDTO,
+    TeacherMemberAnalyticsDTO,
+    TeacherReportReviewDTO,
+    TeacherReportSectionDTO,
     UpdateSettings,
     WhitelistEntryDTO,
     WhitelistEntryInput,
@@ -1454,8 +1489,410 @@ def set_leader(
     return _plaza_group_dto(session, course, group)[0]
 
 
+def _build_teacher_group_analytics(
+    session: Session,
+    project: Project,
+    members: list[TeacherGroupMemberDTO],
+    *,
+    locale: str | None = None,
+) -> TeacherGroupAnalyticsDTO:
+    """Build privacy-safe 5-dimension visual analytics for teacher group detail.
+
+    Strictly NEVER queries or exposes raw Feishu message bodies or private discussion text.
+    """
+    from app.modules.c.models import Evidence
+    from app.modules.d.contribution import _is_merge_commit, _non_negative_int
+    from app.modules.d.models import ContributionItem, ContributionSnapshot
+
+    loc = ai.normalize_locale(locale)
+    member_ids = [m.id for m in members]
+    member_id_set = set(member_ids)
+
+    # 1. Task status breakdown & per-member task stats
+    task_rows = session.scalars(select(Task).where(Task.project_id == project.id)).all()
+    task_status_by_id: dict[UUID, str] = {}
+    counts = {
+        "completed": 0,
+        "pending_verification": 0,
+        "in_progress": 0,
+        "pending_submission": 0,
+        "not_started": 0,
+    }
+    for t in task_rows:
+        st = t.status or "not_started"
+        task_status_by_id[t.id] = st
+        if st in counts:
+            counts[st] += 1
+        elif st == "done":
+            counts["completed"] += 1
+        else:
+            counts["not_started"] += 1
+    task_status_counts = TaskStatusCountsDTO(
+        completed=counts["completed"],
+        pending_verification=counts["pending_verification"],
+        in_progress=counts["in_progress"],
+        pending_submission=counts["pending_submission"],
+        not_started=counts["not_started"],
+        total=len(task_rows),
+    )
+
+    assigned_tasks_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    completed_tasks_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    if task_status_by_id:
+        for tid, uid in session.execute(
+            select(TaskAssignee.task_id, TaskAssignee.user_id).where(
+                TaskAssignee.task_id.in_(list(task_status_by_id.keys()))
+            )
+        ).all():
+            if uid in member_id_set:
+                assigned_tasks_by_uid[uid] = assigned_tasks_by_uid.get(uid, 0) + 1
+                if task_status_by_id.get(tid) in {"completed", "done"}:
+                    completed_tasks_by_uid[uid] = completed_tasks_by_uid.get(uid, 0) + 1
+
+    # 2. Formal evidence count per member
+    formal_ev_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    for ev_author, ev_cnt in session.execute(
+        select(Evidence.author_id, func.count(Evidence.id))
+        .where(Evidence.project_id == project.id, Evidence.status == "formal")
+        .group_by(Evidence.author_id)
+    ).all():
+        if ev_author in member_id_set:
+            formal_ev_by_uid[ev_author] = int(ev_cnt)
+
+    # 3. GitHub code summary & per-member attribution
+    directory = _load_project_member_directory(session, project.id, active_only=False)
+    verified_by_account_id: dict[int, UUID] = {}
+    if member_ids:
+        for gh_uid, uid in session.execute(
+            select(VerifiedGithubIdentity.github_user_id, VerifiedGithubIdentity.user_id).where(
+                VerifiedGithubIdentity.user_id.in_(member_ids)
+            )
+        ).all():
+            verified_by_account_id[int(gh_uid)] = uid
+
+    def _resolve_gh_uid(row: GithubActivity) -> UUID | None:
+        account_id = _row_actor_account_id(row)
+        if account_id is not None and account_id in verified_by_account_id:
+            return verified_by_account_id[account_id]
+        if row.author_user_id is not None and row.author_user_id in member_id_set:
+            return row.author_user_id
+        resolved = directory.resolve_member_uid(
+            None,
+            (row.author_login or "").strip() or None,
+            (row.author_name or "").strip(),
+            (row.author_email or "").strip().lower(),
+            actor_account_id=account_id,
+        )
+        return resolved if resolved in member_id_set else None
+
+    total_commits = total_prs = merged_prs = 0
+    total_additions = total_deletions = 0
+    ci_runs = ci_passed = 0
+    commits_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    prs_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    adds_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    dels_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+
+    gh_rows = session.scalars(
+        select(GithubActivity).where(
+            GithubActivity.project_id == project.id,
+            GithubActivity.deleted.is_(False),
+        )
+    ).all()
+    for row in gh_rows:
+        if row.kind == "commit":
+            if _is_excluded_bot_author(row.author_login, row.author_name, row.author_email):
+                continue
+            if _is_merge_commit(row):
+                continue
+            total_commits += 1
+            detail = row.detail if isinstance(row.detail, dict) else {}
+            stats = detail.get("stats") if isinstance(detail.get("stats"), dict) else {}
+            adds = (
+                _non_negative_int(detail.get("additions"))
+                or _non_negative_int(stats.get("additions"))
+                or 0
+            )
+            dels = (
+                _non_negative_int(detail.get("deletions"))
+                or _non_negative_int(stats.get("deletions"))
+                or 0
+            )
+            if adds == 0 and dels == 0 and isinstance(detail.get("files"), list):
+                for f in detail["files"]:
+                    if isinstance(f, dict):
+                        adds += _non_negative_int(f.get("additions")) or 0
+                        dels += _non_negative_int(f.get("deletions")) or 0
+            total_additions += adds
+            total_deletions += dels
+            uid = _resolve_gh_uid(row)
+            if uid is not None:
+                commits_by_uid[uid] += 1
+                adds_by_uid[uid] += adds
+                dels_by_uid[uid] += dels
+        elif row.kind == "pull_request":
+            total_prs += 1
+            if (row.state or "").lower() == "merged":
+                merged_prs += 1
+            uid = _resolve_gh_uid(row)
+            if uid is not None:
+                prs_by_uid[uid] += 1
+        elif row.kind == "ci_run":
+            ci_runs += 1
+            if (row.state or "").lower() in {"success", "completed", "passed"}:
+                ci_passed += 1
+
+    code_summary = CodeSummaryDTO(
+        total_commits=total_commits,
+        total_prs=total_prs,
+        merged_prs=merged_prs,
+        total_additions=total_additions,
+        total_deletions=total_deletions,
+        net_lines=total_additions - total_deletions,
+        ci_runs=ci_runs,
+        ci_passed=ci_passed,
+    )
+
+    # 4. Feishu AI insight category counts ONLY (privacy-safe: NEVER reads FeishuMessage)
+    linked_chats_count = int(
+        session.scalar(
+            select(func.count(FeishuChatLink.id)).where(FeishuChatLink.project_id == project.id)
+        )
+        or 0
+    )
+    preferred_st = "feishu_collab" if loc == "zh-Hans" else f"feishu_collab:{loc}"
+    source_types = (
+        (preferred_st, "feishu_collab") if preferred_st != "feishu_collab" else ("feishu_collab",)
+    )
+    insight_rows = session.scalars(
+        select(ActivitySummary)
+        .where(
+            ActivitySummary.project_id == project.id,
+            ActivitySummary.source_type.in_(source_types),
+            ActivitySummary.status.in_(("ready", "succeeded")),
+        )
+        .order_by(ActivitySummary.generated_at.desc(), ActivitySummary.updated_at.desc())
+    ).all()
+    chosen_insight = next((r for r in insight_rows if r.source_type == preferred_st), None) or (
+        insight_rows[0] if insight_rows else None
+    )
+    category_counts: dict[str, int] = {}
+    insight_mentions_by_uid: dict[UUID, int] = {uid: 0 for uid in member_ids}
+    total_insights = 0
+    if chosen_insight is not None and isinstance(chosen_insight.result_json, dict):
+        raw_items = chosen_insight.result_json.get("items")
+        if isinstance(raw_items, list):
+            total_insights = len(raw_items)
+            member_names = {
+                m.id: (m.name or "").strip().lower() for m in members if (m.name or "").strip()
+            }
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    continue
+                cat = str(item.get("category") or "decision")
+                category_counts[cat] = category_counts.get(cat, 0) + 1
+                haystack = " ".join(
+                    str(item.get(k) or "") for k in ("title", "summary", "judgment_basis")
+                ).lower()
+                if haystack:
+                    for uid, mname in member_names.items():
+                        if mname and mname in haystack:
+                            insight_mentions_by_uid[uid] += 1
+
+    feishu_summary = FeishuSummaryDTO(
+        linked_chats_count=linked_chats_count,
+        total_insights=total_insights,
+        category_counts=category_counts,
+    )
+
+    # 5. Formal contribution snapshot (prefer frozen, fall back to latest draft)
+    snap = session.scalar(
+        select(ContributionSnapshot)
+        .where(
+            ContributionSnapshot.project_id == project.id,
+            ContributionSnapshot.status == "frozen",
+        )
+        .order_by(ContributionSnapshot.version_no.desc())
+        .limit(1)
+    )
+    if snap is None:
+        snap = session.scalar(
+            select(ContributionSnapshot)
+            .where(
+                ContributionSnapshot.project_id == project.id,
+                ContributionSnapshot.status == "draft",
+            )
+            .order_by(ContributionSnapshot.version_no.desc())
+            .limit(1)
+        )
+    formal_share_by_uid: dict[UUID, float] = {}
+    task_credit_by_uid: dict[UUID, float] = {}
+    contrib_status: str = "none"
+    contrib_version: int | None = None
+    if snap is not None:
+        contrib_status = snap.status if snap.status in {"draft", "frozen"} else "draft"
+        contrib_version = snap.version_no
+        for ci in session.scalars(
+            select(ContributionItem).where(ContributionItem.snapshot_id == snap.id)
+        ).all():
+            formal_share_by_uid[ci.user_id] = round(float(ci.share), 2)
+            task_credit_by_uid[ci.user_id] = round(float(ci.task_credit), 2)
+
+    # Composite activity score across the 5 dimensions
+    raw_scores: dict[UUID, float] = {}
+    for m in members:
+        uid = m.id
+        score = (
+            completed_tasks_by_uid.get(uid, 0) * 4.0
+            + formal_ev_by_uid.get(uid, 0) * 2.0
+            + commits_by_uid.get(uid, 0) * 1.0
+            + prs_by_uid.get(uid, 0) * 3.0
+            + insight_mentions_by_uid.get(uid, 0) * 1.5
+        )
+        raw_scores[uid] = score
+    total_score = sum(raw_scores.values())
+
+    member_analytics: list[TeacherMemberAnalyticsDTO] = []
+    for m in members:
+        uid = m.id
+        adds = adds_by_uid.get(uid, 0)
+        dels = dels_by_uid.get(uid, 0)
+        act_share = round((raw_scores[uid] * 100.0) / total_score, 1) if total_score > 0 else 0.0
+        member_analytics.append(
+            TeacherMemberAnalyticsDTO(
+                user_id=uid,
+                name=m.name or m.student_number or m.email or str(uid)[:8],
+                role=m.role,
+                formal_share=formal_share_by_uid.get(uid, 0.0),
+                task_credit=task_credit_by_uid.get(uid, 0.0),
+                assigned_tasks=assigned_tasks_by_uid.get(uid, 0),
+                completed_tasks=completed_tasks_by_uid.get(uid, 0),
+                formal_evidence_count=formal_ev_by_uid.get(uid, 0),
+                commits=commits_by_uid.get(uid, 0),
+                pull_requests=prs_by_uid.get(uid, 0),
+                additions=adds,
+                deletions=dels,
+                net_lines=adds - dels,
+                feishu_insight_mentions=insight_mentions_by_uid.get(uid, 0),
+                activity_share=act_share,
+            )
+        )
+
+    return TeacherGroupAnalyticsDTO(
+        task_status_counts=task_status_counts,
+        code_summary=code_summary,
+        feishu_summary=feishu_summary,
+        contribution_status=contrib_status,  # type: ignore[arg-type]
+        contribution_version=contrib_version,
+        members=member_analytics,
+    )
+
+
+def _build_teacher_report_preview(
+    session: Session,
+    project: Project,
+    *,
+    locale: str | None = None,
+) -> TeacherGroupReportPreviewDTO | None:
+    """Return latest 7-chapter report preview & download links for teacher review."""
+    from app.modules.d import reporting
+    from app.modules.d.models import Report, ReportReview, ReportSnapshot
+
+    report = session.scalar(select(Report).where(Report.project_id == project.id))
+    if report is None:
+        return None
+    snapshots = list(
+        session.scalars(
+            select(ReportSnapshot)
+            .where(ReportSnapshot.report_id == report.id)
+            .order_by(ReportSnapshot.version_no.desc())
+        ).all()
+    )
+    snap = next((s for s in snapshots if s.status in {"generated", "finalized"}), None) or (
+        snapshots[0] if snapshots else None
+    )
+
+    reviews_rows = list(
+        session.scalars(
+            select(ReportReview)
+            .where(ReportReview.report_id == report.id)
+            .order_by(ReportReview.created_at.desc())
+        ).all()
+    )
+    actor_ids = {r.actor_id for r in reviews_rows if r.actor_id is not None}
+    actor_names = (
+        {u.id: u.name for u in session.scalars(select(User).where(User.id.in_(actor_ids))).all()}
+        if actor_ids
+        else {}
+    )
+    submitted_at = next((r.created_at for r in reviews_rows if r.action == "submitted"), None)
+
+    raw_data = snap.data_snapshot if snap and isinstance(snap.data_snapshot, dict) else {}
+    meta = raw_data.get("meta") if isinstance(raw_data.get("meta"), dict) else {}
+    snap_locale = ai.normalize_locale(locale or meta.get("locale"))
+    raw_sections = raw_data.get("sections") if isinstance(raw_data.get("sections"), dict) else {}
+
+    ordered_keys = [
+        k
+        for k in reporting.CHAPTER_ORDER
+        if isinstance(raw_sections.get(k), str) and raw_sections[k].strip()
+    ]
+    for extra_key in raw_sections:
+        if (
+            extra_key not in ordered_keys
+            and isinstance(raw_sections[extra_key], str)
+            and raw_sections[extra_key].strip()
+        ):
+            ordered_keys.append(extra_key)
+
+    sections = [
+        TeacherReportSectionDTO(
+            key=key,
+            title=reporting._section_label(key, snap_locale),
+            content=str(raw_sections[key]),
+        )
+        for key in ordered_keys
+    ]
+
+    can_download = snap is not None and snap.status in {"generated", "finalized"}
+    return TeacherGroupReportPreviewDTO(
+        report_id=report.id,
+        project_id=project.id,
+        status=report.status,
+        version=snap.version_no if snap else None,
+        locale=snap_locale,
+        submitted_at=submitted_at,
+        finalized_at=snap.finalized_at if snap else None,
+        updated_at=report.updated_at,
+        chapter_order=ordered_keys,
+        sections=sections,
+        markdown_download_url=(
+            f"/api/v1/projects/{project.id}/reports/versions/{snap.version_no}/markdown"
+            if can_download and snap is not None
+            else None
+        ),
+        export_request_url=(
+            f"/api/v1/projects/{project.id}/reports/exports" if can_download else None
+        ),
+        reviews=[
+            TeacherReportReviewDTO(
+                action=r.action,
+                reason=r.reason,
+                actor_name=actor_names.get(r.actor_id),
+                created_at=r.created_at,
+            )
+            for r in reviews_rows
+        ],
+    )
+
+
 def group_detail(
-    session: Session, user: User, course_id: UUID, group_id: UUID
+    session: Session,
+    user: User,
+    course_id: UUID,
+    group_id: UUID,
+    *,
+    locale: str | None = None,
 ) -> TeacherGroupDetailDTO:
     course = _course(session, course_id)
     permissions.require_course_staff(session, user, course_id)
@@ -1489,11 +1926,23 @@ def group_detail(
             )
         )
     members.sort(key=lambda m: (0 if m.role == "leader" else 1, (m.name or "").lower(), str(m.id)))
+    analytics = (
+        _build_teacher_group_analytics(session, active_project, members, locale=locale)
+        if active_project is not None
+        else None
+    )
+    report_preview = (
+        _build_teacher_report_preview(session, active_project, locale=locale)
+        if active_project is not None
+        else None
+    )
     return TeacherGroupDetailDTO(
         group=plaza_dto,
         members=members,
         milestones=briefs,
         member_changes_href=f"/teacher/courses/{course_id}/member-changes",
+        analytics=analytics,
+        report_preview=report_preview,
     )
 
 
@@ -1838,3 +2287,679 @@ def delete_class(
         request=request,
     )
     return DeleteClassResultDTO(deleted=True, course_id=course_id)
+
+
+# ---------------------------------------------------------------- Auto-group import from table
+
+_GROUP_HEADER_TOKENS = frozenset(
+    {
+        "group",
+        "group_name",
+        "groupname",
+        "team",
+        "team_name",
+        "teamname",
+        "组名",
+        "小组",
+        "小组名",
+        "小组名称",
+        "队伍",
+        "队伍名",
+        "队伍名称",
+        "組名",
+        "小組",
+        "小組名稱",
+        "隊伍",
+        "隊伍名稱",
+    }
+)
+_STUDENT_HEADER_TOKENS = frozenset(
+    {
+        "student",
+        "student_id",
+        "student_no",
+        "student_number",
+        "identifier",
+        "member",
+        "members",
+        "member1",
+        "email",
+        "name",
+        "学号",
+        "成员",
+        "成员1",
+        "姓名",
+        "邮箱",
+        "组员",
+        "學號",
+        "成員",
+        "成員1",
+        "組員",
+    }
+)
+_LEADER_ROLE_TOKENS = frozenset({"leader", "captain", "lead", "组长", "队长", "組長", "隊長"})
+_MEMBER_ROLE_TOKENS = frozenset({"member", "student", "成员", "组员", "成員", "組員"})
+_ALL_ROLE_TOKENS = _LEADER_ROLE_TOKENS | _MEMBER_ROLE_TOKENS
+_INLINE_LEADER_RE = re.compile(
+    r"(?:\s*[\(\[（【]\s*(?:leader|captain|lead|组长|队长|組長|隊長)\s*[\)\]）】]\s*)$",
+    re.IGNORECASE,
+)
+
+
+def _strip_leader_marker(token: str) -> tuple[str, bool]:
+    cleaned = token.strip()
+    is_leader = False
+    if cleaned.startswith("*"):
+        is_leader = True
+        cleaned = cleaned[1:].strip()
+    if _INLINE_LEADER_RE.search(cleaned):
+        is_leader = True
+        cleaned = _INLINE_LEADER_RE.sub("", cleaned).strip()
+    return cleaned, is_leader
+
+
+def _split_import_line(line: str) -> list[str]:
+    stripped = line.strip()
+    if not stripped:
+        return []
+    # Support "GroupName: Member1, Member2" or "GroupName：Member1、Member2"
+    if (
+        "," not in stripped and "\t" not in stripped and ";" not in stripped and "|" not in stripped
+    ) and (":" in stripped or "：" in stripped):
+        sep = "：" if "：" in stripped else ":"
+        head, rest = stripped.split(sep, 1)
+        members = [p.strip() for p in re.split(r"[、，,;/]+", rest.strip()) if p.strip()]
+        return [head.strip(), *members]
+
+    if "\t" in stripped:
+        raw_cells = next(csv.reader(io.StringIO(stripped), delimiter="\t"))
+    elif "|" in stripped and "," not in stripped:
+        raw_cells = [c.strip() for c in stripped.strip("|").split("|")]
+    elif ";" in stripped and "," not in stripped:
+        raw_cells = next(csv.reader(io.StringIO(stripped), delimiter=";"))
+    else:
+        normalized = stripped.replace("，", ",")
+        raw_cells = next(csv.reader(io.StringIO(normalized), delimiter=","))
+    return [c.strip() for c in raw_cells if c.strip()]
+
+
+def _parse_group_import_rows(
+    raw_text: str,
+) -> tuple[list[tuple[int, str, str, bool]], list[tuple[int, str, str]]]:
+    """Parse CSV/TSV/WeChat table text into (entries, invalid_rows).
+
+    Each entry is ``(line_no, group_name, student_identifier, explicit_leader)``.
+    """
+    text = raw_text.lstrip("\ufeff")
+    entries: list[tuple[int, str, str, bool]] = []
+    invalid_rows: list[tuple[int, str, str]] = []
+    saw_data = False
+
+    for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        cells = _split_import_line(stripped)
+        if not cells:
+            continue
+        if not saw_data and len(cells) >= 2:
+            c0 = cells[0].strip().lower()
+            c1 = cells[1].strip().lower()
+            if c0 in _GROUP_HEADER_TOKENS and (
+                c1 in _STUDENT_HEADER_TOKENS or c1.startswith("member") or c1.startswith("student")
+            ):
+                saw_data = True
+                continue
+        saw_data = True
+
+        group_name = cells[0].strip()
+        if len(cells) < 2 or not group_name:
+            invalid_rows.append((line_no, group_name, stripped[:120]))
+            continue
+
+        if len(cells) == 2:
+            sub_tokens = [t.strip() for t in re.split(r"[、]+", cells[1]) if t.strip()]
+            for tok in sub_tokens:
+                ident, is_lead = _strip_leader_marker(tok)
+                if ident:
+                    entries.append((line_no, group_name, ident, is_lead))
+        elif len(cells) == 3 and cells[2].strip().lower() in _ALL_ROLE_TOKENS:
+            ident, marker_lead = _strip_leader_marker(cells[1])
+            role_lead = cells[2].strip().lower() in _LEADER_ROLE_TOKENS
+            if ident:
+                entries.append((line_no, group_name, ident, marker_lead or role_lead))
+        else:
+            # Wide format: group_name, member1, member2, ...
+            for raw_cell in cells[1:]:
+                for tok in re.split(r"[、]+", raw_cell):
+                    ident, is_lead = _strip_leader_marker(tok)
+                    if ident:
+                        entries.append((line_no, group_name, ident, is_lead))
+
+    return entries, invalid_rows
+
+
+def _import_msg(locale: str, zh_hans: str, zh_hant: str, en: str) -> str:
+    if locale == "en":
+        return en
+    if locale == "zh-Hant":
+        return zh_hant
+    return zh_hans
+
+
+def import_groups(
+    session: Session,
+    user: User,
+    course_id: UUID,
+    command: GroupImportRequest,
+    request=None,
+) -> GroupImportResultDTO:
+    """Parse grouping table text, create missing teams, assign matched students, and set leaders."""
+    course = _course(session, course_id, lock=True)
+    require_staff_permission(session, user, course_id, "manage_groups")
+    _require_active_course(course)
+    loc = ai.normalize_locale(command.locale)
+
+    entries, invalid_rows = _parse_group_import_rows(command.raw_text)
+    errors: list[GroupImportErrorDTO] = []
+    skipped: list[GroupImportSkipDTO] = []
+    assigned_students: list[ImportedStudentAssignmentDTO] = []
+
+    for line_no, gname, raw_snippet in invalid_rows:
+        errors.append(
+            GroupImportErrorDTO(
+                line=line_no,
+                group_name=gname,
+                identifier=raw_snippet,
+                code="INVALID_ROW",
+                message=_import_msg(
+                    loc,
+                    "该行缺少队伍名称或学生标识，已忽略。",
+                    "該行缺少隊伍名稱或學生標識，已忽略。",
+                    "Row is missing a team name or student identifier.",
+                ),
+            )
+        )
+
+    # Load all active course students + verified school emails for matching
+    student_rows = _active_course_students(session, course_id)
+    active_users = [u for _, u in student_rows if u.status == "active"]
+    active_uids = [u.id for u in active_users]
+    school_emails_by_uid: dict[UUID, list[str]] = {}
+    if active_uids:
+        for uid, semail in session.execute(
+            select(SchoolEmailBinding.user_id, SchoolEmailBinding.school_email).where(
+                SchoolEmailBinding.user_id.in_(active_uids),
+                SchoolEmailBinding.verified_at.is_not(None),
+            )
+        ).all():
+            if semail:
+                school_emails_by_uid.setdefault(uid, []).append(semail.strip().lower())
+
+    by_student_id: dict[str, list[User]] = {}
+    by_email: dict[str, list[User]] = {}
+    by_name: dict[str, list[User]] = {}
+    for stu in active_users:
+        if stu.student_id and stu.student_id.strip():
+            by_student_id.setdefault(stu.student_id.strip().lower(), []).append(stu)
+        if stu.email and stu.email.strip():
+            by_email.setdefault(stu.email.strip().lower(), []).append(stu)
+        for semail in school_emails_by_uid.get(stu.id, []):
+            by_email.setdefault(semail, []).append(stu)
+        if stu.name and stu.name.strip():
+            by_name.setdefault(stu.name.strip().lower(), []).append(stu)
+
+    def _resolve_student(identifier: str) -> tuple[User | None, str | None]:
+        key = identifier.strip().lower()
+        for bucket in (by_student_id, by_email, by_name):
+            matches = bucket.get(key)
+            if matches:
+                unique = {u.id: u for u in matches}
+                if len(unique) == 1:
+                    return next(iter(unique.values())), None
+                return None, "AMBIGUOUS_STUDENT"
+        return None, "STUDENT_NOT_FOUND"
+
+    # Load existing groups and current student->group memberships
+    existing_groups = list(
+        session.scalars(
+            select(ProjectGroup)
+            .where(ProjectGroup.course_id == course_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).all()
+    )
+    groups_by_key: dict[str, ProjectGroup] = {g.name.strip().lower(): g for g in existing_groups}
+    member_count_by_group: dict[UUID, int] = {
+        g.id: groups_service._member_count(session, g.id) for g in existing_groups
+    }
+    current_group_by_student: dict[UUID, UUID] = {}
+    if existing_groups:
+        for gid, uid in session.execute(
+            select(GroupMember.group_id, GroupMember.user_id).where(
+                GroupMember.group_id.in_([g.id for g in existing_groups]),
+                GroupMember.left_at.is_(None),
+            )
+        ).all():
+            current_group_by_student[uid] = gid
+
+    created_group_ids: list[UUID] = []
+    seen_students_in_payload: set[UUID] = set()
+    explicit_leader_by_group: dict[UUID, UUID] = {}
+    first_assigned_by_group: dict[UUID, UUID] = {}
+    touched_groups: set[UUID] = set()
+
+    for line_no, raw_gname, identifier, explicit_leader in entries:
+        gname = raw_gname.strip()[:160]
+        if not gname:
+            errors.append(
+                GroupImportErrorDTO(
+                    line=line_no,
+                    group_name=raw_gname,
+                    identifier=identifier,
+                    code="INVALID_ROW",
+                    message=_import_msg(
+                        loc,
+                        "队伍名称不能为空。",
+                        "隊伍名稱不能為空。",
+                        "Team name must not be empty.",
+                    ),
+                )
+            )
+            continue
+
+        student, err_code = _resolve_student(identifier)
+        if student is None:
+            errors.append(
+                GroupImportErrorDTO(
+                    line=line_no,
+                    group_name=gname,
+                    identifier=identifier,
+                    code=err_code or "STUDENT_NOT_FOUND",
+                    message=(
+                        _import_msg(
+                            loc,
+                            f"班级内存在多名同名学生「{identifier}」，请改用学号或邮箱匹配。",
+                            f"班級內存在多名同名學生「{identifier}」，請改用學號或信箱比對。",
+                            f"Multiple students match '{identifier}'; use student ID or email.",
+                        )
+                        if err_code == "AMBIGUOUS_STUDENT"
+                        else _import_msg(
+                            loc,
+                            f"未在本班级在读学生中找到「{identifier}」。",
+                            f"未在本班級在讀學生中找到「{identifier}」。",
+                            f"Active student '{identifier}' was not found in this course.",
+                        )
+                    ),
+                )
+            )
+            continue
+
+        if student.id in seen_students_in_payload:
+            skipped.append(
+                GroupImportSkipDTO(
+                    line=line_no,
+                    group_name=gname,
+                    identifier=identifier,
+                    reason="duplicate_in_input",
+                )
+            )
+            continue
+        seen_students_in_payload.add(student.id)
+
+        gkey = gname.lower()
+        group = groups_by_key.get(gkey)
+        if group is None:
+            group = ProjectGroup(
+                course_id=course_id,
+                leader_id=None,
+                name=gname,
+                direction=None,
+            )
+            session.add(group)
+            session.flush()
+            groups_by_key[gkey] = group
+            member_count_by_group[group.id] = 0
+            created_group_ids.append(group.id)
+
+        existing_gid = current_group_by_student.get(student.id)
+        if existing_gid is not None:
+            if existing_gid == group.id:
+                if explicit_leader and not group.roster_frozen:
+                    explicit_leader_by_group[group.id] = student.id
+                skipped.append(
+                    GroupImportSkipDTO(
+                        line=line_no,
+                        group_name=group.name,
+                        identifier=identifier,
+                        reason="already_in_group",
+                    )
+                )
+            else:
+                skipped.append(
+                    GroupImportSkipDTO(
+                        line=line_no,
+                        group_name=group.name,
+                        identifier=identifier,
+                        reason="already_in_other_group",
+                    )
+                )
+            continue
+
+        if group.roster_frozen:
+            errors.append(
+                GroupImportErrorDTO(
+                    line=line_no,
+                    group_name=group.name,
+                    identifier=identifier,
+                    code="ROSTER_FROZEN",
+                    message=_import_msg(
+                        loc,
+                        f"队伍「{group.name}」名单已冻结，无法分配新成员。",
+                        f"隊伍「{group.name}」名單已凍結，無法分配新成員。",
+                        f"Team '{group.name}' roster is frozen and cannot accept new members.",
+                    ),
+                )
+            )
+            continue
+
+        if member_count_by_group.get(group.id, 0) >= course.max_group_size:
+            errors.append(
+                GroupImportErrorDTO(
+                    line=line_no,
+                    group_name=group.name,
+                    identifier=identifier,
+                    code="GROUP_FULL",
+                    message=_import_msg(
+                        loc,
+                        f"队伍「{group.name}」已达到人数上限（{course.max_group_size} 人）。",
+                        f"隊伍「{group.name}」已達到人數上限（{course.max_group_size} 人）。",
+                        f"Team '{group.name}' reached max size ({course.max_group_size}).",
+                    ),
+                )
+            )
+            continue
+
+        groups_service._add_member(session, group, course, student.id, check_deadline=False)
+        member_count_by_group[group.id] = member_count_by_group.get(group.id, 0) + 1
+        current_group_by_student[student.id] = group.id
+        touched_groups.add(group.id)
+        first_assigned_by_group.setdefault(group.id, student.id)
+        if explicit_leader:
+            explicit_leader_by_group[group.id] = student.id
+        assigned_students.append(
+            ImportedStudentAssignmentDTO(
+                student_id=student.id,
+                student_name=student.name,
+                student_number=student.student_id,
+                group_id=group.id,
+                group_name=group.name,
+                is_leader=False,
+            )
+        )
+
+    # Finalize leaders & bump versions on touched groups
+    groups_by_id = {g.id: g for g in groups_by_key.values()}
+    leader_set_groups: set[UUID] = set()
+    for gid, leader_uid in explicit_leader_by_group.items():
+        grp = groups_by_id.get(gid)
+        if grp is not None and not grp.roster_frozen:
+            groups_service._set_leader(session, grp, leader_uid)
+            grp.updated_at = now()
+            leader_set_groups.add(gid)
+
+    for gid in touched_groups:
+        grp = groups_by_id.get(gid)
+        if grp is None:
+            continue
+        if grp.leader_id is None and gid in first_assigned_by_group:
+            groups_service._set_leader(session, grp, first_assigned_by_group[gid])
+            leader_set_groups.add(gid)
+        if gid not in leader_set_groups:
+            grp.lock_version += 1
+        grp.updated_at = now()
+
+    # Reflect final leader status in assignment rows & notify assigned students
+    ts_tag = int(now().timestamp())
+    for row in assigned_students:
+        grp = groups_by_id.get(row.group_id)
+        if grp is not None and grp.leader_id == row.student_id:
+            row.is_leader = True
+        notify(
+            session,
+            recipient=row.student_id,
+            category="course",
+            title=_import_msg(
+                loc,
+                f"老师已将你分配到「{row.group_name}」",
+                f"老師已將你分配到「{row.group_name}」",
+                f'Your instructor assigned you to team "{row.group_name}"',
+            ),
+            description=_import_msg(
+                loc,
+                f"来自班级《{course.name}》批量分组导入",
+                f"來自班級《{course.name}》批次分組匯入",
+                f"Imported via class grouping table in {course.name}",
+            ),
+            target={"kind": "course", "id": course_id, "course_id": course_id},
+            dedupe_key=f"b:teacher-import:{course_id}:{row.group_id}:{row.student_id}:{ts_tag}",
+        )
+
+    session.flush()
+    created_groups_dto = [
+        ImportedGroupSummaryDTO(
+            id=groups_by_id[gid].id,
+            name=groups_by_id[gid].name,
+            member_count=member_count_by_group.get(gid, 0),
+            leader_id=groups_by_id[gid].leader_id,
+        )
+        for gid in created_group_ids
+        if gid in groups_by_id
+    ]
+    record_audit(
+        session,
+        actor=user,
+        action="group.teacher_import",
+        target=("course", course_id),
+        course_id=course_id,
+        after={
+            "created_groups_count": len(created_groups_dto),
+            "assigned_students_count": len(assigned_students),
+            "skipped_count": len(skipped),
+            "errors_count": len(errors),
+        },
+        request=request,
+    )
+    return GroupImportResultDTO(
+        created_groups=created_groups_dto,
+        assigned_students=assigned_students,
+        skipped=skipped,
+        errors=errors,
+        summary=GroupImportSummaryDTO(
+            created_groups_count=len(created_groups_dto),
+            assigned_students_count=len(assigned_students),
+            skipped_count=len(skipped),
+            errors_count=len(errors),
+        ),
+    )
+
+
+# ---------------------------------------------------------------- Teacher send class notification
+
+
+def send_class_notification(
+    session: Session,
+    user: User,
+    course_id: UUID,
+    command: SendClassNotificationRequest,
+    request=None,
+) -> SendClassNotificationResultDTO:
+    """Send a targeted in-app notification to students in a course (writes to a_notifications)."""
+    course = _course(session, course_id)
+    require_staff_permission(session, user, course_id, "post_announcements")
+    _require_active_course(course)
+    loc = ai.normalize_locale(command.locale)
+
+    group_name: str | None = None
+    target_student_ids: list[UUID] = []
+
+    if command.target_scope == "group":
+        assert command.group_id is not None
+        group = groups_service._group(session, command.group_id)
+        if group.course_id != course_id:
+            raise ApiError(404, "GROUP_NOT_FOUND", "队伍不属于本班级。")
+        group_name = group.name
+        target_student_ids = list(
+            session.scalars(
+                select(GroupMember.user_id)
+                .join(
+                    CourseMember,
+                    (CourseMember.user_id == GroupMember.user_id)
+                    & (CourseMember.course_id == course_id)
+                    & (CourseMember.role == "student")
+                    & (CourseMember.status == "active")
+                    & (CourseMember.left_at.is_(None)),
+                )
+                .where(GroupMember.group_id == group.id, GroupMember.left_at.is_(None))
+            ).all()
+        )
+    elif command.target_scope == "ungrouped":
+        grouped_subq = (
+            select(GroupMember.user_id)
+            .join(ProjectGroup, ProjectGroup.id == GroupMember.group_id)
+            .where(ProjectGroup.course_id == course_id, GroupMember.left_at.is_(None))
+        )
+        target_student_ids = list(
+            session.scalars(
+                select(CourseMember.user_id)
+                .join(User, User.id == CourseMember.user_id)
+                .where(
+                    CourseMember.course_id == course_id,
+                    CourseMember.role == "student",
+                    CourseMember.status == "active",
+                    CourseMember.left_at.is_(None),
+                    User.status == "active",
+                    CourseMember.user_id.not_in(grouped_subq),
+                )
+            ).all()
+        )
+    else:
+        target_student_ids = [
+            u.id for _, u in _active_course_students(session, course_id) if u.status == "active"
+        ]
+
+    # Preserve unique recipient order
+    unique_recipients = list(dict.fromkeys(target_student_ids))
+    batch_id = uuid4()
+    created_at = now()
+
+    prefix = _import_msg(
+        loc,
+        f"[{course.name}] ",
+        f"[{course.name}] ",
+        f"[{course.name}] ",
+    )
+    note_title = f"{prefix}{command.title}"[:300]
+    note_desc = command.body[:2000]
+    sent_count = 0
+    for uid in unique_recipients:
+        notify(
+            session,
+            recipient=uid,
+            category="course",
+            title=note_title,
+            description=note_desc,
+            target={"kind": "course", "id": course_id, "course_id": course_id},
+            dedupe_key=f"teacher_notif:{batch_id}:{uid}",
+        )
+        sent_count += 1
+
+    record_audit(
+        session,
+        actor=user,
+        action="course.notification.sent",
+        target=("course_notification", batch_id),
+        course_id=course_id,
+        after={
+            "batch_id": str(batch_id),
+            "title": command.title,
+            "body": command.body,
+            "target_scope": command.target_scope,
+            "group_id": str(command.group_id) if command.group_id else None,
+            "group_name": group_name,
+            "sent_count": sent_count,
+            "recipients_count": len(unique_recipients),
+        },
+        request=request,
+    )
+    session.flush()
+    return SendClassNotificationResultDTO(
+        batch_id=batch_id,
+        course_id=course_id,
+        title=command.title,
+        body=command.body,
+        target_scope=command.target_scope,
+        group_id=command.group_id,
+        group_name=group_name,
+        sent_count=sent_count,
+        recipients_count=len(unique_recipients),
+        created_at=created_at,
+    )
+
+
+def list_sent_class_notifications(
+    session: Session, user: User, course_id: UUID
+) -> SentClassNotificationsDTO:
+    """List class notifications sent by course staff (backed by immutable a_audit_events)."""
+    _course(session, course_id)
+    permissions.require_course_staff(session, user, course_id)
+    can_send = has_staff_permission(session, user, course_id, "post_announcements")
+
+    rows = list(
+        session.scalars(
+            select(AuditEvent)
+            .where(
+                AuditEvent.course_id == course_id,
+                AuditEvent.action == "course.notification.sent",
+            )
+            .order_by(AuditEvent.occurred_at.desc(), AuditEvent.id.desc())
+            .limit(50)
+        ).all()
+    )
+    actor_ids = {r.actor_id for r in rows if r.actor_id is not None}
+    actor_names = (
+        {u.id: u.name for u in session.scalars(select(User).where(User.id.in_(actor_ids))).all()}
+        if actor_ids
+        else {}
+    )
+    items: list[SentClassNotificationItemDTO] = []
+    for row in rows:
+        meta = row.after_json if isinstance(row.after_json, dict) else {}
+        try:
+            batch_uuid = UUID(str(meta.get("batch_id") or row.target_id))
+        except ValueError:
+            batch_uuid = row.id
+        raw_gid = meta.get("group_id")
+        try:
+            gid = UUID(str(raw_gid)) if raw_gid else None
+        except ValueError:
+            gid = None
+        scope_val = str(meta.get("target_scope") or "all")
+        if scope_val not in {"all", "group", "ungrouped"}:
+            scope_val = "all"
+        items.append(
+            SentClassNotificationItemDTO(
+                batch_id=batch_uuid,
+                title=str(meta.get("title") or ""),
+                body=str(meta.get("body") or ""),
+                target_scope=scope_val,  # type: ignore[arg-type]
+                group_id=gid,
+                group_name=meta.get("group_name"),
+                sent_count=int(meta.get("sent_count") or 0),
+                recipients_count=int(meta.get("recipients_count") or 0),
+                sender_id=row.actor_id,
+                sender_name=actor_names.get(row.actor_id) if row.actor_id else None,
+                created_at=row.occurred_at,
+            )
+        )
+    return SentClassNotificationsDTO(course_id=course_id, can_send=can_send, items=items)

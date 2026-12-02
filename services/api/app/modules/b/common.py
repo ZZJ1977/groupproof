@@ -27,6 +27,9 @@ from app.modules.b.models import BCommandReceipt
 CurrentUser = Annotated[User, Depends(get_current_user)]
 Database = Annotated[Session, Depends(get_session)]
 IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=128)]
+OptionalIdempotencyKey = Annotated[
+    str | None, Header(alias="Idempotency-Key", min_length=1, max_length=128)
+]
 
 ERROR_RESPONSES = {
     status: {"model": ErrorResponse, "description": description}

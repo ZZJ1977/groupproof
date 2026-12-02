@@ -13,6 +13,7 @@ from app.modules.b.common import (
     CurrentUser,
     Database,
     IdempotencyKey,
+    OptionalIdempotencyKey,
     envelope,
     private_response,
     run_command,
@@ -23,10 +24,12 @@ from app.modules.b.teacher_classes_schemas import (
     ClassTab,
     CreateClass,
     EndClass,
+    GroupImportRequest,
     RemoveStudent,
     ReopenClass,
     RosterFilter,
     RotateInvite,
+    SendClassNotificationRequest,
     SetLeader,
     TeacherCreateGroup,
     UpdateSettings,
@@ -292,6 +295,43 @@ def set_leader(
     )
 
 
+def _write_optional_key(
+    session,
+    request,
+    user,
+    key: str | None,
+    operation: str,
+    payload,
+    execute,
+    status_code: int = 200,
+):
+    if key:
+        return _write(session, request, user, key, operation, payload, execute, status_code)
+    result = execute()
+    session.commit()
+    return envelope(result, request)
+
+
+@router.post("/teacher/courses/{course_id}/groups/import")
+def import_groups(
+    course_id: UUID,
+    command: GroupImportRequest,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: OptionalIdempotencyKey = None,
+):
+    return _write_optional_key(
+        session,
+        request,
+        user,
+        key,
+        f"teacher.group.import:{course_id}",
+        command.model_dump(mode="json"),
+        lambda: service.import_groups(session, user, course_id, command, request),
+    )
+
+
 @router.get("/teacher/classes/{course_id}/groups/{group_id}")
 def group_detail(
     course_id: UUID,
@@ -299,8 +339,42 @@ def group_detail(
     request: Request,
     session: Database,
     user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
-    return envelope(service.group_detail(session, user, course_id, group_id), request)
+    return envelope(
+        service.group_detail(session, user, course_id, group_id, locale=locale), request
+    )
+
+
+@router.post("/teacher/courses/{course_id}/notifications/send", status_code=201)
+def send_class_notification(
+    course_id: UUID,
+    command: SendClassNotificationRequest,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: OptionalIdempotencyKey = None,
+):
+    return _write_optional_key(
+        session,
+        request,
+        user,
+        key,
+        f"teacher.notifications.send:{course_id}",
+        command.model_dump(mode="json"),
+        lambda: service.send_class_notification(session, user, course_id, command, request),
+        201,
+    )
+
+
+@router.get("/teacher/courses/{course_id}/notifications/sent")
+def list_sent_class_notifications(
+    course_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+):
+    return envelope(service.list_sent_class_notifications(session, user, course_id), request)
 
 
 @router.delete("/teacher/classes/{course_id}/groups/{group_id}")

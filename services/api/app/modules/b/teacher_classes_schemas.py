@@ -256,11 +256,207 @@ class TeacherGroupMemberDTO(BaseModel):
     open_task_count: int
 
 
+class TaskStatusCountsDTO(BaseModel):
+    completed: int = 0
+    pending_verification: int = 0
+    in_progress: int = 0
+    pending_submission: int = 0
+    not_started: int = 0
+    total: int = 0
+
+
+class CodeSummaryDTO(BaseModel):
+    total_commits: int = 0
+    total_prs: int = 0
+    merged_prs: int = 0
+    total_additions: int = 0
+    total_deletions: int = 0
+    net_lines: int = 0
+    ci_runs: int = 0
+    ci_passed: int = 0
+
+
+class FeishuSummaryDTO(BaseModel):
+    linked_chats_count: int = 0
+    total_insights: int = 0
+    category_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class TeacherMemberAnalyticsDTO(BaseModel):
+    user_id: UUID
+    name: str
+    role: Literal["leader", "member"]
+    formal_share: float = 0.0
+    task_credit: float = 0.0
+    assigned_tasks: int = 0
+    completed_tasks: int = 0
+    formal_evidence_count: int = 0
+    commits: int = 0
+    pull_requests: int = 0
+    additions: int = 0
+    deletions: int = 0
+    net_lines: int = 0
+    feishu_insight_mentions: int = 0
+    activity_share: float = 0.0
+
+
+class TeacherGroupAnalyticsDTO(BaseModel):
+    task_status_counts: TaskStatusCountsDTO
+    code_summary: CodeSummaryDTO
+    feishu_summary: FeishuSummaryDTO
+    contribution_status: Literal["none", "draft", "frozen"] = "none"
+    contribution_version: int | None = None
+    members: list[TeacherMemberAnalyticsDTO] = Field(default_factory=list)
+
+
+class TeacherReportSectionDTO(BaseModel):
+    key: str
+    title: str
+    content: str
+
+
+class TeacherReportReviewDTO(BaseModel):
+    action: str
+    reason: str
+    actor_name: str | None = None
+    created_at: datetime | None = None
+
+
+class TeacherGroupReportPreviewDTO(BaseModel):
+    report_id: UUID
+    project_id: UUID
+    status: str
+    version: int | None = None
+    locale: str = "zh-Hans"
+    submitted_at: datetime | None = None
+    finalized_at: datetime | None = None
+    updated_at: datetime | None = None
+    chapter_order: list[str] = Field(default_factory=list)
+    sections: list[TeacherReportSectionDTO] = Field(default_factory=list)
+    markdown_download_url: str | None = None
+    export_request_url: str | None = None
+    reviews: list[TeacherReportReviewDTO] = Field(default_factory=list)
+
+
 class TeacherGroupDetailDTO(BaseModel):
     group: PlazaGroupDTO
     members: list[TeacherGroupMemberDTO]
     milestones: list[MilestoneDTO]
     member_changes_href: str
+    analytics: TeacherGroupAnalyticsDTO | None = None
+    report_preview: TeacherGroupReportPreviewDTO | None = None
+
+
+class GroupImportRequest(BaseModel):
+    raw_text: str = Field(min_length=1, max_length=200_000)
+    locale: str | None = Field(default=None, max_length=16)
+
+    @model_validator(mode="before")
+    @classmethod
+    def accept_text_alias(cls, data: object) -> object:
+        if isinstance(data, dict) and "raw_text" not in data and "text" in data:
+            return {**data, "raw_text": data["text"]}
+        return data
+
+
+class ImportedGroupSummaryDTO(BaseModel):
+    id: UUID
+    name: str
+    member_count: int
+    leader_id: UUID | None = None
+
+
+class ImportedStudentAssignmentDTO(BaseModel):
+    student_id: UUID
+    student_name: str | None = None
+    student_number: str | None = None
+    group_id: UUID
+    group_name: str
+    is_leader: bool = False
+
+
+class GroupImportSkipDTO(BaseModel):
+    line: int
+    group_name: str
+    identifier: str
+    reason: Literal["already_in_group", "already_in_other_group", "duplicate_in_input"]
+
+
+class GroupImportErrorDTO(BaseModel):
+    line: int
+    group_name: str
+    identifier: str
+    code: str
+    message: str
+
+
+class GroupImportSummaryDTO(BaseModel):
+    created_groups_count: int = 0
+    assigned_students_count: int = 0
+    skipped_count: int = 0
+    errors_count: int = 0
+
+
+class GroupImportResultDTO(BaseModel):
+    created_groups: list[ImportedGroupSummaryDTO] = Field(default_factory=list)
+    assigned_students: list[ImportedStudentAssignmentDTO] = Field(default_factory=list)
+    skipped: list[GroupImportSkipDTO] = Field(default_factory=list)
+    errors: list[GroupImportErrorDTO] = Field(default_factory=list)
+    summary: GroupImportSummaryDTO
+
+
+NotificationTargetScope = Literal["all", "group", "ungrouped"]
+
+
+class SendClassNotificationRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    body: str = Field(min_length=1, max_length=2000)
+    target_scope: NotificationTargetScope = "all"
+    group_id: UUID | None = None
+    locale: str | None = Field(default=None, max_length=16)
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> Self:
+        self.title = self.title.strip()
+        self.body = self.body.strip()
+        if not self.title or not self.body:
+            raise ValueError("title and body must not be blank")
+        if self.target_scope == "group" and self.group_id is None:
+            raise ValueError("group_id is required when target_scope is 'group'")
+        return self
+
+
+class SendClassNotificationResultDTO(BaseModel):
+    batch_id: UUID
+    course_id: UUID
+    title: str
+    body: str
+    target_scope: NotificationTargetScope
+    group_id: UUID | None = None
+    group_name: str | None = None
+    sent_count: int
+    recipients_count: int
+    created_at: datetime
+
+
+class SentClassNotificationItemDTO(BaseModel):
+    batch_id: UUID
+    title: str
+    body: str
+    target_scope: NotificationTargetScope
+    group_id: UUID | None = None
+    group_name: str | None = None
+    sent_count: int
+    recipients_count: int
+    sender_id: UUID | None = None
+    sender_name: str | None = None
+    created_at: datetime
+
+
+class SentClassNotificationsDTO(BaseModel):
+    course_id: UUID
+    can_send: bool
+    items: list[SentClassNotificationItemDTO] = Field(default_factory=list)
 
 
 class ClassSettingsDTO(ClassDetailDTO):
