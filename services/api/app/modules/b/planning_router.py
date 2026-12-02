@@ -324,16 +324,24 @@ def suggestions(
 
 @router.post("/projects/{project_id}/plan/suggestions")
 def generate_suggestions(
-    project_id: UUID, request: Request, session: Database, user: CurrentUser, key: IdempotencyKey
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: IdempotencyKey,
+    locale: str | None = Query(default=None, max_length=16),
 ):
+    payload = {"locale": locale} if locale else {}
     return _write(
         session,
         request,
         user,
         key,
         f"plan.suggest:{project_id}",
-        {},
-        lambda: planning_service.generate_suggestions(session, user, project_id, None, request),
+        payload,
+        lambda: planning_service.generate_suggestions(
+            session, user, project_id, None, request, locale=locale
+        ),
     )
 
 
@@ -391,19 +399,22 @@ def sync_code_progress(
     session: Database,
     user: CurrentUser,
     key: IdempotencyKey,
+    locale: str | None = Query(default=None, max_length=16),
 ):
+    payload = {"locale": locale} if locale else {}
     return _write(
         session,
         request,
         user,
         key,
         f"tasks.code_progress.sync:{project_id}",
-        {},
+        payload,
         lambda: code_progress_service.sync_task_code_progress(
             session,
             project_id,
             actor=user,
             require_member_auth=True,
+            locale=locale,
             request=request,
         ),
     )
@@ -443,8 +454,11 @@ def scan_code_discoveries(
     user: CurrentUser,
     command: ScanCodeDiscoveriesRequest | None = None,
     key: OptionalIdempotencyKey = None,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     payload = command.model_dump(mode="json") if command is not None else {}
+    if locale and not payload.get("locale"):
+        payload["locale"] = locale
     return _write_optional_idempotency(
         session,
         request,
@@ -453,7 +467,7 @@ def scan_code_discoveries(
         f"plan.code_discovery.scan:{project_id}",
         payload,
         lambda: code_discovery_service.scan_code_discoveries(
-            session, user, project_id, command, request=request
+            session, user, project_id, command, locale=locale, request=request
         ),
     )
 
@@ -467,8 +481,11 @@ def adopt_code_discovery(
     user: CurrentUser,
     command: AdoptCodeDiscoveryRequest | None = None,
     key: OptionalIdempotencyKey = None,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     payload = command.model_dump(mode="json") if command is not None else {}
+    if locale and not payload.get("locale"):
+        payload["locale"] = locale
     return _write_optional_idempotency(
         session,
         request,
@@ -477,7 +494,7 @@ def adopt_code_discovery(
         f"plan.code_discovery.adopt:{suggestion_id}",
         payload,
         lambda: code_discovery_service.adopt_code_discovery(
-            session, user, project_id, suggestion_id, command, request=request
+            session, user, project_id, suggestion_id, command, locale=locale, request=request
         ),
     )
 
@@ -491,8 +508,11 @@ def approve_code_discovery(
     user: CurrentUser,
     command: ApproveCodeDiscoveryRequest | None = None,
     key: OptionalIdempotencyKey = None,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     payload = command.model_dump(mode="json") if command is not None else {}
+    if locale and not payload.get("locale"):
+        payload["locale"] = locale
     return _write_optional_idempotency(
         session,
         request,
@@ -501,7 +521,7 @@ def approve_code_discovery(
         f"plan.code_discovery.approve:{suggestion_id}",
         payload,
         lambda: code_discovery_service.approve_code_discovery(
-            session, user, project_id, suggestion_id, command, request=request
+            session, user, project_id, suggestion_id, command, locale=locale, request=request
         ),
     )
 

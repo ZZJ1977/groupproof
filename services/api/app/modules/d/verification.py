@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.db.models import User
-from app.modules.a.ai import AIUsageContext, EvidenceMatchInput, match_evidence
+from app.modules.a.ai import AIUsageContext, EvidenceMatchInput, match_evidence, normalize_locale
 from app.modules.a.ai.schemas import CriterionBrief, EvidenceBrief
 from app.modules.b.models import BTaskMeta
 from app.modules.c.files_models import LogicalFile
@@ -20,7 +20,16 @@ from app.modules.d.integrity import AcceptanceTransitionProvider, require_task, 
 from app.modules.d.models import CriterionResult, IntegrityCheck, VerificationRun
 
 
-def deterministic_result(session: Session, evidence: Evidence) -> tuple[str, str]:
+def deterministic_result(
+    session: Session, evidence: Evidence, *, locale: str | None = None
+) -> tuple[str, str]:
+    loc = normalize_locale(locale)
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
+
+    def _msg(zh_hans: str, zh_hant: str, en: str) -> str:
+        return en if is_en else zh_hant if is_hant else zh_hans
+
     snapshot = session.scalar(
         select(EvidenceSourceSnapshot)
         .where(EvidenceSourceSnapshot.evidence_id == evidence.id)
@@ -28,38 +37,55 @@ def deterministic_result(session: Session, evidence: Evidence) -> tuple[str, str
         .limit(1)
     )
     if not snapshot or snapshot.content_json.get("availability") != "available":
-        return "failed", "来源不可用。"
+        return "failed", _msg("来源不可用。", "來源不可用。", "Source is unavailable.")
     source = snapshot.content_json.get("source") or {}
     if evidence.source_type in {"file", "screenshot"}:
         try:
             file_id = UUID(source["file_id"])
         except (KeyError, TypeError, ValueError):
-            return "uncertain", "文件正式版本无法核对。"
+            return "uncertain", _msg(
+                "文件正式版本无法核对。",
+                "檔案正式版本無法核對。",
+                "Official file version could not be verified.",
+            )
         file = session.get(LogicalFile, file_id)
         if (
             file
             and file.project_id == evidence.project_id
             and file.official_version_no == source.get("version_no")
         ):
-            return "passed", "文件版本已设为正式版。"
-        return "failed", "文件版本尚未设为正式版。"
+            return "passed", _msg(
+                "文件版本已设为正式版。",
+                "檔案版本已設為正式版。",
+                "File version is marked as official.",
+            )
+        return "failed", _msg(
+            "文件版本尚未设为正式版。",
+            "檔案版本尚未設為正式版。",
+            "File version is not marked as official.",
+        )
     if evidence.source_type == "github":
         if source.get("kind") == "pull_request":
             return (
-                ("passed", "PR 已合并。")
+                ("passed", _msg("PR 已合并。", "PR 已合併。", "PR is merged."))
                 if source.get("state") == "merged"
-                else ("failed", "PR 尚未合并。")
+                else ("failed", _msg("PR 尚未合并。", "PR 尚未合併。", "PR is not merged yet."))
             )
         if source.get("kind") == "ci_run":
             return (
-                ("passed", "CI 已通过。")
+                ("passed", _msg("CI 已通过。", "CI 已通過。", "CI passed."))
                 if source.get("state") == "success"
-                else ("failed", "CI 尚未通过。")
+                else ("failed", _msg("CI 尚未通过。", "CI 尚未通過。", "CI has not passed."))
             )
-    return "uncertain", "此证据类型没有确定性验收规则，需人工核对。"
+    return "uncertain", _msg(
+        "此证据类型没有确定性验收规则，需人工核对。",
+        "此證據類型沒有確定性驗收規則，需人工核對。",
+        "No deterministic rule for this evidence type; manual review required.",
+    )
 
 
-def _task_origin_context(session: Session, task_id: UUID) -> dict:
+def _task_origin_context(session: Session, task_id: UUID, *, locale: str | None = None) -> dict:
+    loc = normalize_locale(locale)
     origin = "manual"
     discovered_from = None
     bind = session.get_bind()
@@ -69,19 +95,33 @@ def _task_origin_context(session: Session, task_id: UUID) -> dict:
             origin = str(meta.origin or "manual")
             discovered_from = meta.discovered_from_json
     is_code = origin == "ai_code"
+    note: str | None = None
+    if is_code:
+        if loc == "en":
+            note = (
+                'This is a "Code-Discovered" supplemental task whose candidate criteria were '
+                "inferred from existing code; please manually verify business value, edge cases, "
+                "and real test/runtime evidence."
+            )
+        elif loc == "zh-Hant":
+            note = (
+                "該任務屬於「程式碼演進增補任務」，其候選交付標準由已有程式碼反推生成，"
+                "請重點人工複核業務價值、邊界條件及真實測試/執行證據。"
+            )
+        else:
+            note = (
+                "该任务属于「代码演进增补任务」，其候选交付标准由已有代码反推生成，"
+                "请重点人工复核业务价值、边界条件及真实测试/运行证据。"
+            )
     return {
         "origin": origin,
         "is_code_discovered": is_code,
         "discovered_from": discovered_from,
-        "code_discovered_review_note": (
-            "该任务属于「代码演进增补任务」，其候选交付标准由已有代码反推生成，请重点人工复核业务价值、边界条件及真实测试/运行证据。"
-            if is_code
-            else None
-        ),
+        "code_discovered_review_note": note,
     }
 
 
-def verification_data(session: Session, run: VerificationRun) -> dict:
+def verification_data(session: Session, run: VerificationRun, *, locale: str | None = None) -> dict:
     check = session.get(IntegrityCheck, run.integrity_check_id)
     details = {row["criterion_id"]: row for row in (check.details_json or [])} if check else {}
     rows = session.scalars(
@@ -98,7 +138,7 @@ def verification_data(session: Session, run: VerificationRun) -> dict:
         "status": run.status,
         "engine_version": run.engine_version,
         "created_at": run.created_at.isoformat() if run.created_at else None,
-        **_task_origin_context(session, run.task_id),
+        **_task_origin_context(session, run.task_id, locale=locale),
         "criteria": [
             {
                 "criterion_id": str(row.criterion_id),
@@ -114,7 +154,12 @@ def verification_data(session: Session, run: VerificationRun) -> dict:
 
 
 def latest_verification(
-    session: Session, project_id: UUID, task_id: UUID, user: User
+    session: Session,
+    project_id: UUID,
+    task_id: UUID,
+    user: User,
+    *,
+    locale: str | None = None,
 ) -> dict | None:
     get_project_access(session, user, project_id)
     require_task(session, project_id, task_id)
@@ -123,10 +168,20 @@ def latest_verification(
         .where(VerificationRun.project_id == project_id, VerificationRun.task_id == task_id)
         .order_by(VerificationRun.created_at.desc(), VerificationRun.id.desc())
     )
-    return verification_data(session, run) if run else None
+    return verification_data(session, run, locale=locale) if run else None
 
 
-def run_verification(session: Session, project_id: UUID, task_id: UUID, user: User) -> dict:
+def run_verification(
+    session: Session,
+    project_id: UUID,
+    task_id: UUID,
+    user: User,
+    *,
+    locale: str | None = None,
+) -> dict:
+    loc = normalize_locale(locale)
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
     access = get_project_access(session, user, project_id, lock=True)
     task = require_task(session, project_id, task_id)
     has_frozen_plan = getattr(access, "has_frozen_plan", False)
@@ -153,7 +208,14 @@ def run_verification(session: Session, project_id: UUID, task_id: UUID, user: Us
     )
     from app.modules.d.acceptance import invalidate_for_task
 
-    invalidate_for_task(session, task_id, user.id, "已运行新的验收，旧验收结果失效")
+    invalidate_reason = (
+        "A new verification run superseded the previous acceptance result."
+        if is_en
+        else "已執行新的驗收，舊驗收結果失效"
+        if is_hant
+        else "已运行新的验收，旧验收结果失效"
+    )
+    invalidate_for_task(session, task_id, user.id, invalidate_reason)
     checked = session.get(IntegrityCheck, UUID(check["id"]))
     now = datetime.now(UTC)
     run = VerificationRun(
@@ -171,10 +233,18 @@ def run_verification(session: Session, project_id: UUID, task_id: UUID, user: Us
     session.add(run)
     session.flush()
     outcomes: list[str] = []
+    join_sep = "; " if is_en else "；"
+    remediation_text = (
+        "Assignee must manually confirm each criterion; this result is not formal acceptance."
+        if is_en
+        else "請負責人逐項人工確認；本結果不是正式驗收。"
+        if is_hant
+        else "请负责人逐项人工确认；本结果不是正式验收。"
+    )
     for detail in checked.details_json or []:
         evidence_ids = [UUID(row["id"]) for row in detail["evidence"]]
         evidence = session.scalars(select(Evidence).where(Evidence.id.in_(evidence_ids))).all()
-        rules = [deterministic_result(session, item) for item in evidence]
+        rules = [deterministic_result(session, item, locale=loc) for item in evidence]
         result = (
             "passed"
             if any(state == "passed" for state, _ in rules)
@@ -183,12 +253,19 @@ def run_verification(session: Session, project_id: UUID, task_id: UUID, user: Us
             )
         )
         outcomes.append(result)
-        deterministic = "；".join(reason for _, reason in rules)
-        suggestion = "AI 暂不可用；请人工复核。"
+        deterministic = join_sep.join(reason for _, reason in rules)
+        suggestion = (
+            "AI is temporarily unavailable; please review manually."
+            if is_en
+            else "AI 暫時不可用；請人工複核。"
+            if is_hant
+            else "AI 暂不可用；请人工复核。"
+        )
         try:
             advice = match_evidence(
                 EvidenceMatchInput(
                     project_id=project_id,
+                    locale=loc,
                     criterion=CriterionBrief(id=UUID(detail["criterion_id"]), text=detail["text"]),
                     evidence=[
                         EvidenceBrief(
@@ -201,11 +278,20 @@ def run_verification(session: Session, project_id: UUID, task_id: UUID, user: Us
                 ),
                 usage=AIUsageContext(user_id=user.id, project_id=project_id),
             )
-            suggestion = (
-                "AI 仅返回演示占位结果；请人工复核。"
-                if advice.is_placeholder
-                else f"AI 建议：{advice.verdict}；{'；'.join(advice.reasons)}"
-            )
+            if advice.is_placeholder:
+                suggestion = (
+                    "AI returned a demo placeholder result; please review manually."
+                    if is_en
+                    else "AI 僅返回展示佔位結果；請人工複核。"
+                    if is_hant
+                    else "AI 仅返回演示占位结果；请人工复核。"
+                )
+            elif is_en:
+                suggestion = f"AI Suggestion: {advice.verdict}; {'; '.join(advice.reasons)}"
+            elif is_hant:
+                suggestion = f"AI 建議：{advice.verdict}；{'；'.join(advice.reasons)}"
+            else:
+                suggestion = f"AI 建议：{advice.verdict}；{'；'.join(advice.reasons)}"
         except ApiError as exc:
             if exc.code != "AI_UNAVAILABLE":
                 raise
@@ -215,7 +301,7 @@ def run_verification(session: Session, project_id: UUID, task_id: UUID, user: Us
                 criterion_id=UUID(detail["criterion_id"]),
                 result=result,
                 reason=f"{deterministic} {suggestion}",
-                remediation="请负责人逐项人工确认；本结果不是正式验收。",
+                remediation=remediation_text,
             )
         )
     run.result = (
@@ -225,4 +311,4 @@ def run_verification(session: Session, project_id: UUID, task_id: UUID, user: Us
     )
     session.commit()
     session.refresh(run)
-    return verification_data(session, run)
+    return verification_data(session, run, locale=loc)

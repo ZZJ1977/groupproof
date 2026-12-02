@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +10,7 @@ from app.api.errors import ApiError
 from app.api.responses import success
 from app.db.models import Milestone, ProjectMember, Task, User
 from app.db.session import get_session
-from app.modules.a.ai import AIUsageContext, RiskExplanationInput, explain_risk
+from app.modules.a.ai import AIUsageContext, RiskExplanationInput, explain_risk, normalize_locale
 from app.modules.a.ai.schemas import RiskRecord, TaskProgressBrief
 from app.modules.c.permissions import get_project_access
 from app.modules.d.acceptance import complete_by_criteria, decide, history
@@ -78,20 +78,22 @@ def submit_for_verification(
 def read_verification(
     project_id: UUID,
     task_id: UUID,
+    locale: str | None = Query(default=None, max_length=16),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> dict:
-    return {"data": latest_verification(session, project_id, task_id, user)}
+    return {"data": latest_verification(session, project_id, task_id, user, locale=locale)}
 
 
 @acceptance_router.post("/{project_id}/tasks/{task_id}/verification")
 def create_verification(
     project_id: UUID,
     task_id: UUID,
+    locale: str | None = Query(default=None, max_length=16),
     user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> dict:
-    return {"data": run_verification(session, project_id, task_id, user)}
+    return {"data": run_verification(session, project_id, task_id, user, locale=locale)}
 
 
 @acceptance_router.get("/{project_id}/tasks/{task_id}/verification/history")
@@ -308,6 +310,7 @@ def risk_summary(
 def risk_explanation(
     project_id: UUID,
     request: Request,
+    locale: str | None = Query(default=None, max_length=16),
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
@@ -330,6 +333,7 @@ def risk_explanation(
     ]
     payload = RiskExplanationInput(
         project_id=project_id,
+        locale=normalize_locale(locale),
         tasks=[
             TaskProgressBrief(
                 id=task.id,

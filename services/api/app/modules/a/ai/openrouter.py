@@ -17,10 +17,11 @@ import httpx
 
 from app.modules.a.ai import schemas
 from app.modules.a.ai.prompts import (
-    CODE_COMMIT_ANALYSIS_SYSTEM_PROMPT,
-    CODE_TASK_DISCOVERY_SYSTEM_PROMPT,
+    code_commit_analysis_prompt,
+    code_task_discovery_prompt,
 )
 from app.modules.a.ai.provider import AIUnavailable
+from app.modules.a.ai.schemas import normalize_locale
 
 logger = logging.getLogger("groupproof.a.ai.openrouter")
 
@@ -89,6 +90,52 @@ INSTRUCTIONS = {
 }
 
 INSTRUCTIONS_EN: dict[str, str] = {
+    "extract_requirements": (
+        "Extract functional modules and structured requirements from the provided document segments, "
+        "and flag any contradictions between documents. Every extracted requirement and conflict MUST "
+        "cite exact `source_id` and `segment_id` values present in the input along with a verbatim short quote. "
+        "Write all module names/descriptions, requirement titles/descriptions, and conflict descriptions in "
+        "clear, professional English (keep `quote` verbatim from the source segment)."
+    ),
+    "suggest_tasks": (
+        "Identify requirements not yet covered by any existing task and propose concrete tasks with "
+        "human-verifiable acceptance criteria. Use ONLY exact requirement UUIDs present in the input. "
+        "Write all task titles, descriptions, and acceptance criteria in clear, professional English."
+    ),
+    "match_evidence": (
+        "Evaluate whether the provided evidence satisfies the acceptance criterion. Cite ONLY exact "
+        "evidence UUIDs present in the input in `matched_evidence_ids`. If evidence is missing or "
+        "incomplete, return `verdict='insufficient'` or `'partial'` and state clearly what is missing. "
+        "Write all `reasons` and `missing` entries in clear, concise, professional English."
+    ),
+    "explain_risk": (
+        "Based on task progress and active risk records, assess the overall risk level (`low`, `medium`, "
+        "or `high`) and provide a concise one-sentence summary, plain-language explanation, and actionable "
+        "mitigation suggestions — all written in clear, objective English."
+    ),
+    "analyze_implementation": (
+        "Assess whether each requirement is implemented in the given repository code files. `status` MUST "
+        "be one of `implemented`, `partial`, `not_found`, or `unclear`. Whenever claiming `implemented` or "
+        "`partial`, you MUST include real file paths and verbatim short quotes (<= 300 chars) from those "
+        "files in `evidence`; otherwise use `not_found` or `unclear` without guessing. Use ONLY exact "
+        "requirement UUIDs and file paths from the input. Write all `reasons` and `missing` entries in English."
+    ),
+    "summarize_activity": (
+        "Summarize the actual engineering change from `files` (paths, stats, patches), `title`, `body`, "
+        "and `metadata` in clear English. Keep `evidence.quote` strictly verbatim from the input."
+    ),
+    "generate_project_blueprint": (
+        "Carefully read the uploaded project division/specification documents (`documents`) and team member "
+        "list (`members`), and generate a complete structured project planning blueprint in clear, professional "
+        "English:\n"
+        "1) `modules`: extract functional modules (when an owner is identifiable, use an exact `owner_id` from `members`);\n"
+        "2) `requirements`: extract core requirements linked to a module name (`module`), priority, and verbatim source excerpt (`quote`);\n"
+        "3) `milestones`: extract phased/weekly milestones with English titles, descriptions, `YYYY-MM-DD` deadlines, and verifiable `deliverables`;\n"
+        "4) `tasks`: break down requirements and team division into 8–32 actionable module-level tasks with exact `assignee_ids` from `members`, "
+        "linked `requirement_titles` and `milestone_titles`, verifiable `acceptance_criteria` (at least 1 per task), and `weight` values summing to exactly 100.\n"
+        "Write all module names/descriptions, requirement titles/descriptions, milestone titles/descriptions/deliverables, "
+        "task titles/descriptions/acceptance_criteria, `in_scope`, and `out_of_scope` in clear English (even if source docs are in Chinese)."
+    ),
     "analyze_feishu_collaboration": (
         "Carefully read the chronologically ordered Feishu group chat messages (`messages`) and project "
         "task list (`tasks`). Filter out casual small talk, venting, system notices, and isolated filler "
@@ -113,6 +160,12 @@ INSTRUCTIONS_EN: dict[str, str] = {
         "`messages`, covering the full supporting context (initiating message + discussion + confirmation "
         "replies) so users can inspect the raw chat logs. Never invent message IDs or unrecorded discussions. "
         "Summarize overall team collaboration in 1–2 concise English sentences in `overview`."
+    ),
+    "discover_tasks_from_code": (
+        "Cluster unmatched real code commits by directory/feature domain with a Merge-First strategy "
+        "(`merge_existing` > `new_subtask` > `new_top_level`), and generate concise supplemental task "
+        "suggestions and candidate delivery criteria in clear English; return an empty list for formatting-only "
+        "or trivial refactors."
     ),
 }
 
@@ -167,47 +220,49 @@ class OpenRouterProvider:
         if feature not in RESULT_MODELS:
             raise AIUnavailable(f"openrouter provider has no feature {feature}")
         schema_json = json.dumps(_schema_for(feature), ensure_ascii=False)
+        loc = normalize_locale(payload.get("locale"))
         if feature == "summarize_activity":
-            system = (
-                f"{CODE_COMMIT_ANALYSIS_SYSTEM_PROMPT.strip()}\n\n"
-                f"输出必须严格符合以下 JSON Schema：{schema_json}"
-            )
-        elif feature == "discover_tasks_from_code":
-            system = (
-                f"{CODE_TASK_DISCOVERY_SYSTEM_PROMPT.strip()}\n\n"
-                f"输出必须严格符合以下 JSON Schema：{schema_json}"
-            )
-        elif feature == "analyze_feishu_collaboration":
-            loc = str(payload.get("locale") or "zh-Hans")
+            prompt_body = code_commit_analysis_prompt(loc)
             if loc == "en":
                 system = (
-                    "You are an assistant for a university software engineering course project. "
-                    "Output ONLY a single valid JSON object with no surrounding text or markdown "
-                    "fences. Your results are suggestions that will be confirmed by humans.\n"
-                    "OUTPUT LANGUAGE REQUIREMENT: Write all natural-language output fields "
-                    "(`overview`, and every item's `title`, `summary`, and `judgment_basis`) in "
-                    "clear, concise, professional English — even when the source Feishu chat "
-                    "messages or task titles are in Chinese. Keep `category`, `status`, "
-                    "`task_codes`, and `message_ids` strictly matching the schema values and exact "
-                    "input IDs/codes.\n"
-                    f"Task: {INSTRUCTIONS_EN['analyze_feishu_collaboration']}\n"
+                    f"{prompt_body}\n\n"
                     f"Output must strictly conform to this JSON Schema: {schema_json}"
                 )
             elif loc == "zh-Hant":
-                system = (
-                    "你是軟體工程課程專案的助手。只輸出一個 JSON 物件，不要輸出任何其他文字。"
-                    "請一律使用繁體中文撰寫 overview、title、summary 與 judgment_basis"
-                    "（即使原始群聊或任務名稱為簡體中文或英文）。你的結果只是建議，會由人工確認。\n"
-                    f"任務：{INSTRUCTIONS[feature]}\n"
-                    f"輸出必須符合這個 JSON Schema：{schema_json}"
-                )
+                system = f"{prompt_body}\n\n輸出必須嚴格符合以下 JSON Schema：{schema_json}"
             else:
+                system = f"{prompt_body}\n\n输出必须严格符合以下 JSON Schema：{schema_json}"
+        elif feature == "discover_tasks_from_code":
+            prompt_body = code_task_discovery_prompt(loc)
+            if loc == "en":
                 system = (
-                    "你是软件工程课程项目的助手。只输出一个 JSON 对象，不要输出任何其他文字。"
-                    "使用中文写理由和说明。你的结果只是建议，会由人确认。\n"
-                    f"任务：{INSTRUCTIONS[feature]}\n"
-                    f"输出必须符合这个 JSON Schema：{schema_json}"
+                    f"{prompt_body}\n\n"
+                    f"Output must strictly conform to this JSON Schema: {schema_json}"
                 )
+            elif loc == "zh-Hant":
+                system = f"{prompt_body}\n\n輸出必須嚴格符合以下 JSON Schema：{schema_json}"
+            else:
+                system = f"{prompt_body}\n\n输出必须严格符合以下 JSON Schema：{schema_json}"
+        elif loc == "en":
+            system = (
+                "You are an assistant for a university software engineering course project. "
+                "Output ONLY a single valid JSON object with no surrounding text or markdown "
+                "fences. Your results are suggestions that will be confirmed by humans.\n"
+                "OUTPUT LANGUAGE REQUIREMENT: Write all natural-language output fields in clear, "
+                "concise, professional English — even when source documents, chat messages, "
+                "code comments, or task titles are in Chinese. Keep all enum values, IDs, codes, "
+                "and verbatim source quotes strictly matching the schema and input.\n"
+                f"Task: {INSTRUCTIONS_EN.get(feature, INSTRUCTIONS[feature])}\n"
+                f"Output must strictly conform to this JSON Schema: {schema_json}"
+            )
+        elif loc == "zh-Hant":
+            system = (
+                "你是軟體工程課程專案的助手。只輸出一個 JSON 物件，不要輸出任何其他文字。"
+                "請一律使用繁體中文撰寫所有自然語言輸出欄位"
+                "（即使原始資料、群聊或任務名稱為簡體中文或英文；引文與 ID 保持原值）。你的結果只是建議，會由人工確認。\n"
+                f"任務：{INSTRUCTIONS[feature]}\n"
+                f"輸出必須符合這個 JSON Schema：{schema_json}"
+            )
         else:
             system = (
                 "你是软件工程课程项目的助手。只输出一个 JSON 对象，不要输出任何其他文字。"

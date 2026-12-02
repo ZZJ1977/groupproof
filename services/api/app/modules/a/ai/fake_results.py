@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.modules.a.ai.schemas import normalize_locale
+
 
 def _quote(text: str) -> str:
     text = " ".join(text.split())
@@ -11,6 +13,17 @@ def _quote(text: str) -> str:
 
 
 def extract_requirements(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
+    mod_name = "Sample Module" if is_en else "範例模組" if is_hant else "示例模块"
+    mod_desc = (
+        "Placeholder result; replaced once real AI is connected."
+        if is_en
+        else "固定假結果，接入真實 AI 後替換"
+        if is_hant
+        else "固定假结果，接入真实 AI 后替换"
+    )
     requirements = []
     citations = []
     for document in payload["documents"]:
@@ -21,27 +34,42 @@ def extract_requirements(payload: dict[str, Any]) -> dict:
             "quote": _quote(segment["text"]),
         }
         citations.append(citation)
+        req_title = (
+            f"[Sample] Requirement from {document['title']}"
+            if is_en
+            else f"【範例】{document['title']} 中的需求"
+            if is_hant
+            else f"【示例】{document['title']} 中的需求"
+        )
         requirements.append(
             {
-                "title": f"【示例】{document['title']} 中的需求",
+                "title": req_title,
                 "description": _quote(segment["text"]),
-                "module": "示例模块",
+                "module": mod_name,
                 "sources": [citation],
             }
         )
     conflicts = []
     if len(citations) >= 2:
-        conflicts.append(
-            {"description": "【示例】两份资料对同一功能的描述可能不一致", "sources": citations[:2]}
+        conflict_desc = (
+            "[Sample] Two documents may describe the same feature inconsistently"
+            if is_en
+            else "【範例】兩份資料對同一功能的描述可能不一致"
+            if is_hant
+            else "【示例】两份资料对同一功能的描述可能不一致"
         )
+        conflicts.append({"description": conflict_desc, "sources": citations[:2]})
     return {
-        "modules": [{"name": "示例模块", "description": "固定假结果，接入真实 AI 后替换"}],
+        "modules": [{"name": mod_name, "description": mod_desc}],
         "requirements": requirements,
         "conflicts": conflicts,
     }
 
 
 def suggest_tasks(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
     covered = {rid for task in payload.get("tasks", []) for rid in task["requirement_ids"]}
     uncovered = [r for r in payload["requirements"] if r["id"] not in covered]
     return {
@@ -49,9 +77,27 @@ def suggest_tasks(payload: dict[str, Any]) -> dict:
         "suggestions": [
             {
                 "requirement_id": r["id"],
-                "title": f"【示例】实现：{r['title']}",
-                "description": "固定假结果，接入真实 AI 后替换",
-                "acceptance_criteria": [f"{r['title']} 可以在页面上完成并通过演示"],
+                "title": (
+                    f"[Sample] Implement: {r['title']}"
+                    if is_en
+                    else f"【範例】實作：{r['title']}"
+                    if is_hant
+                    else f"【示例】实现：{r['title']}"
+                ),
+                "description": (
+                    "Placeholder result; replaced once real AI is connected."
+                    if is_en
+                    else "固定假結果，接入真實 AI 後替換"
+                    if is_hant
+                    else "固定假结果，接入真实 AI 后替换"
+                ),
+                "acceptance_criteria": [
+                    f"{r['title']} works end-to-end in the UI and passes demo review"
+                    if is_en
+                    else f"{r['title']} 可以在頁面上完成並通過展示驗收"
+                    if is_hant
+                    else f"{r['title']} 可以在页面上完成并通过演示"
+                ],
             }
             for r in uncovered
         ],
@@ -59,18 +105,38 @@ def suggest_tasks(payload: dict[str, Any]) -> dict:
 
 
 def match_evidence(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
     evidence = payload["evidence"]
+    reason = (
+        "[Sample] Placeholder result: evidence-to-criterion alignment requires human confirmation."
+        if is_en
+        else "【範例】固定假結果：證據與標準的匹配需要人工確認"
+        if is_hant
+        else "【示例】固定假结果：证据与标准的匹配需要人工确认"
+    )
+    missing_text = (
+        "No evidence has been submitted yet"
+        if is_en
+        else "尚未提交任何證據"
+        if is_hant
+        else "没有提交任何证据"
+    )
     return {
         "criterion_id": payload["criterion"]["id"],
         "verdict": "partial" if evidence else "insufficient",
         "confidence": 0.5 if evidence else 0.0,
         "matched_evidence_ids": [item["id"] for item in evidence[:3]],
-        "reasons": ["【示例】固定假结果：证据与标准的匹配需要人工确认"],
-        "missing": [] if evidence else ["没有提交任何证据"],
+        "reasons": [reason],
+        "missing": [] if evidence else [missing_text],
     }
 
 
 def explain_risk(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
     overdue = [task for task in payload["tasks"] if task.get("overdue")]
     severities = {risk["severity"] for risk in payload["risks"]}
     level = (
@@ -78,22 +144,52 @@ def explain_risk(payload: dict[str, Any]) -> dict:
         if "high" in severities or len(overdue) >= 3
         else ("medium" if overdue or "medium" in severities else "low")
     )
+    if is_en:
+        summary = (
+            f"[Sample] {len(overdue)} overdue task(s) and {len(payload['risks'])} active risk(s)"
+        )
+        explanation = (
+            "Placeholder estimate based on overdue task count and risk severity; "
+            "replaced once real AI is connected."
+        )
+        suggestions = [
+            "Prioritize resolving overdue tasks",
+            "Confirm owners and target dates in the next team standup",
+        ]
+    elif is_hant:
+        summary = f"【範例】{len(overdue)} 個任務逾期，{len(payload['risks'])} 條風險記錄"
+        explanation = "固定假結果：根據逾期任務數量和風險等級粗略估計，接入真實 AI 後替換。"
+        suggestions = ["優先處理逾期任務", "在組會上確認負責人與截止時間"]
+    else:
+        summary = f"【示例】{len(overdue)} 个任务逾期，{len(payload['risks'])} 条风险记录"
+        explanation = "固定假结果：根据逾期任务数量和风险等级粗略估计，接入真实 AI 后替换。"
+        suggestions = ["优先处理逾期任务", "在组会上确认负责人和截止时间"]
     return {
         "level": level,
-        "summary": f"【示例】{len(overdue)} 个任务逾期，{len(payload['risks'])} 条风险记录",
-        "explanation": "固定假结果：根据逾期任务数量和风险等级粗略估计，接入真实 AI 后替换。",
-        "suggestions": ["优先处理逾期任务", "在组会上确认负责人和截止时间"],
+        "summary": summary,
+        "explanation": explanation,
+        "suggestions": suggestions,
     }
 
 
 def analyze_implementation(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
+    reason = (
+        "[Sample] Placeholder result: code implementation analysis requires real AI."
+        if is_en
+        else "【範例】固定假結果：接入真實 AI 後才會分析程式碼"
+        if is_hant
+        else "【示例】固定假结果：接入真实 AI 后才会分析代码"
+    )
     return {
         "findings": [
             {
                 "requirement_id": requirement["id"],
                 "status": "unclear",
                 "confidence": 0.0,
-                "reasons": ["【示例】固定假结果：接入真实 AI 后才会分析代码"],
+                "reasons": [reason],
                 "evidence": [],
                 "missing": [],
             }
@@ -103,13 +199,32 @@ def analyze_implementation(payload: dict[str, Any]) -> dict:
 
 
 def summarize_activity(payload: dict[str, Any]) -> dict:
-    title = str(payload.get("title") or "这次提交")
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
+    default_title = "This commit" if is_en else "這次提交" if is_hant else "这次提交"
+    title = str(payload.get("title") or default_title)
     body = " ".join(str(payload.get("body") or "").split())
     files = payload.get("files") or []
     file_names = ", ".join(str(item.get("path")) for item in files[:4] if item.get("path"))
-    implementation = body[:560] or (
-        f"修改了 {file_names}。" if file_names else "提交说明没有提供足够的实现细节。"
-    )
+    if is_en:
+        fallback_impl = (
+            f"Modified {file_names}."
+            if file_names
+            else "The commit message does not provide enough implementation details."
+        )
+        missing_ctx = ["Commit description does not state impact scope or verification results."]
+    elif is_hant:
+        fallback_impl = (
+            f"修改了 {file_names}。" if file_names else "提交說明沒有提供足夠的實作細節。"
+        )
+        missing_ctx = ["提交正文沒有說明影響範圍或驗證結果"]
+    else:
+        fallback_impl = (
+            f"修改了 {file_names}。" if file_names else "提交说明没有提供足够的实现细节。"
+        )
+        missing_ctx = ["提交正文没有说明影响范围或验证结果"]
+    implementation = body[:560] or fallback_impl
     file_path = next(
         (str(item.get("path")) for item in files if isinstance(item, dict) and item.get("path")),
         "",
@@ -128,24 +243,68 @@ def summarize_activity(payload: dict[str, Any]) -> dict:
         "risks": [],
         "evidence": [evidence],
         "confidence": 0.5 if body else 0.2,
-        "insufficient_context": [] if body else ["提交正文没有说明影响范围或验证结果"],
+        "insufficient_context": [] if body else missing_ctx,
     }
 
 
 def generate_project_blueprint(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
     docs = payload.get("documents") or []
     members = payload.get("members") or []
     first_doc = docs[0] if docs else {}
     first_member_id = members[0]["id"] if members else None
-    quote = _quote(str(first_doc.get("text") or "示例分工计划文档"))
-    mod_name = "核心功能模块"
-    req_title = f"【示例】{first_doc.get('title') or '项目资料'} 核心功能实现"
-    ms_title = "第 1 阶段：核心功能交付"
+    quote = _quote(
+        str(
+            first_doc.get("text")
+            or ("Sample project division document" if is_en else "示例分工计划文档")
+        )
+    )
+    if is_en:
+        mod_name = "Core Feature Module"
+        mod_desc = (
+            "Auto-summarized module from project documents "
+            "(placeholder; replaced once real AI is connected)."
+        )
+        req_title = f"[Sample] {first_doc.get('title') or 'Project Document'} Core Implementation"
+        ms_title = "Phase 1: Core Feature Delivery"
+        ms_desc = "Complete phase requirement implementation, code commits, and acceptance prep."
+        ms_delivs = [
+            "Core feature code committed and linked to tasks",
+            "Phase acceptance criteria verified",
+        ]
+        task_title = f"Implement: {req_title}"[:240]
+        task_crit = ["Core UI and backend APIs integrated with verified code commits"]
+        in_scope = "Covers all core modules and deliverables defined in uploaded documents."
+        out_of_scope = "Extended capabilities not specified in project documents."
+    elif is_hant:
+        mod_name = "核心功能模組"
+        mod_desc = "根據專案資料自動歸納的功能模組（範例結果，接入真實 AI 後替換）。"
+        req_title = f"【範例】{first_doc.get('title') or '專案資料'} 核心功能實作"
+        ms_title = "第 1 階段：核心功能交付"
+        ms_desc = "完成階段需求實作、程式碼提交與驗收準備。"
+        ms_delivs = ["核心功能程式碼提交並關聯任務", "完成階段驗收標準核驗"]
+        task_title = f"實作：{req_title}"[:240]
+        task_crit = ["核心頁面與後端介面聯調通過並有真實程式碼提交記錄"]
+        in_scope = "覆蓋上傳資料中的全部核心模組與交付需求。"
+        out_of_scope = "未在資料中約定的擴展能力。"
+    else:
+        mod_name = "核心功能模块"
+        mod_desc = "根据项目资料自动归纳的功能模块（示例结果，接入真实 AI 后替换）。"
+        req_title = f"【示例】{first_doc.get('title') or '项目资料'} 核心功能实现"
+        ms_title = "第 1 阶段：核心功能交付"
+        ms_desc = "完成阶段需求实现、代码提交与验收准备。"
+        ms_delivs = ["核心功能代码提交并关联任务", "完成阶段验收标准核验"]
+        task_title = f"实现：{req_title}"[:240]
+        task_crit = ["核心页面与后端接口联调通过并有真实代码提交记录"]
+        in_scope = "覆盖上传资料中的全部核心模块与交付需求。"
+        out_of_scope = "未在资料中约定的扩展能力。"
     return {
         "modules": [
             {
                 "name": mod_name,
-                "description": "根据项目资料自动归纳的功能模块（示例结果，接入真实 AI 后替换）。",
+                "description": mod_desc,
                 "owner_id": first_member_id,
             }
         ],
@@ -162,14 +321,14 @@ def generate_project_blueprint(payload: dict[str, Any]) -> dict:
         "milestones": [
             {
                 "title": ms_title,
-                "description": "完成阶段需求实现、代码提交与验收准备。",
+                "description": ms_desc,
                 "deadline": payload.get("end_date") or "2026-12-03",
-                "deliverables": ["核心功能代码提交并关联任务", "完成阶段验收标准核验"],
+                "deliverables": ms_delivs,
             }
         ],
         "tasks": [
             {
-                "title": f"实现：{req_title}"[:240],
+                "title": task_title,
                 "description": quote,
                 "module": mod_name,
                 "requirement_titles": [req_title[:240]],
@@ -177,11 +336,11 @@ def generate_project_blueprint(payload: dict[str, Any]) -> dict:
                 "assignee_ids": [first_member_id] if first_member_id else [],
                 "priority": "high",
                 "weight": 100,
-                "acceptance_criteria": ["核心页面与后端接口联调通过并有真实代码提交记录"],
+                "acceptance_criteria": task_crit,
             }
         ],
-        "in_scope": "覆盖上传资料中的全部核心模块与交付需求。",
-        "out_of_scope": "未在资料中约定的扩展能力。",
+        "in_scope": in_scope,
+        "out_of_scope": out_of_scope,
     }
 
 
@@ -371,6 +530,9 @@ def _commit_domain_key(commit: dict[str, Any]) -> str:
 
 
 def discover_tasks_from_code(payload: dict[str, Any]) -> dict:
+    loc = normalize_locale(payload.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
     commits = payload.get("unmatched_commits") or []
     modules = payload.get("modules") or []
     existing_tasks = payload.get("existing_tasks") or []
@@ -443,34 +605,82 @@ def discover_tasks_from_code(payload: dict[str, Any]) -> dict:
             for f in c.get("files") or []:
                 if f not in sample_files:
                     sample_files.append(str(f))
-        files_desc = "、".join(sample_files[:5]) or domain
-        title = (first_title or f"补录 {domain} 功能实现")[:180]
+        sep = ", " if is_en else "、"
+        files_desc = sep.join(sample_files[:5]) or domain
+        if is_en:
+            title = (first_title or f"Supplemental implementation in {domain}")[:180]
+            description = (
+                f"Code-discovered supplemental task synthesized from {len(items)} unmatched "
+                f"commit(s) (~{total_lines} effective lines across {files_desc})."
+            )[:2800]
+            criteria = [
+                (
+                    f'Core implementation of "{title[:60]}" is complete '
+                    "and compatible with existing flows"
+                ),
+                (
+                    "Unit tests or runtime verification records pass team manual review "
+                    f"(ref: {files_desc[:120]})"
+                ),
+            ]
+            rationale = (
+                f"Detected {len(items)} substantive unmatched commit(s) "
+                f"concentrated in `{domain}`; "
+                + (
+                    "recommended as a subtask under the matching parent task."
+                    if action_type == "new_subtask"
+                    else "recommended as a new top-level supplemental task."
+                )
+            )
+        elif is_hant:
+            title = (first_title or f"補錄 {domain} 功能實作")[:180]
+            description = (
+                f"基於 {len(items)} 條未歸屬程式碼提交（共約 {total_lines} 行有效變更，"
+                f"涉及 {files_desc}）歸納的演進增補任務草案。"
+            )[:2800]
+            criteria = [
+                f"「{title[:60]}」核心程式碼邏輯完整落地並與現有流程相容",
+                f"補充對應單元測試或執行驗證記錄並經團隊人工驗收確認（參考檔案：{files_desc[:120]}）",
+            ]
+            rationale = (
+                f"偵測到 {len(items)} 條集中在 `{domain}` 目錄的實質程式碼提交未歸屬任務，"
+                + (
+                    "建議拆分為子任務補錄。"
+                    if action_type == "new_subtask"
+                    else "建議新增頂層增補任務。"
+                )
+            )
+        else:
+            title = (first_title or f"补录 {domain} 功能实现")[:180]
+            description = (
+                f"基于 {len(items)} 条未归属代码提交（共约 {total_lines} 行有效变更，"
+                f"涉及 {files_desc}）归纳的演进增补任务草案。"
+            )[:2800]
+            criteria = [
+                f"「{title[:60]}」核心代码逻辑完整落地并与现有流程兼容",
+                f"补充对应单元测试或运行验证记录并经团队人工验收确认（参考文件：{files_desc[:120]}）",
+            ]
+            rationale = (
+                f"检测到 {len(items)} 条集中在 `{domain}` 目录的实质代码提交未归属任务，"
+                + (
+                    "建议拆分为子任务补录。"
+                    if action_type == "new_subtask"
+                    else "建议新增顶层增补任务。"
+                )
+            )
         suggestions.append(
             {
                 "action_type": action_type,
                 "title": title,
-                "description": (
-                    f"基于 {len(items)} 条未归属代码提交（共约 {total_lines} 行有效变更，"
-                    f"涉及 {files_desc}）归纳的演进增补任务草案。"
-                )[:2800],
-                "acceptance_criteria": [
-                    f"「{title[:60]}」核心代码逻辑完整落地并与现有流程兼容",
-                    f"补充对应单元测试或运行验证记录并经团队人工验收确认（参考文件：{files_desc[:120]}）",
-                ],
+                "description": description,
+                "acceptance_criteria": criteria,
                 "target_task_id": None,
                 "suggested_parent_task_id": suggested_parent_id,
                 "suggested_module_id": suggested_module_id,
                 "suggested_assignee_ids": assignees[:5],
                 "suggested_weight": weight,
                 "source_commit_ids": commit_ids[:40],
-                "rationale": (
-                    f"检测到 {len(items)} 条集中在 `{domain}` 目录的实质代码提交未归属任务，"
-                    + (
-                        "建议拆分为子任务补录。"
-                        if action_type == "new_subtask"
-                        else "建议新增顶层增补任务。"
-                    )
-                ),
+                "rationale": rationale,
                 "confidence": 0.78 if len(items) >= 2 else 0.72,
             }
         )

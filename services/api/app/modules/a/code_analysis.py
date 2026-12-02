@@ -59,6 +59,7 @@ def analyze_project_code(
     project_id: UUID,
     requirements: list[ai.ImplRequirement],
     *,
+    locale: str | None = None,
     provider: ai.AIProvider | None = None,
 ) -> ai.ImplementationAnalysisResult:
     permissions.require_project_member(session, actor, project_id, write=False)
@@ -70,7 +71,10 @@ def analyze_project_code(
         raise ApiError(409, "NO_RELEVANT_CODE", "没有找到与这些需求相关的代码文件。")
     return ai.analyze_implementation(
         ai.ImplementationAnalysisInput(
-            project_id=project_id, requirements=requirements, files=chosen
+            project_id=project_id,
+            locale=ai.normalize_locale(locale),
+            requirements=requirements,
+            files=chosen,
         ),
         provider=provider,
         usage=ai.AIUsageContext(user_id=actor.id, project_id=project_id),

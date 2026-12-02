@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from starlette.background import BackgroundTask
 
 from app.api.errors import ApiError
@@ -65,7 +65,12 @@ def requirements_board(project_id: UUID, request: Request, session: Database, us
 
 @router.post("/projects/{project_id}/analysis", status_code=202)
 def start_analysis(
-    project_id: UUID, request: Request, session: Database, user: CurrentUser, key: IdempotencyKey
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    key: IdempotencyKey,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     started: list[UUID] = []
 
@@ -74,13 +79,14 @@ def start_analysis(
         started.append(run.id)
         return requirements_service._run_dto(run)
 
+    payload = {"locale": locale} if locale else {}
     response = _write(
         session,
         request,
         user,
         key,
         f"project.analysis:{project_id}",
-        {},
+        payload,
         execute,
         202,
         integrity_error=ApiError(409, "ANALYSIS_RUNNING", "分析正在进行中，请稍候。"),
@@ -88,7 +94,7 @@ def start_analysis(
     if started:
         # Runs after the response is sent; the page polls GET .../analysis/{run_id}.
         response.background = BackgroundTask(
-            requirements_service.run_analysis, session.get_bind(), started[0]
+            requirements_service.run_analysis, session.get_bind(), started[0], locale=locale
         )
     return response
 
@@ -109,9 +115,13 @@ def generate_ai_blueprint(
     key: IdempotencyKey,
     verification: Verification,
     command: GenerateBlueprintRequest | None = None,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     include_milestones = command.include_milestones if command is not None else True
+    resolved_locale = (command.locale if command is not None else None) or locale
     payload = command.model_dump(mode="json") if command is not None else {}
+    if resolved_locale and not payload.get("locale"):
+        payload["locale"] = resolved_locale
     return _write(
         session,
         request,
@@ -125,6 +135,7 @@ def generate_ai_blueprint(
             project_id,
             verification,
             include_milestones=include_milestones,
+            locale=resolved_locale,
             request=request,
         ),
         200,

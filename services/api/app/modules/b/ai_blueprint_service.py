@@ -34,6 +34,7 @@ from app.modules.a.ai import (
     BlueprintMemberBrief,
     ProjectBlueprintInput,
     generate_project_blueprint,
+    normalize_locale,
 )
 from app.modules.a.audit import record_audit
 from app.modules.b import planning_service, requirement_history
@@ -73,8 +74,11 @@ def _ai_req_key(title: str, module_name: str, material_id: UUID | None) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def auto_fill_scope_and_module_owners(session: Session, project: Project, actor_id: UUID) -> None:
+def auto_fill_scope_and_module_owners(
+    session: Session, project: Project, actor_id: UUID, *, locale: str | None = None
+) -> None:
     """Auto-populate empty baseline in_scope and missing/invalid functional_modules.owner_id."""
+    loc = normalize_locale(locale)
     active_members = list(
         session.scalars(
             select(ProjectMember)
@@ -103,8 +107,28 @@ def auto_fill_scope_and_module_owners(session: Session, project: Project, actor_
         if desc:
             synthesized = desc[:5000]
         elif modules:
-            mod_names = "、".join(m.name for m in modules[:12])
-            synthesized = f"围绕「{project.name}」完成以下核心模块的设计、开发与验收：{mod_names}。"
+            if loc == "en":
+                mod_names = ", ".join(m.name for m in modules[:12])
+                synthesized = (
+                    f'Design, implement, and verify the core modules for "{project.name}": '
+                    f"{mod_names}."
+                )
+            elif loc == "zh-Hant":
+                mod_names = "、".join(m.name for m in modules[:12])
+                synthesized = (
+                    f"圍繞「{project.name}」完成以下核心模組的設計、開發與驗收：{mod_names}。"
+                )
+            else:
+                mod_names = "、".join(m.name for m in modules[:12])
+                synthesized = (
+                    f"围绕「{project.name}」完成以下核心模块的设计、开发与验收：{mod_names}。"
+                )
+        elif loc == "en":
+            synthesized = (
+                f'Complete all core planned tasks and milestone deliverables for "{project.name}".'
+            )
+        elif loc == "zh-Hant":
+            synthesized = f"完成「{project.name}」規劃範圍內的全部核心任務與階段交付。"
         else:
             synthesized = f"完成「{project.name}」规划范围内的全部核心任务与阶段交付。"
         if scope_row is None:
@@ -161,9 +185,11 @@ def generate_and_apply_blueprint(
     *,
     provider: AIProvider | None = None,
     include_milestones: bool = True,
+    locale: str | None = None,
     request=None,
 ) -> BlueprintResultDTO:
     """读取项目已就绪的文字资料，由 AI 生成模块、需求、里程碑与任务分工草案。"""
+    loc = normalize_locale(locale)
     # 1) 只读读取项目、资料与成员（先不加写锁，避免 LLM 调用耗时占用行锁）
     relation = permissions.require_project_member(session, user, project_id, write=True)
     project = relation.project
@@ -220,10 +246,11 @@ def generate_and_apply_blueprint(
         .where(ProjectMember.project_id == project.id, ProjectMember.left_at.is_(None))
         .order_by(ProjectMember.joined_at, User.id)
     ).all()
+    member_fallback = "Member" if loc == "en" else "組員" if loc == "zh-Hant" else "组员"
     members = [
         BlueprintMemberBrief(
             id=uid,
-            name=name or "组员",
+            name=name or member_fallback,
             github_username=gh,
         )
         for uid, name, gh in member_rows
@@ -231,6 +258,7 @@ def generate_and_apply_blueprint(
     schedule = session.get(BProjectSchedule, project.id)
     payload = ProjectBlueprintInput(
         project_id=project.id,
+        locale=loc,
         project_name=project.name,
         start_date=schedule.start_date.isoformat() if schedule else None,
         end_date=project.final_deadline.date().isoformat() if project.final_deadline else None,
@@ -280,11 +308,15 @@ def generate_and_apply_blueprint(
     }
     modules_added = 0
 
+    default_mod_name = (
+        "Core Module" if loc == "en" else "核心模組" if loc == "zh-Hant" else "核心模块"
+    )
+
     def ensure_module(
         name: str, description: str = "", owner_id: UUID | None = None
     ) -> FunctionalModule:
         nonlocal modules_added
-        clean = name.strip()[:200] or "核心模块"
+        clean = name.strip()[:200] or default_mod_name
         existing = existing_modules.get(clean)
         if existing is not None:
             if owner_id and existing.owner_id is None:
@@ -503,7 +535,7 @@ def generate_and_apply_blueprint(
     )
 
     # 7) 自动补齐空的项目范围说明与缺失的模块负责人
-    auto_fill_scope_and_module_owners(session, project, user.id)
+    auto_fill_scope_and_module_owners(session, project, user.id, locale=loc)
 
     run.status = "succeeded"
     run.is_placeholder = result.is_placeholder

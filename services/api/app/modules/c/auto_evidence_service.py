@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models import AcceptanceCriterion, FunctionalModule, Task, TaskAssignee, User
-from app.modules.a import feishu, feishu_insights
+from app.modules.a import ai, feishu, feishu_insights
 from app.modules.a.models import FeishuAttachment, FeishuMessage
 from app.modules.c import file_evidence
 from app.modules.c.evidence_service import require_contributor
@@ -100,6 +100,28 @@ _FEISHU_CATEGORY_LABELS = {
     "decision": "团队决策",
     "blocker": "待跟进风险",
 }
+_FEISHU_CATEGORY_LABELS_EN = {
+    "division_confirm": "Division & Plan",
+    "task_progress": "Task Progress",
+    "doc_review": "Docs & Specs",
+    "decision": "Team Decision",
+    "blocker": "Follow-up Risk",
+}
+_FEISHU_CATEGORY_LABELS_HANT = {
+    "division_confirm": "分工與方案確認",
+    "task_progress": "任務推進",
+    "doc_review": "文件與規範",
+    "decision": "團隊決策",
+    "blocker": "待跟進風險",
+}
+
+
+def _feishu_category_label(category: str, locale: str) -> str:
+    if locale == "en":
+        return _FEISHU_CATEGORY_LABELS_EN.get(category, "Collaboration Insight")
+    if locale == "zh-Hant":
+        return _FEISHU_CATEGORY_LABELS_HANT.get(category, "協作結論")
+    return _FEISHU_CATEGORY_LABELS.get(category, "协作结论")
 
 
 def _extract_tokens(text: str) -> set[str]:
@@ -165,6 +187,8 @@ def _collect_project_files(
     assignees_by_task: dict[UUID, set[UUID]],
     criteria_by_task: dict[UUID, list[AcceptanceCriterion]],
     active_keys: set[tuple[UUID, str, str]],
+    *,
+    locale: str = "zh-Hans",
 ) -> int:
     if not tasks:
         return 0
@@ -253,12 +277,34 @@ def _collect_project_files(
         author_id = _pick_author(
             version.uploaded_by, assignees_by_task.get(matched_task.id, set()), actor_id
         )
-        ver_status = "正式版本" if lf.official_version_no == version.version_no else "最新版本"
-        ev_title = f"[项目资料] {lf.name} (v{version.version_no})"[:240]
-        ev_desc = (
-            f"自动归集自项目资料库（{ver_status} · {version.original_name}）。\n"
-            f"所属任务：{task_codes.get(matched_task.id, '')} {matched_task.title}"
-        ).strip()[:30000]
+        if locale == "en":
+            ver_status = (
+                "Official version"
+                if lf.official_version_no == version.version_no
+                else "Latest version"
+            )
+            ev_title = f"[Project File] {lf.name} (v{version.version_no})"[:240]
+            ev_desc = (
+                f"Auto-collected from project files ({ver_status} · {version.original_name}).\n"
+                f"Task: {task_codes.get(matched_task.id, '')} {matched_task.title}"
+            ).strip()[:30000]
+            file_reason = "Auto-collected project file as candidate evidence."
+        elif locale == "zh-Hant":
+            ver_status = "正式版本" if lf.official_version_no == version.version_no else "最新版本"
+            ev_title = f"[專案資料] {lf.name} (v{version.version_no})"[:240]
+            ev_desc = (
+                f"自動歸集自專案資料庫（{ver_status} · {version.original_name}）。\n"
+                f"所屬任務：{task_codes.get(matched_task.id, '')} {matched_task.title}"
+            ).strip()[:30000]
+            file_reason = "系統自動歸集專案檔案為候選證據。"
+        else:
+            ver_status = "正式版本" if lf.official_version_no == version.version_no else "最新版本"
+            ev_title = f"[项目资料] {lf.name} (v{version.version_no})"[:240]
+            ev_desc = (
+                f"自动归集自项目资料库（{ver_status} · {version.original_name}）。\n"
+                f"所属任务：{task_codes.get(matched_task.id, '')} {matched_task.title}"
+            ).strip()[:30000]
+            file_reason = "系统自动归集项目文件为候选证据。"
 
         ev_id = uuid4()
         session.add(
@@ -303,7 +349,7 @@ def _collect_project_files(
                 actor_id=actor_id,
                 decision="submitted",
                 resulting_status="candidate",
-                reason="系统自动归集项目文件为候选证据。",
+                reason=file_reason,
             )
         )
         active_keys.add(dedup_key)
@@ -321,6 +367,8 @@ def _collect_feishu_insights(
     assignees_by_task: dict[UUID, set[UUID]],
     criteria_by_task: dict[UUID, list[AcceptanceCriterion]],
     active_keys: set[tuple[UUID, str, str]],
+    *,
+    locale: str = "zh-Hans",
 ) -> int:
     if not tasks:
         return 0
@@ -353,7 +401,9 @@ def _collect_feishu_insights(
     candidates: list[tuple[Task, FeishuMessage, str, str, set[str]]] = []
 
     try:
-        insights_data = feishu_insights.get_collaboration_insights(session, user, project_id)
+        insights_data = feishu_insights.get_collaboration_insights(
+            session, user, project_id, locale=locale
+        )
     except Exception:  # noqa: BLE001 - 飞书洞察不可用时不阻断其它来源归集
         insights_data = {"items": []}
 
@@ -376,14 +426,22 @@ def _collect_feishu_insights(
         if anchor_msg is None:
             continue
 
-        cat_label = _FEISHU_CATEGORY_LABELS.get(str(item.get("category") or ""), "协作结论")
+        cat_label = _feishu_category_label(str(item.get("category") or ""), locale)
         title_core = (
             str(item.get("title") or "").strip() or anchor_msg.text.strip().splitlines()[0][:60]
         )
         summary = str(item.get("summary") or "").strip()
         basis = str(item.get("judgment_basis") or "").strip()
-        ev_title = f"[飞书·{cat_label}] {title_core}"[:240]
-        desc_parts = [p for p in [summary, f"判断依据：{basis}" if basis else ""] if p]
+        if locale == "en":
+            ev_title = f"[Feishu · {cat_label}] {title_core}"[:240]
+            basis_line = f"Reasoning: {basis}" if basis else ""
+        elif locale == "zh-Hant":
+            ev_title = f"[飛書·{cat_label}] {title_core}"[:240]
+            basis_line = f"判斷依據：{basis}" if basis else ""
+        else:
+            ev_title = f"[飞书·{cat_label}] {title_core}"[:240]
+            basis_line = f"判断依据：{basis}" if basis else ""
+        desc_parts = [p for p in [summary, basis_line] if p]
         ev_desc = ("\n".join(desc_parts) or anchor_msg.text.strip())[:30000]
         toks = _extract_tokens(f"{title_core} {summary} {anchor_msg.text}")
 
@@ -399,6 +457,13 @@ def _collect_feishu_insights(
 
     # 兜底：若尚未生成 AI 协作结论，按消息中显式提及的任务编号（如 #T-001）自动归集
     if not candidates:
+        fallback_prefix = (
+            "[Feishu Collaboration]"
+            if locale == "en"
+            else "[飛書協作]"
+            if locale == "zh-Hant"
+            else "[飞书协作]"
+        )
         for msg in sorted(
             all_msgs.values(), key=lambda m: (m.occurred_at, str(m.id)), reverse=True
         ):
@@ -414,7 +479,7 @@ def _collect_feishu_insights(
                     (
                         task,
                         msg,
-                        f"[飞书协作] {first_line}"[:240],
+                        f"{fallback_prefix} {first_line}"[:240],
                         text[:30000],
                         _extract_tokens(text),
                     )
@@ -470,13 +535,20 @@ def _collect_feishu_insights(
                 captured_by=user.id,
             )
         )
+        feishu_reason = (
+            "Auto-collected Feishu collaboration record as candidate evidence."
+            if locale == "en"
+            else "系統自動歸集飛書協作記錄為候選證據。"
+            if locale == "zh-Hant"
+            else "系统自动归集飞书协作记录为候选证据。"
+        )
         session.add(
             EvidenceDecision(
                 evidence_id=ev_id,
                 actor_id=user.id,
                 decision="submitted",
                 resulting_status="candidate",
-                reason="系统自动归集飞书协作记录为候选证据。",
+                reason=feishu_reason,
             )
         )
         active_keys.add(dedup_key)
@@ -489,8 +561,11 @@ def auto_collect_project_evidence(
     session: Session,
     user: User,
     project_id: UUID,
+    *,
+    locale: str | None = None,
 ) -> dict[str, int]:
     """一键三源自动归集：同步并自愈 GitHub 证据 + 归集项目资料 + 归集飞书 AI 协作结论。"""
+    loc = ai.normalize_locale(locale)
     access = get_project_access(session, user, project_id, lock=True)
     require_contributor(access)
 
@@ -529,7 +604,7 @@ def auto_collect_project_evidence(
         from app.modules.b import code_progress_service
 
         res = code_progress_service.sync_task_code_progress(
-            session, project_id, actor=user, require_member_auth=False
+            session, project_id, actor=user, require_member_auth=False, locale=loc
         )
         github_created = int(res.evidences_created or 0)
     except Exception as exc:  # noqa: BLE001 - 代码进度同步异常时不阻断文件与飞书归集
@@ -577,6 +652,7 @@ def auto_collect_project_evidence(
         assignees_by_task,
         criteria_by_task,
         active_keys,
+        locale=loc,
     )
     feishu_created = _collect_feishu_insights(
         session,
@@ -587,6 +663,7 @@ def auto_collect_project_evidence(
         assignees_by_task,
         criteria_by_task,
         active_keys,
+        locale=loc,
     )
     session.flush()
     return {

@@ -267,11 +267,12 @@ def auto_collect(
     request: Request,
     session: Database,
     user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     return success(
         commit_command(
             session,
-            lambda: auto_collect_project_evidence(session, user, project_id),
+            lambda: auto_collect_project_evidence(session, user, project_id, locale=locale),
         ),
         request,
     )

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.db.models import Task
-from app.modules.a.ai import AIUsageContext, RiskExplanationInput, explain_risk
+from app.modules.a.ai import AIUsageContext, RiskExplanationInput, explain_risk, normalize_locale
 from app.modules.a.ai.schemas import RiskRecord, TaskProgressBrief
 from app.modules.d.models import Risk
 
@@ -23,7 +23,9 @@ def risk_counts(risks: Iterable[Risk]) -> dict[str, int]:
     }
 
 
-def risk_advice(session: Session, project_id: UUID, user_id: UUID) -> dict | None:
+def risk_advice(
+    session: Session, project_id: UUID, user_id: UUID, *, locale: str | None = None
+) -> dict | None:
     """Return A's advice or None while preserving deterministic risk facts."""
     tasks = session.scalars(select(Task).where(Task.project_id == project_id).limit(500)).all()
     risks = session.scalars(
@@ -34,6 +36,7 @@ def risk_advice(session: Session, project_id: UUID, user_id: UUID) -> dict | Non
     ).all()
     payload = RiskExplanationInput(
         project_id=project_id,
+        locale=normalize_locale(locale),
         tasks=[
             TaskProgressBrief(
                 id=task.id,

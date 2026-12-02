@@ -43,8 +43,10 @@ from app.modules.a.ai.schemas import (
     RequirementExtractionResult,
     RiskExplanationInput,
     RiskExplanationResult,
+    SupportedLocale,
     TaskSuggestionInput,
     TaskSuggestionResult,
+    normalize_locale,
 )
 from app.modules.a.ai.usage import AIUsageContext
 
@@ -52,6 +54,8 @@ __all__ = [
     "AIProvider",
     "AIUsageContext",
     "AIUnavailable",
+    "SupportedLocale",
+    "normalize_locale",
     "CodeDiscoveryCommitBrief",
     "CodeDiscoveryExistingTaskBrief",
     "CodeDiscoveryMemberBrief",

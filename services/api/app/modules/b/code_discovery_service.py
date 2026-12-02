@@ -43,6 +43,7 @@ from app.modules.a.ai import (
     CodeDiscoveryModuleBrief,
     CodeTaskDiscoveryInput,
     discover_tasks_from_code,
+    normalize_locale,
 )
 from app.modules.a.ai.provider import AIProvider
 from app.modules.a.audit import record_audit
@@ -102,6 +103,18 @@ from app.modules.d.contribution import _effective_code_lines, _is_merge_commit
 _CODE_DISCOVERY_EVIDENCE_REASON = (
     "由代码演进增补任务自动挂接的来源代码提交候选证据，待人工复核确认。"
 )
+
+
+def _code_discovery_evidence_reason(locale: str | None) -> str:
+    loc = normalize_locale(locale)
+    if loc == "en":
+        return (
+            "Candidate evidence auto-attached from source commits of a Code-Discovered task; "
+            "pending manual review."
+        )
+    if loc == "zh-Hant":
+        return "由程式碼演進增補任務自動掛接的來源程式碼提交候選證據，待人工複核確認。"
+    return _CODE_DISCOVERY_EVIDENCE_REASON
 
 
 @dataclass
@@ -196,6 +209,7 @@ def _find_unmatched_commit_records(
     project_id: UUID,
     *,
     max_commits: int | None = None,
+    locale: str | None = None,
 ) -> list[_UnmatchedCommitRecord]:
     """Identify substantive non-bot/non-merge/non-lockfile commits not yet linked to any task."""
     if not _has_tables(session, GithubActivity.__tablename__):
@@ -223,10 +237,10 @@ def _find_unmatched_commit_records(
         ).all()
     }
     stats_by_task, ai_summaries, _, _ = _match_commits_to_tasks_and_criteria(
-        session, project_id, facts.tasks, facts.meta, modules_by_id, facts.criteria
+        session, project_id, facts.tasks, facts.meta, modules_by_id, facts.criteria, locale=locale
     )
     if not ai_summaries:
-        ai_summaries = _load_ai_summaries(session, project_id)
+        ai_summaries = _load_ai_summaries(session, project_id, locale=locale)
 
     matched_ids: set[UUID] = set()
     for stat in stats_by_task.values():
@@ -631,13 +645,17 @@ def scan_code_discoveries(
     project_id: UUID,
     cmd: ScanCodeDiscoveriesRequest | None = None,
     *,
+    locale: str | None = None,
     provider: AIProvider | None = None,
     request=None,
 ) -> CodeDiscoveryScanResultDTO:
     relation = permissions.require_project_member(session, user, project_id)
     project = relation.project
     max_commits = cmd.max_commits if cmd is not None else 60
-    unmatched = _find_unmatched_commit_records(session, project_id, max_commits=max_commits)
+    loc = normalize_locale((cmd.locale if cmd is not None else None) or locale)
+    unmatched = _find_unmatched_commit_records(
+        session, project_id, max_commits=max_commits, locale=loc
+    )
     if not unmatched:
         listing = _build_list_dto(session, project, user, relation, unmatched=[])
         return CodeDiscoveryScanResultDTO(**listing.model_dump(), created_count=0)
@@ -657,8 +675,12 @@ def scan_code_discoveries(
         if member_ids
         else []
     )
+    fallback_member_name = (
+        "Project Member" if loc == "en" else "專案成員" if loc == "zh-Hant" else "项目成员"
+    )
     ai_input = CodeTaskDiscoveryInput(
         project_id=project_id,
+        locale=loc,
         project_name=project.name,
         modules=[
             CodeDiscoveryModuleBrief(id=m.id, name=m.name, description=(m.description or "")[:600])
@@ -681,7 +703,7 @@ def scan_code_discoveries(
         members=[
             CodeDiscoveryMemberBrief(
                 id=m.id,
-                name=_user_display_name(m),
+                name=_user_display_name(m, fallback=fallback_member_name),
                 github_username=m.github_username,
             )
             for m in members[:30]
@@ -812,12 +834,16 @@ def _attach_commits_as_candidate_evidences(
     *,
     assignee_ids: list[UUID],
     fallback_actor_id: UUID,
+    locale: str | None = None,
 ) -> int:
     """Attach source commits to ``task`` as candidate GitHub Evidence records idempotently."""
     if not commit_ids or not _has_tables(
         session, Evidence.__tablename__, EvidenceSourceSnapshot.__tablename__
     ):
         return 0
+    loc = normalize_locale(locale)
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
 
     activities = list(
         session.scalars(
@@ -833,7 +859,7 @@ def _attach_commits_as_candidate_evidences(
     if not activities:
         return 0
 
-    ai_summaries = _load_ai_summaries(session, project_id)
+    ai_summaries = _load_ai_summaries(session, project_id, locale=loc)
     existing_keys: set[tuple[UUID, str]] = set()
     for ev_task_id, content_json in session.execute(
         select(Evidence.task_id, EvidenceSourceSnapshot.content_json)
@@ -872,7 +898,10 @@ def _attach_commits_as_candidate_evidences(
         ai_headline, ai_impl, ai_impact, ai_ver = _extract_ai_summary_fields(
             ai_summaries.get(act.id)
         )
-        ev_title = f"[{short_sha}] {ai_headline or act.title or 'GitHub 代码提交'}"[:240]
+        default_commit_label = (
+            "GitHub Commit" if is_en else "GitHub 程式碼提交" if is_hant else "GitHub 代码提交"
+        )
+        ev_title = f"[{short_sha}] {ai_headline or act.title or default_commit_label}"[:240]
         detail = act.detail if isinstance(act.detail, dict) else {}
         raw_files = detail.get("files") if isinstance(detail.get("files"), list) else []
         file_paths = [
@@ -880,17 +909,43 @@ def _attach_commits_as_candidate_evidences(
             for item in raw_files
             if isinstance(item, dict) and item.get("path")
         ]
-        desc_lines = [f"实现内容：{ai_impl or act.summary or act.title or 'GitHub 代码提交'}"]
-        if ai_impact:
-            desc_lines.append(f"影响范围：{ai_impact}")
-        if ai_ver:
-            desc_lines.append(f"验证说明：{'；'.join(ai_ver[:2])}")
-        if file_paths:
-            preview = "、".join(file_paths[:8])
-            suffix = f" 等 {len(file_paths)} 个文件" if len(file_paths) > 8 else ""
-            desc_lines.append(f"改动文件：{preview}{suffix}")
-        author_label = act.author_name or act.author_login or "项目成员"
-        desc_lines.append(f"提交人：{author_label} · 提交编号：{short_sha}")
+        impl_text = ai_impl or act.summary or act.title or default_commit_label
+        if is_en:
+            desc_lines = [f"Implementation: {impl_text}"]
+            if ai_impact:
+                desc_lines.append(f"Impact: {ai_impact}")
+            if ai_ver:
+                desc_lines.append(f"Verification: {'; '.join(ai_ver[:2])}")
+            if file_paths:
+                preview = ", ".join(file_paths[:8])
+                suffix = f" (+{len(file_paths) - 8} more)" if len(file_paths) > 8 else ""
+                desc_lines.append(f"Changed files: {preview}{suffix}")
+            author_label = act.author_name or act.author_login or "Project Member"
+            desc_lines.append(f"Author: {author_label} · Commit: {short_sha}")
+        elif is_hant:
+            desc_lines = [f"實作內容：{impl_text}"]
+            if ai_impact:
+                desc_lines.append(f"影響範圍：{ai_impact}")
+            if ai_ver:
+                desc_lines.append(f"驗證說明：{'；'.join(ai_ver[:2])}")
+            if file_paths:
+                preview = "、".join(file_paths[:8])
+                suffix = f" 等 {len(file_paths)} 個檔案" if len(file_paths) > 8 else ""
+                desc_lines.append(f"異動檔案：{preview}{suffix}")
+            author_label = act.author_name or act.author_login or "專案成員"
+            desc_lines.append(f"提交人：{author_label} · 提交編號：{short_sha}")
+        else:
+            desc_lines = [f"实现内容：{impl_text}"]
+            if ai_impact:
+                desc_lines.append(f"影响范围：{ai_impact}")
+            if ai_ver:
+                desc_lines.append(f"验证说明：{'；'.join(ai_ver[:2])}")
+            if file_paths:
+                preview = "、".join(file_paths[:8])
+                suffix = f" 等 {len(file_paths)} 个文件" if len(file_paths) > 8 else ""
+                desc_lines.append(f"改动文件：{preview}{suffix}")
+            author_label = act.author_name or act.author_login or "项目成员"
+            desc_lines.append(f"提交人：{author_label} · 提交编号：{short_sha}")
         ev_desc = "\n".join(desc_lines)
 
         if act.author_user_id and act.author_user_id in assignee_set:
@@ -946,7 +1001,7 @@ def _attach_commits_as_candidate_evidences(
                 actor_id=author_id,
                 decision="submitted",
                 resulting_status="candidate",
-                reason=_CODE_DISCOVERY_EVIDENCE_REASON,
+                reason=_code_discovery_evidence_reason(loc),
             )
         )
         existing_keys.add((task.id, str(act.id)))
@@ -981,6 +1036,7 @@ def _ensure_module_id(
     preferred_module_id: UUID | None,
     *,
     owner_id: UUID,
+    locale: str | None = None,
 ) -> UUID:
     if preferred_module_id is not None:
         mod = session.get(FunctionalModule, preferred_module_id)
@@ -994,12 +1050,25 @@ def _ensure_module_id(
     )
     if first is not None:
         return first.id
+    loc = normalize_locale(locale)
     created = FunctionalModule(
         id=uuid4(),
         project_id=project.id,
         owner_id=owner_id,
-        name="代码演进增补模块",
-        description="由代码演进增补任务自动创建的默认模块。",
+        name=(
+            "Code-Discovered Module"
+            if loc == "en"
+            else "程式碼演進增補模組"
+            if loc == "zh-Hant"
+            else "代码演进增补模块"
+        ),
+        description=(
+            "Default module auto-created for code-discovered supplemental tasks."
+            if loc == "en"
+            else "由程式碼演進增補任務自動建立的預設模組。"
+            if loc == "zh-Hant"
+            else "由代码演进增补任务自动创建的默认模块。"
+        ),
         core=False,
         sort_order=99,
     )
@@ -1071,6 +1140,7 @@ def _materialize_supplemental_task(
     weight: int,
     acceptance_criteria: list[str],
     reason: str,
+    locale: str | None = None,
     request=None,
 ) -> tuple[Task, int]:
     """Atomically append an ``ai_code`` task without unfreezing plan or touching existing tasks."""
@@ -1187,6 +1257,7 @@ def _materialize_supplemental_task(
         commit_ids,
         assignee_ids=assignee_ids,
         fallback_actor_id=actor.id,
+        locale=locale,
     )
 
     row.status = "adopted"
@@ -1226,6 +1297,7 @@ def adopt_code_discovery(
     suggestion_id: UUID,
     cmd: AdoptCodeDiscoveryRequest | None = None,
     *,
+    locale: str | None = None,
     request=None,
 ) -> CodeDiscoveryActionResultDTO:
     relation = lock_project_for_write(session, user, project_id)
@@ -1238,6 +1310,7 @@ def adopt_code_discovery(
         raise ApiError(409, "ALREADY_PENDING_APPROVAL", "该建议已提交增补申请，请等待团队批准。")
 
     req = cmd or AdoptCodeDiscoveryRequest()
+    loc = normalize_locale(req.locale or locale)
     action_type = req.action_type or row.action_type
     reason = (req.reason or "").strip()
 
@@ -1277,6 +1350,7 @@ def adopt_code_discovery(
             commit_ids,
             assignee_ids=target_assignees or [user.id],
             fallback_actor_id=user.id,
+            locale=loc,
         )
         moment = now()
         row.action_type = "merge_existing"
@@ -1314,12 +1388,19 @@ def adopt_code_discovery(
         )
         session.flush()
         item_dto = _serialize_items(session, project, user, relation, plan, [row])[0]
+        merge_msg = (
+            f"Attached {attached} source commit(s) as candidate evidence on the target task."
+            if loc == "en"
+            else f"已將 {attached} 條來源程式碼提交歸併掛接為目標任務的候選證據。"
+            if loc == "zh-Hant"
+            else f"已将 {attached} 条来源代码提交归并挂接为目标任务的候选证据。"
+        )
         return CodeDiscoveryActionResultDTO(
             item=item_dto,
             task_id=target_task.id,
             adopted_immediately=True,
             attached_evidence_count=attached,
-            message=f"已将 {attached} 条来源代码提交归并挂接为目标任务的候选证据。",
+            message=merge_msg,
         )
 
     # L2 (new_subtask) & L3 (new_top_level)
@@ -1338,7 +1419,13 @@ def adopt_code_discovery(
     )
     criteria = [c.strip()[:2000] for c in raw_criteria if c and c.strip()][:30]
     if not criteria:
-        criteria = [f"完成「{title[:60]}」核心实现并通过团队人工验收"]
+        criteria = [
+            f'Complete core implementation of "{title[:60]}" and pass team manual acceptance'
+            if loc == "en"
+            else f"完成「{title[:60]}」核心實作並通過團隊人工驗收"
+            if loc == "zh-Hant"
+            else f"完成「{title[:60]}」核心实现并通过团队人工验收"
+        ]
 
     weight = int(req.weight if req.weight is not None else (row.suggested_weight or 3))
     if not 1 <= weight <= 100:
@@ -1364,11 +1451,11 @@ def adopt_code_discovery(
         if parent_task is None:
             raise ApiError(404, "PARENT_TASK_NOT_FOUND", "指定的父任务不存在。")
         module_id = _ensure_module_id(
-            session, project, req.module_id or parent_task.module_id, owner_id=user.id
+            session, project, req.module_id or parent_task.module_id, owner_id=user.id, locale=loc
         )
     else:
         module_id = _ensure_module_id(
-            session, project, req.module_id or row.suggested_module_id, owner_id=user.id
+            session, project, req.module_id or row.suggested_module_id, owner_id=user.id, locale=loc
         )
 
     is_frozen = plan is not None and plan.status == FROZEN
@@ -1424,15 +1511,23 @@ def adopt_code_discovery(
             weight=weight,
             acceptance_criteria=criteria,
             reason=reason,
+            locale=loc,
             request=request,
         )
         item_dto = _serialize_items(session, project, user, relation, plan, [row])[0]
+        created_msg = (
+            "Created Code-Discovered task and attached source commits as candidate evidence."
+            if loc == "en"
+            else "已建立程式碼演進增補任務，並自動掛接來源程式碼提交作為候選證據。"
+            if loc == "zh-Hant"
+            else "已创建代码演进增补任务，并自动挂接来源代码提交作为候选证据。"
+        )
         return CodeDiscoveryActionResultDTO(
             item=item_dto,
             task_id=new_task.id,
             adopted_immediately=True,
             attached_evidence_count=attached,
-            message="已创建代码演进增补任务，并自动挂接来源代码提交作为候选证据。",
+            message=created_msg,
         )
 
     row.approval_status = "pending_approval"
@@ -1467,12 +1562,20 @@ def adopt_code_discovery(
     )
     session.flush()
     item_dto = _serialize_items(session, project, user, relation, plan, [row])[0]
+    proposed_msg = (
+        f"Submitted supplemental task proposal (1/{req_approvals}); waiting for team approval "
+        "to activate without unfreezing the plan."
+        if loc == "en"
+        else f"已提交增補申請（1/{req_approvals}），等待團隊確認後在不解凍計畫的前提下自動生效。"
+        if loc == "zh-Hant"
+        else f"已提交增补申请（1/{req_approvals}），等待团队确认后在不解冻计划的前提下自动生效。"
+    )
     return CodeDiscoveryActionResultDTO(
         item=item_dto,
         task_id=None,
         adopted_immediately=False,
         attached_evidence_count=0,
-        message=f"已提交增补申请（1/{req_approvals}），等待团队确认后在不解冻计划的前提下自动生效。",
+        message=proposed_msg,
     )
 
 
@@ -1483,8 +1586,10 @@ def approve_code_discovery(
     suggestion_id: UUID,
     cmd: ApproveCodeDiscoveryRequest | None = None,
     *,
+    locale: str | None = None,
     request=None,
 ) -> CodeDiscoveryActionResultDTO:
+    loc = normalize_locale((cmd.locale if cmd is not None else None) or locale)
     relation = lock_project_for_write(session, user, project_id)
     project = relation.project
     plan = _latest_plan(session, project.id, lock=True)
@@ -1521,7 +1626,7 @@ def approve_code_discovery(
     parent_task_id = UUID(str(raw_parent)) if raw_parent else row.suggested_parent_task_id
     raw_module = payload.get("module_id")
     preferred_mod = UUID(str(raw_module)) if raw_module else row.suggested_module_id
-    module_id = _ensure_module_id(session, project, preferred_mod, owner_id=user.id)
+    module_id = _ensure_module_id(session, project, preferred_mod, owner_id=user.id, locale=loc)
 
     active_members = _members(session, project.id)
     active_member_set = set(active_members)
@@ -1541,7 +1646,13 @@ def approve_code_discovery(
         if str(c).strip()
     ]
     if not criteria:
-        criteria = [f"完成「{title[:60]}」核心实现并通过团队人工验收"]
+        criteria = [
+            f'Complete core implementation of "{title[:60]}" and pass team manual acceptance'
+            if loc == "en"
+            else f"完成「{title[:60]}」核心實作並通過團隊人工驗收"
+            if loc == "zh-Hant"
+            else f"完成「{title[:60]}」核心实现并通过团队人工验收"
+        ]
     extra_reason = cmd.reason.strip() if cmd and cmd.reason else ""
     reason = extra_reason or str(payload.get("reason") or "")
 
@@ -1569,12 +1680,26 @@ def approve_code_discovery(
         )
         session.flush()
         item_dto = _serialize_items(session, project, user, relation, plan, [row])[0]
+        partial_msg = (
+            f"Approval recorded ({len(approved_ids)}/{req_approvals}); waiting for remaining "
+            "teammate/leader approvals."
+            if loc == "en"
+            else (
+                f"已記錄確認（{len(approved_ids)}/{req_approvals}），"
+                "待滿足人數與組長確認條件後自動生效。"
+            )
+            if loc == "zh-Hant"
+            else (
+                f"已记录确认（{len(approved_ids)}/{req_approvals}），"
+                "待满足人数与组长确认条件后自动生效。"
+            )
+        )
         return CodeDiscoveryActionResultDTO(
             item=item_dto,
             task_id=None,
             adopted_immediately=False,
             attached_evidence_count=0,
-            message=f"已记录确认（{len(approved_ids)}/{req_approvals}），待满足人数与组长确认条件后自动生效。",
+            message=partial_msg,
         )
 
     new_task, attached = _materialize_supplemental_task(
@@ -1593,15 +1718,24 @@ def approve_code_discovery(
         weight=weight,
         acceptance_criteria=criteria,
         reason=reason,
+        locale=loc,
         request=request,
     )
     item_dto = _serialize_items(session, project, user, relation, plan, [row])[0]
+    approved_msg = (
+        "Supplemental task approved and activated without affecting the frozen plan "
+        "or existing task versions."
+        if loc == "en"
+        else "增補任務已批准並原子生效，原凍結計畫與已有任務版本不受影響。"
+        if loc == "zh-Hant"
+        else "增补任务已批准并原子生效，原冻结计划与已有任务版本不受影响。"
+    )
     return CodeDiscoveryActionResultDTO(
         item=item_dto,
         task_id=new_task.id,
         adopted_immediately=True,
         attached_evidence_count=attached,
-        message="增补任务已批准并原子生效，原冻结计划与已有任务版本不受影响。",
+        message=approved_msg,
     )
 
 
