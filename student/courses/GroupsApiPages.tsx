@@ -526,7 +526,7 @@ export function ChangeLeaderApiPage({ courseId, groupId }: { courseId: string; g
             <h2 className="mb-2.5 text-sm font-bold text-slate-900">{tr("正在确认的组长变更")}</h2>
             <div className="space-y-1.5 text-xs text-slate-700">
               <p>{tr("发起人：{0}", { 0: change.requested_by?.name ?? "—" })}</p>
-              <p>{tr("新组长：")}<strong className="text-slate-900">{change.candidate?.name ?? "—"}</strong></p>
+              <p>{tr("新组长：")}{" "}<strong className="text-slate-900">{change.candidate?.name ?? "—"}</strong></p>
               <p>{tr("原因：{0}", { 0: change.reason })}</p>
               <p className="text-slate-500">{tr("还需确认：{0}", { 0: change.waiting_for.map((p) => p.name ?? tr("组员")).join(getUiLocale() === "en" ? ", " : "、") || tr("无") })}</p>
             </div>

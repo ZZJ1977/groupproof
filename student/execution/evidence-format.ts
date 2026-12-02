@@ -13,7 +13,19 @@ export type ParsedEvidenceDetails = {
   otherLines: string[];
 };
 
-const IMPLEMENTATION_PREFIXES = ["实现内容：", "AI 代码实现分析："] as const;
+const IMPLEMENTATION_PREFIXES = [
+  "实现内容：",
+  "AI 代码实现分析：",
+  "Implementation:",
+  "AI Code Analysis:",
+] as const;
+
+function stripPrefix(line: string, prefixes: readonly string[]): string | null {
+  for (const prefix of prefixes) {
+    if (line.startsWith(prefix)) return line.slice(prefix.length).trim() || null;
+  }
+  return null;
+}
 
 /** Parses structured AI/GitHub/Feishu/file metadata lines from evidence descriptions for localized display. */
 export function parseEvidenceDetails(
@@ -38,60 +50,72 @@ export function parseEvidenceDetails(
     const line = rawLine.trim();
     if (!line) continue;
 
-    const implPrefix = IMPLEMENTATION_PREFIXES.find((prefix) => line.startsWith(prefix));
-    if (implPrefix) {
-      implementation = line.slice(implPrefix.length).trim() || null;
+    const impl = stripPrefix(line, IMPLEMENTATION_PREFIXES);
+    if (impl !== null) {
+      implementation = impl;
       continue;
     }
-    if (line.startsWith("影响范围：")) {
-      impact = line.slice("影响范围：".length).trim() || null;
+    const imp = stripPrefix(line, ["影响范围：", "Impact scope:", "Impact:"]);
+    if (imp !== null) {
+      impact = imp;
       continue;
     }
-    if (line.startsWith("验证说明：")) {
-      verification = line.slice("验证说明：".length).trim() || null;
+    const ver = stripPrefix(line, ["验证说明：", "Verification note:", "Verification:"]);
+    if (ver !== null) {
+      verification = ver;
       continue;
     }
-    if (line.startsWith("判断依据：")) {
-      judgmentBasis = line.slice("判断依据：".length).trim() || null;
+    const basis = stripPrefix(line, ["判断依据：", "Reasoning:"]);
+    if (basis !== null) {
+      judgmentBasis = basis;
       continue;
     }
-    if (line.startsWith("所属任务：")) {
-      linkedTaskText = line.slice("所属任务：".length).trim() || null;
+    const task = stripPrefix(line, ["所属任务：", "Task:"]);
+    if (task !== null) {
+      linkedTaskText = task;
       continue;
     }
-    if (line.startsWith("改动文件：")) {
-      let rawFiles = line.slice("改动文件：".length).trim();
-      const totalMatch = rawFiles.match(/\s*等\s*(\d+)\s*个文件$/);
+    const rawFilesVal = stripPrefix(line, ["改动文件：", "Changed files:"]);
+    if (rawFilesVal !== null) {
+      let rawFiles = rawFilesVal;
+      const totalMatch = rawFiles.match(
+        /(?:\s*等\s*(\d+)\s*个文件|\s*\((\d+)\s+files?\s+total\)|\s+and\s+(\d+)\s+more\s+files?)$/i,
+      );
       if (totalMatch) {
-        changedFilesTotal = Number(totalMatch[1]);
+        const parsedCount = Number(totalMatch[1] || totalMatch[2] || totalMatch[3]);
+        if (Number.isFinite(parsedCount)) {
+          changedFilesTotal = totalMatch[3] ? parsedCount : parsedCount;
+        }
         rawFiles = rawFiles.slice(0, totalMatch.index).trim();
       }
       changedFiles = rawFiles
         .split(/[、,，]/)
         .map((part) => part.trim())
         .filter(Boolean);
+      if (totalMatch?.[3] && changedFilesTotal !== null) {
+        changedFilesTotal = changedFiles.length + changedFilesTotal;
+      }
       continue;
     }
-    if (line.startsWith("原提交：")) {
-      originalCommit = line.slice("原提交：".length).trim() || null;
-      if (originalCommit) {
-        const structured = originalCommit.match(
-          /^(.*?)\s*·\s*提交人[：:]\s*(.+?)\s*(?:[（(]([0-9a-f]{6,12})[）)])?$/i,
-        );
-        if (structured) {
-          originalCommitTitle = structured[1].trim() || null;
-          commitAuthor = structured[2].trim() || null;
-          if (!commitTag && structured[3]) commitTag = structured[3];
-        } else {
-          originalCommitTitle = originalCommit;
-          const hashMatch = originalCommit.match(/[（(]([0-9a-f]{6,12})[）)]/i);
-          if (!commitTag && hashMatch) commitTag = hashMatch[1];
-        }
+    const rawOrig = stripPrefix(line, ["原提交：", "Original commit:"]);
+    if (rawOrig !== null) {
+      originalCommit = rawOrig;
+      const structured = originalCommit.match(
+        /^(.*?)\s*·\s*(?:提交人|Author)[：:]\s*(.+?)\s*(?:[（(]([0-9a-f]{6,12})[）)])?$/i,
+      );
+      if (structured) {
+        originalCommitTitle = structured[1].trim() || null;
+        commitAuthor = structured[2].trim() || null;
+        if (!commitTag && structured[3]) commitTag = structured[3];
+      } else {
+        originalCommitTitle = originalCommit;
+        const hashMatch = originalCommit.match(/[（(]([0-9a-f]{6,12})[）)]/i);
+        if (!commitTag && hashMatch) commitTag = hashMatch[1];
       }
       continue;
     }
     const authorOnly = line.match(
-      /^提交人[：:]\s*(.+?)(?:\s*·\s*提交编号[：:]\s*([0-9a-f]{6,12}))?$/i,
+      /^(?:提交人|Author)[：:]\s*(.+?)(?:\s*·\s*(?:提交编号|Commit)[：:]\s*([0-9a-f]{6,12}))?$/i,
     );
     if (authorOnly) {
       commitAuthor = authorOnly[1].trim() || null;

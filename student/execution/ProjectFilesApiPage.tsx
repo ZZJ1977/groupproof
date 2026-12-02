@@ -175,7 +175,7 @@ function FilesPage({ projectId, userId, query, updateQuery, selectedId, versionI
         </ul>
         {(syncResult.missing_feishu_scopes?.length ?? 0) > 0 && (
           <p className="mt-2 text-xs text-amber-800">
-            <span>{tr("缺少飞书只读权限：")}</span>
+            <span>{tr("缺少飞书只读权限：")}</span>{" "}
             <code className="rounded bg-amber-100 px-1 py-0.5">{(syncResult.missing_feishu_scopes ?? []).join(", ")}</code>
             {syncResult.feishu_auth_url && safeHttps(syncResult.feishu_auth_url) && (
               <>

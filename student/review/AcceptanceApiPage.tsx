@@ -181,7 +181,7 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
     async (signal?: AbortSignal) => {
       const [nextCheck, nextVerification, nextHistory] = await Promise.all([
         request<Check | null>(`${base}/integrity-check`, "GET", undefined, signal),
-        request<Verification | null>(`${base}/verification`, "GET", undefined, signal),
+        request<Verification | null>(`${base}/verification?locale=${encodeURIComponent(locale)}`, "GET", undefined, signal),
         request<HistoryRun[]>(`${base}/verification/history`, "GET", undefined, signal),
       ]);
       if (signal?.aborted) return;
@@ -189,7 +189,7 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
       setVerification(nextVerification);
       setHistory(nextHistory);
     },
-    [base],
+    [base, locale],
   );
 
   useEffect(() => {
@@ -269,7 +269,11 @@ export function AcceptanceApiPage({ projectId, taskId, screen }: { projectId: st
     setError("");
     setNotice("");
     try {
-      await request(`${base}/${path}`, "POST", undefined, signal);
+      const targetUrl =
+        path === "verification"
+          ? `${base}/${path}?locale=${encodeURIComponent(locale)}`
+          : `${base}/${path}`;
+      await request(targetUrl, "POST", undefined, signal);
       await refresh(signal);
       if (!signal?.aborted) {
         setNotice(message);

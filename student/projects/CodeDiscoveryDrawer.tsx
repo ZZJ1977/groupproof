@@ -18,7 +18,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { EmptyState, Feedback } from "@/shared/components/common";
 import { Button } from "@/shared/components/ui/button";
 import {
@@ -123,6 +123,7 @@ export function CodeDiscoveryDrawer({
   onOpenChange: (open: boolean) => void;
   onChanged?: () => void;
 }) {
+  const locale = useLocale();
   const t = useTranslations("codeDiscovery");
   const errorText = useBErrorMessage();
   const { userId } = useWorkspace();
@@ -186,7 +187,7 @@ export function CodeDiscoveryDrawer({
   };
 
   const scanMutation = useMutation({
-    mutationFn: () => scanCodeDiscoveries(projectId, { max_commits: 20 }),
+    mutationFn: () => scanCodeDiscoveries(projectId, { max_commits: 20, locale }),
     onSuccess: async (res) => {
       queryClient.setQueryData(["b-code-discoveries", userId, projectId], res);
       setNotice({
@@ -209,7 +210,7 @@ export function CodeDiscoveryDrawer({
     setBusy([item.id], true);
     setNotice(null);
     try {
-      const res = await adoptCodeDiscovery(projectId, item.id, payload);
+      const res = await adoptCodeDiscovery(projectId, item.id, { ...payload, locale });
       setNotice({
         tone: "success",
         text:
@@ -231,7 +232,11 @@ export function CodeDiscoveryDrawer({
     setBusy([item.id], true);
     setNotice(null);
     try {
-      const res = await approveCodeDiscovery(projectId, item.id, reason ? { reason } : {});
+      const res = await approveCodeDiscovery(
+        projectId,
+        item.id,
+        reason ? { reason, locale } : { locale },
+      );
       setNotice({
         tone: "success",
         text: res.message?.trim() || t("approveSuccess"),
@@ -563,7 +568,7 @@ export function CodeDiscoveryDrawer({
                     disabled={visibleSelectedItems.length === 0 || batchAction !== null}
                     onClick={() =>
                       void runBatch("adopt", visibleSelectedItems, (item) =>
-                        adoptCodeDiscovery(projectId, item.id, buildAdoptPayload(item, getDraft(item))),
+                        adoptCodeDiscovery(projectId, item.id, { ...buildAdoptPayload(item, getDraft(item)), locale }),
                       )
                     }
                     data-testid="code-discovery-batch-adopt"
@@ -580,7 +585,7 @@ export function CodeDiscoveryDrawer({
                     disabled={approvableSelectedItems.length === 0 || batchAction !== null}
                     onClick={() =>
                       void runBatch("approve", approvableSelectedItems, (item) =>
-                        approveCodeDiscovery(projectId, item.id, {}),
+                        approveCodeDiscovery(projectId, item.id, { locale }),
                       )
                     }
                     data-testid="code-discovery-batch-approve"

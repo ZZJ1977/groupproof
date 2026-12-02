@@ -83,29 +83,38 @@ export function createCClient(client = createApiClient()) {
         params: { path: { project_id: projectId, source_type: sourceType, source_id: sourceId } },
       }));
     },
-    async githubActivitySummaries(projectId: string, sourceIds: string[], signal?: AbortSignal) {
+    async githubActivitySummaries(projectId: string, sourceIds: string[], signal?: AbortSignal, locale?: string) {
       return unwrap(await client.GET("/api/v1/a/projects/{project_id}/github/activity/summaries", {
         signal,
-        params: { path: { project_id: projectId }, query: { source_ids: sourceIds } },
+        params: {
+          path: { project_id: projectId },
+          query: { source_ids: sourceIds, ...(locale ? { locale } : {}) } as { source_ids: string[] },
+        },
       }));
     },
-    async githubActivitySummary(projectId: string, activityId: string, signal?: AbortSignal) {
+    async githubActivitySummary(projectId: string, activityId: string, signal?: AbortSignal, locale?: string) {
       return unwrap(await client.GET("/api/v1/a/projects/{project_id}/github/activity/{activity_id}/summary", {
         signal,
-        params: { path: { project_id: projectId, activity_id: activityId } },
+        params: {
+          path: { project_id: projectId, activity_id: activityId },
+          ...(locale ? { query: { locale } } : {}),
+        } as { path: { project_id: string; activity_id: string } },
       }));
     },
-    async generateGithubActivitySummary(projectId: string, activityId: string, signal?: AbortSignal) {
+    async generateGithubActivitySummary(projectId: string, activityId: string, signal?: AbortSignal, locale?: string) {
       return unwrap(await client.POST("/api/v1/a/projects/{project_id}/github/activity/{activity_id}/summary", {
         signal,
-        params: { path: { project_id: projectId, activity_id: activityId } },
+        params: {
+          path: { project_id: projectId, activity_id: activityId },
+          ...(locale ? { query: { locale } } : {}),
+        } as { path: { project_id: string; activity_id: string } },
       }));
     },
-    async generateGithubActivitySummaries(projectId: string, sourceIds: string[], signal?: AbortSignal) {
+    async generateGithubActivitySummaries(projectId: string, sourceIds: string[], signal?: AbortSignal, locale?: string) {
       return unwrap(await client.POST("/api/v1/a/projects/{project_id}/github/activity/summaries", {
         signal,
         params: { path: { project_id: projectId } },
-        body: { source_ids: sourceIds },
+        body: { source_ids: sourceIds, ...(locale ? { locale } : {}) } as { source_ids: string[] },
       }));
     },
     async verifyFeishuAttachment(projectId: string, attachmentId: string) {

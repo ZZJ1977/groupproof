@@ -95,7 +95,12 @@ export const bPlanningApi = {
   unlock: (projectId: string, plan: BPlan, reason: string) =>
     bRequest<BPlan>({ method: "POST", path: p(projectId, "/unlock"), body: { expected_version: plan.lock_version, reason } }),
   suggestions: (projectId: string) => bRequest<BSuggestion[]>({ path: p(projectId, "/suggestions") }),
-  generate: (projectId: string) => bRequest<BSuggestionBatch>({ method: "POST", path: p(projectId, "/suggestions") }),
+  generate: (projectId: string, locale?: string) =>
+    bRequest<BSuggestionBatch>({
+      method: "POST",
+      path: p(projectId, "/suggestions"),
+      ...(locale ? { query: { locale } } : {}),
+    }),
   adopt: (projectId: string, suggestionId: string, weight: number) =>
     bRequest<BPlanTask>({ method: "POST", path: p(projectId, `/suggestions/${id(suggestionId)}/adopt`), body: { weight } }),
   dismiss: (projectId: string, suggestionId: string) => bRequest<BSuggestion>({ method: "POST", path: p(projectId, `/suggestions/${id(suggestionId)}/dismiss`) }),

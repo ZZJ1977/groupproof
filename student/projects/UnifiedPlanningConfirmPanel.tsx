@@ -271,7 +271,7 @@ export function UnifiedPlanningConfirmPanel({
 
         {data.force_frozen && data.force_freeze_reason && (
           <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2 text-xs text-amber-900">
-            <span className="font-semibold">{tr("拍板原因：")}</span>
+            <span className="font-semibold">{tr("拍板原因：")}</span>{" "}
             <span>{data.force_freeze_reason}</span>
           </div>
         )}

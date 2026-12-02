@@ -208,14 +208,14 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
   const connected = access?.actor.is_member && bindings.isSuccess && !bindings.isFetching ? bindings.data : undefined;
   const summaryIds = sourceType === "github" ? (rows?.items.filter((item) => item.kind === "commit").map((item) => item.source_id) ?? []) : [];
   const summaries = useQuery({
-    queryKey: ["a-github-activity-summaries", userId, projectId, summaryIds],
-    queryFn: ({ signal }) => projectApi.githubActivitySummaries(projectId, summaryIds, signal),
+    queryKey: ["a-github-activity-summaries", userId, projectId, summaryIds, locale],
+    queryFn: ({ signal }) => projectApi.githubActivitySummaries(projectId, summaryIds, signal, locale),
     enabled: enabled && sourceType === "github" && summaryIds.length > 0 && Boolean(access?.actor.is_member),
     ...queryPolicy,
   });
   const selectedSummaryQuery = useQuery({
-    queryKey: ["a-github-activity-summary", userId, projectId, selectedId],
-    queryFn: ({ signal }) => projectApi.githubActivitySummary(projectId, selectedId!, signal),
+    queryKey: ["a-github-activity-summary", userId, projectId, selectedId, locale],
+    queryFn: ({ signal }) => projectApi.githubActivitySummary(projectId, selectedId!, signal, locale),
     enabled: selectedEnabled && sourceType === "github" && Boolean(selectedId),
     ...queryPolicy,
   });
@@ -334,7 +334,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
               const id = queue.shift();
               if (!id) break;
               try {
-                await projectApi.generateGithubActivitySummary(projectId, id);
+                await projectApi.generateGithubActivitySummary(projectId, id, undefined, locale);
               } catch {
                 // 单条失败留给列表显示「重试摘要」，不阻塞其余提交自动分析
               }
@@ -513,9 +513,10 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
     setNotice("");
     try {
       if (sourceType === "github") {
-        const result = await projectRequest<components["schemas"]["GithubSyncDTO"]>(`/api/v1/a/projects/${projectId}/github/sync`, {
-          method: "POST",
-        });
+        const result = await projectRequest<components["schemas"]["GithubSyncDTO"]>(
+          `/api/v1/a/projects/${projectId}/github/sync?locale=${encodeURIComponent(locale)}`,
+          { method: "POST" },
+        );
         await refresh();
         setNotice(
           tr("已同步最新仓库数据（覆盖全部分支）：文件 {0} 个、新增提交 {1} 条、PR {2} 个、CI {3} 次。", {
@@ -527,7 +528,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
         );
       } else {
         const result = await projectRequest<{ created?: number; seen?: number; messages?: number; chats?: number }>(
-          `/api/v1/a/projects/${projectId}/feishu/sync`,
+          `/api/v1/a/projects/${projectId}/feishu/sync?locale=${encodeURIComponent(locale)}`,
           { method: "POST" },
         );
         await refresh();
@@ -551,7 +552,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
     setOperationError(null);
     setNotice("");
     try {
-      const result = await projectApi.generateGithubActivitySummary(projectId, id);
+      const result = await projectApi.generateGithubActivitySummary(projectId, id, undefined, locale);
       await Promise.all([summaries.refetch(), ...(selectedId === id ? [selectedSummaryQuery.refetch()] : [])]);
       setNotice(
         result.status === "ready"
@@ -574,7 +575,7 @@ function ActivityPage({ projectId, sourceType, userId }: { projectId: string; so
     setOperationError(null);
     setNotice("");
     try {
-      const results = await projectApi.generateGithubActivitySummaries(projectId, targetIds);
+      const results = await projectApi.generateGithubActivitySummaries(projectId, targetIds, undefined, locale);
       await Promise.all([summaries.refetch(), ...(selectedId ? [selectedSummaryQuery.refetch()] : [])]);
       const failed = results.filter((result) => result.status === "failed").length;
       setNotice(

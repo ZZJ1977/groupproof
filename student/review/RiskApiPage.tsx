@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useLocale } from "next-intl";
 import { AlertTriangle, ChevronDown, ChevronRight, Plus, Sparkles, X } from "lucide-react";
 import { Feedback, StatusBadge } from "@/shared/components/common";
 import { fetchWithSession } from "@/shared/lib/api-client";
@@ -63,6 +64,7 @@ async function riskRequest<T>(path: string, method = "GET", body?: unknown): Pro
 }
 
 export function RiskApiPage({ projectId, embedded = false }: { projectId: string; embedded?: boolean }) {
+  const locale = useLocale();
   const [tasks, setTasks] = useState<Option[]>([]);
   const [members, setMembers] = useState<Option[]>([]);
   const [milestones, setMilestones] = useState<Option[]>([]);
@@ -172,7 +174,7 @@ export function RiskApiPage({ projectId, embedded = false }: { projectId: string
     setBusy(true);
     setError("");
     try {
-      setExplanation(await riskRequest(`/api/v1/projects/${projectId}/risk-explanation`));
+      setExplanation(await riskRequest(`/api/v1/projects/${projectId}/risk-explanation?locale=${encodeURIComponent(locale)}`));
     } catch (failure) {
       setError(apiErrorText(failure));
     } finally {

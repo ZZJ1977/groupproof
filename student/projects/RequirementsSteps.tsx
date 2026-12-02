@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocale } from "next-intl";
 import { Bot, CheckCircle2, ChevronDown, ChevronRight, PenLine, Sparkles, Upload } from "lucide-react";
 import { EmptyState, Feedback, StatusBadge } from "@/shared/components/common";
 import { BApiError } from "@/student/api/b-client";
@@ -153,6 +154,7 @@ function RequirementRow({ projectId, row, board, onSaved }: { projectId: string;
 
 /** Requirements workspace: AI analysis is optional and manual entry is always available. */
 export function RequirementsStep({ projectId, onOpenMaterials }: { projectId: string; onOpenMaterials?: () => void }) {
+  const locale = useLocale();
   const tr = useUiText();
   const errorText = useBErrorMessage();
   const { query, refresh } = useBoard(projectId);
@@ -161,9 +163,9 @@ export function RequirementsStep({ projectId, onOpenMaterials }: { projectId: st
   const [draft, setDraft] = useState({ module_id: "", title: "", description: "", priority: "medium" as BPriority });
   const [collapsedModules, setCollapsedModules] = useState<Record<string, boolean>>({});
   const [includeMilestones, setIncludeMilestones] = useState(true);
-  const analyse = useMutation({ mutationFn: () => bRequirementsApi.analyse(projectId), onSuccess: () => { setNotice(undefined); refresh(); }, onError: (error) => setNotice({ tone: "error", text: errorText(error) }) });
+  const analyse = useMutation({ mutationFn: () => bRequirementsApi.analyse(projectId, locale), onSuccess: () => { setNotice(undefined); refresh(); }, onError: (error) => setNotice({ tone: "error", text: errorText(error) }) });
   const blueprint = useMutation({
-    mutationFn: () => bRequirementsApi.generateBlueprint(projectId, { include_milestones: includeMilestones }),
+    mutationFn: () => bRequirementsApi.generateBlueprint(projectId, { include_milestones: includeMilestones, locale }),
     onSuccess: (res) => {
       setNotice({
         tone: "success",

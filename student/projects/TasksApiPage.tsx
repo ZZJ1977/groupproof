@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, GitBranchPlus, GitCommitHorizontal, Lock, RefreshCw, Search, Sparkles } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Avatar, EmptyState, Feedback, PageHeader, Panel, StatusBadge } from "@/shared/components/common";
 import { TaskOriginBadge } from "@/shared/components/TaskOriginBadge";
 import { CApiError, createCClient } from "@/shared/daily-inbox/c-client";
@@ -57,6 +57,7 @@ const compactSecondary = "inline-flex h-9 shrink-0 items-center justify-center g
 
 /** Unified tasks workspace: merged tree/list table + kanban board + link to planning. */
 export function TasksApiPage({ projectId, view }: { projectId: string; view: BTaskView }) {
+  const locale = useLocale();
   const tr = useUiText();
   const tCode = useTranslations("codeDiscovery");
   const errorText = useBErrorMessage();
@@ -107,7 +108,7 @@ export function TasksApiPage({ projectId, view }: { projectId: string; view: BTa
   };
 
   const syncCode = useMutation({
-    mutationFn: () => bTasksApi.syncCodeProgress(projectId),
+    mutationFn: () => bTasksApi.syncCodeProgress(projectId, locale),
     onSuccess: (res) => {
       setNotice({
         tone: "success",

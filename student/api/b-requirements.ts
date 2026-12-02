@@ -60,12 +60,20 @@ const id = encodeURIComponent;
 const p = (projectId: string, suffix: string) => `/api/v1/projects/${id(projectId)}${suffix}`;
 export const bRequirementsApi = {
   board: (projectId: string) => bRequest<BRequirementsBoard>({ path: p(projectId, "/setup/requirements") }),
-  analyse: (projectId: string) => bRequest<BAnalysisRun>({ method: "POST", path: p(projectId, "/analysis") }),
-  generateBlueprint: (projectId: string, options?: { include_milestones?: boolean }) =>
+  analyse: (projectId: string, locale?: string) =>
+    bRequest<BAnalysisRun>({
+      method: "POST",
+      path: p(projectId, "/analysis"),
+      ...(locale ? { query: { locale } } : {}),
+    }),
+  generateBlueprint: (projectId: string, options?: { include_milestones?: boolean; locale?: string }) =>
     bRequest<BBlueprintResult>({
       method: "POST",
       path: p(projectId, "/ai/generate-plan"),
-      body: { include_milestones: options?.include_milestones ?? true },
+      body: {
+        include_milestones: options?.include_milestones ?? true,
+        ...(options?.locale ? { locale: options.locale } : {}),
+      },
     }),
   run: (projectId: string, runId: string) => bRequest<BAnalysisRun>({ path: p(projectId, `/analysis/${id(runId)}`) }),
   createModule: (projectId: string, body: { name: string; owner_id?: string | null }) =>

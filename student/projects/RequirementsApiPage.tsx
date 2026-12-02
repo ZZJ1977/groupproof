@@ -523,14 +523,14 @@ function TraceTab({ projectId, requirementId }: { projectId: string; requirement
   if (trace.isError) return <div role="alert"><Feedback tone="error">{errorText(trace.error)}</Feedback></div>;
   const data = trace.data;
   return <div className="space-y-2.5 text-xs" data-testid="b-trace">
-    <p className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-700">{tr("模块：")}<Link className="gp-link font-medium" href={data.module_href}>{data.module.name}</Link></p>
+    <p className="rounded-lg bg-slate-50 px-3 py-1.5 text-slate-700">{tr("模块：")}{" "}<Link className="gp-link font-medium" href={data.module_href}>{data.module.name}</Link></p>
     {data.tasks.length === 0 ? <p className="text-slate-500">{tr("还没有任务关联这条需求。")}</p> : <ul className="space-y-2.5">{data.tasks.map((task) => <li key={task.id} className="rounded-xl border border-slate-200/85 p-3">
-      <p className="font-medium text-slate-900">{tr("任务：")}<Link className="gp-link" href={task.href}>{task.title}</Link></p>
+      <p className="font-medium text-slate-900">{tr("任务：")}{" "}<Link className="gp-link" href={task.href}>{task.title}</Link></p>
       <ul className="mt-2 space-y-1.5 pl-2.5">{task.criteria.map((c) => <li key={c.id} className="border-l-2 border-slate-200 pl-2.5">
         <p className="text-slate-700">{tr("验收标准 {0}：{1} ", { 0: c.key, 1: c.text })}{c.needs_recheck && <StatusBadge tone="amber" label={tr("需要重新检查")} />}</p>
-        <p className="mt-1 text-[11px] text-slate-500">{tr("证据：")}{data.evidence_status === "unavailable" ? <Unavailable text={data.evidence_reason ? tr("暂不可用（{0}）", { 0: data.evidence_reason }) : tr("暂不可用")} /> : c.evidence.length === 0 ? <Unavailable text={tr("还没有证据")} /> : c.evidence.map((e) => <Link key={e.id} className="gp-link mr-2" href={e.href}>{e.title}</Link>)}</p>
+        <p className="mt-1 text-[11px] text-slate-500">{tr("证据：")}{" "}{data.evidence_status === "unavailable" ? <Unavailable text={data.evidence_reason ? tr("暂不可用（{0}）", { 0: data.evidence_reason }) : tr("暂不可用")} /> : c.evidence.length === 0 ? <Unavailable text={tr("还没有证据")} /> : c.evidence.map((e) => <Link key={e.id} className="gp-link mr-2" href={e.href}>{e.title}</Link>)}</p>
       </li>)}</ul>
-      <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-500">{tr("验收结果：")}{task.verification.status === "unavailable" ? <Unavailable text={tr("暂不可用（验收服务未接入）")} /> : <Link className="gp-link" href={task.verification.href}>{task.verification.state ?? tr("查看")}</Link>}</p>
+      <p className="mt-2 border-t border-slate-100 pt-1.5 text-[11px] text-slate-500">{tr("验收结果：")}{" "}{task.verification.status === "unavailable" ? <Unavailable text={tr("暂不可用（验收服务未接入）")} /> : <Link className="gp-link" href={task.verification.href}>{task.verification.state ?? tr("查看")}</Link>}</p>
     </li>)}</ul>}
   </div>;
 }

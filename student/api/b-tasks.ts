@@ -42,7 +42,12 @@ export type BTaskFilters = {
 
 export const bTasksApi = {
   list: (projectId: string, filters: BTaskFilters) => bRequest<BTasksPage>({ path: `/api/v1/projects/${encodeURIComponent(projectId)}/tasks`, query: filters }),
-  syncCodeProgress: (projectId: string) => bRequest<BCodeProgressSync>({ method: "POST", path: `/api/v1/projects/${encodeURIComponent(projectId)}/tasks/sync-code-progress` }),
+  syncCodeProgress: (projectId: string, locale?: string) =>
+    bRequest<BCodeProgressSync>({
+      method: "POST",
+      path: `/api/v1/projects/${encodeURIComponent(projectId)}/tasks/sync-code-progress`,
+      ...(locale ? { query: { locale } } : {}),
+    }),
   completeByCriteria: (projectId: string, taskId: string, reason?: string, autoAdoptCandidates = false) =>
     bRequest<BCompleteByCriteriaResult>({
       method: "POST",

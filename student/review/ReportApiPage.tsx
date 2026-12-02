@@ -813,7 +813,7 @@ export function ReportApiPage({
       const created = await request<{ version: number; status: string; data?: Version["data"] }>(
         `${base}/refresh`,
         "POST",
-        { includes_appendix: false },
+        { includes_appendix: false, locale },
       );
       await refresh();
       setEditing("");
@@ -850,7 +850,7 @@ export function ReportApiPage({
       const updated = await request<{ version: number; authoring_mode?: string }>(
         `${base}/versions/${versionNo}/sections/${encodeURIComponent(sectionKey)}/ai-rewrite`,
         "POST",
-        { instruction: "" },
+        { instruction: "", locale },
       );
       await refresh();
       setEditing("");
