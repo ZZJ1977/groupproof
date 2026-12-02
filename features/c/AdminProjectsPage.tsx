@@ -191,10 +191,6 @@ function ProjectDetailDrawer({
           </div>
 
           <div className={styles.identityDrawerContent}>
-            <Notice>
-              遵循 GroupProof 隐私边界：管理端仅展示项目元数据、成员名录、同步健康度与 AI 消耗，不读取项目描述、任务正文、正式证据正文或飞书聊天内容。
-            </Notice>
-
             {detail.isFetching && <p role="status" className="text-xs text-slate-500">正在加载项目 360 元数据…</p>}
             {detail.isError && (
               <p role="alert" className="text-sm text-rose-700">
@@ -204,6 +200,37 @@ function ProjectDetailDrawer({
 
             {data && (
               <>
+                <div className={styles.user360Section}>
+                  <h4 className="flex items-center gap-1.5">
+                    <Users size={14} />
+                    {tr("当前成员名录（{0} 人）", { 0: data.members.length })}
+                  </h4>
+                  {data.members.length ? (
+                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+                      {data.members.map((m) => (
+                        <div key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                          <div>
+                            <strong className="text-slate-900">{tr(m.name)}</strong>
+                            <span className="ml-2 text-slate-500">
+                              {tr(m.student_id || "无学号")} · {tr(m.college || "未填学院")}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Badge tone={m.role === "leader" ? "blue" : "gray"}>
+                              {m.role === "leader" ? "组长" : "成员"}
+                            </Badge>
+                            <Badge tone={m.school_email_verified ? "green" : "amber"}>
+                              {m.school_email_verified ? "邮箱已验" : "待验证"}
+                            </Badge>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">暂无在册成员</p>
+                  )}
+                </div>
+
                 <div className={styles.user360Section}>
                   <h4>项目基础元数据</h4>
                   <div className={styles.bindingMatrix}>
@@ -295,37 +322,6 @@ function ProjectDetailDrawer({
                       </strong>
                     </div>
                   </div>
-                </div>
-
-                <div className={styles.user360Section}>
-                  <h4 className="flex items-center gap-1.5">
-                    <Users size={14} />
-                    {tr("当前成员名录（{0} 人）", { 0: data.members.length })}
-                  </h4>
-                  {data.members.length ? (
-                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
-                      {data.members.map((m) => (
-                        <div key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
-                          <div>
-                            <strong className="text-slate-900">{tr(m.name)}</strong>
-                            <span className="ml-2 text-slate-500">
-                              {tr(m.student_id || "无学号")} · {tr(m.college || "未填学院")}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <Badge tone={m.role === "leader" ? "blue" : "gray"}>
-                              {m.role === "leader" ? "组长" : "成员"}
-                            </Badge>
-                            <Badge tone={m.school_email_verified ? "green" : "amber"}>
-                              {m.school_email_verified ? "邮箱已验" : "待验证"}
-                            </Badge>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs text-slate-500">暂无在册成员</p>
-                  )}
                 </div>
 
                 <div className={styles.user360Section}>

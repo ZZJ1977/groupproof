@@ -227,7 +227,7 @@ function CoursePanel({ id, onChanged, close, onUnauthorized }: { id: string; onC
       <p className="text-xs text-slate-600">{tr("组队方式：{0} · 组员人数：{1}–{2} · 组队截止：{3}", { 0: data.grouping_mode === "free" ? "自由组队" : "审批组队", 1: data.min_group_size, 2: data.max_group_size, 3: formatDateTime(data.formation_deadline ?? undefined) })}</p>
       {data.invite_code && <Notice>
         <div className="flex flex-wrap items-center gap-2">
-          <span>{tr("课程邀请码：")}<strong>{data.invite_code}</strong>{data.invite_revoked_at ? tr("（已撤销）") : ""}</span>
+          <span>{tr("课程邀请码：")}{" "}<strong>{data.invite_code}</strong>{data.invite_revoked_at ? tr("（已撤销）") : ""}</span>
           {!data.invite_revoked_at && (
             <button
               type="button"
