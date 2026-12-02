@@ -188,14 +188,51 @@ def generate_project_blueprint(payload: dict[str, Any]) -> dict:
 def analyze_feishu_collaboration(payload: dict[str, Any]) -> dict:
     messages = payload.get("messages") or []
     tasks = payload.get("tasks") or []
+    locale = str(payload.get("locale") or "zh-Hans")
+    is_en = locale == "en"
+    is_hant = locale == "zh-Hant"
+
     if not messages:
+        empty_overview = (
+            "No Feishu group chat messages are currently available to analyze."
+            if is_en
+            else "目前暫無可分析的飛書群聊訊息。"
+            if is_hant
+            else "当前暂无可分析的飞书群聊消息。"
+        )
         return {
-            "overview": "当前暂无可分析的飞书群聊消息。",
+            "overview": empty_overview,
             "items": [],
         }
 
-    confirm_tokens = ("收到", "ok", "可以", "没问题", "同意", "确认", "行", "好的")
-    division_tokens = ("分工", "计划", "方案", "安排", "排期")
+    confirm_tokens = (
+        "收到",
+        "ok",
+        "可以",
+        "没问题",
+        "沒問題",
+        "同意",
+        "确认",
+        "確認",
+        "行",
+        "好的",
+        "agreed",
+        "lgtm",
+        "looks good",
+        "confirmed",
+    )
+    division_tokens = (
+        "分工",
+        "计划",
+        "計畫",
+        "方案",
+        "安排",
+        "排期",
+        "division",
+        "plan",
+        "assignment",
+        "schedule",
+    )
 
     items: list[dict[str, Any]] = []
     used_ids: set[str] = set()
@@ -215,18 +252,36 @@ def analyze_feishu_collaboration(payload: dict[str, Any]) -> dict:
             confirmed_n = len(senders)
             member_count = int(payload.get("member_count") or 1)
             done = confirmed_n >= min(member_count, 2) and len(thread_msgs) >= 2
+            quote = _quote(msg.get("text", ""))
+            if is_en:
+                title = (
+                    "Team Division Plan Confirmed"
+                    if done
+                    else "Team Division Plan Discussion In Progress"
+                )
+                summary = (
+                    f'After sharing division details "{quote}", '
+                    f"{confirmed_n} team members participated and confirmed."
+                )
+                basis = (
+                    f"Detected {len(thread_msgs) - 1} confirmation replies "
+                    f"(e.g., OK / acknowledged) following the initiating message."
+                )
+            elif is_hant:
+                title = "團隊分工方案已完成確認" if done else "團隊分工方案討論推進中"
+                summary = f"群內發送分工相關內容「{quote}」後，共有 {confirmed_n} 位成員參與確認。"
+                basis = f"發起訊息後共偵測到 {len(thread_msgs) - 1} 條確認回覆（收到/OK/可以等）。"
+            else:
+                title = "团队分工方案已完成确认" if done else "团队分工方案讨论推进中"
+                summary = f"群内发送分工相关内容「{quote}」后，共有 {confirmed_n} 位成员参与确认。"
+                basis = f"发起消息后共检测到 {len(thread_msgs) - 1} 条确认回复（收到/OK/可以等）。"
             items.append(
                 {
-                    "title": "团队分工方案已完成确认" if done else "团队分工方案讨论推进中",
+                    "title": title,
                     "category": "division_confirm",
                     "status": "completed" if done else "in_progress",
-                    "summary": (
-                        f"群内发送分工相关内容「{_quote(msg.get('text', ''))}」后，"
-                        f"共有 {confirmed_n} 位成员参与确认。"
-                    ),
-                    "judgment_basis": (
-                        f"发起消息后共检测到 {len(thread_msgs) - 1} 条确认回复（收到/OK/可以等）。"
-                    ),
+                    "summary": summary,
+                    "judgment_basis": basis,
                     "task_codes": [tasks[0]["code"]] if tasks else [],
                     "confirmed_count": confirmed_n,
                     "message_ids": ids,
@@ -239,16 +294,31 @@ def analyze_feishu_collaboration(payload: dict[str, Any]) -> dict:
     if remaining and not items:
         sample = remaining[: min(5, len(remaining))]
         senders = {m.get("sender_label") for m in sample}
+        project_name = payload.get("project_name") or (
+            "Project" if is_en else "專案" if is_hant else "项目"
+        )
+        first_quote = _quote(sample[0].get("text", ""))
+        if is_en:
+            title = f"[Sample] Collaboration Progress Summary: {project_name}"
+            summary = (
+                f'Synthesized {len(sample)} group chat messages starting with "{first_quote}".'
+            )
+            basis = "Placeholder result; real AI will extract semantic conclusions automatically."
+        elif is_hant:
+            title = f"【範例】群聊協作進展彙總：{project_name}"
+            summary = f"彙總 {len(sample)} 條群內討論，首條內容為「{first_quote}」。"
+            basis = "固定假結果，接入真實 AI 後按語意自動提煉。"
+        else:
+            title = f"【示例】群聊协作进展汇总：{project_name}"
+            summary = f"汇总 {len(sample)} 条群内讨论，首条内容为「{first_quote}」。"
+            basis = "固定假结果，接入真实 AI 后按语义自动提炼。"
         items.append(
             {
-                "title": f"【示例】群聊协作进展汇总：{payload.get('project_name') or '项目'}",
+                "title": title,
                 "category": "task_progress",
                 "status": "in_progress",
-                "summary": (
-                    f"汇总 {len(sample)} 条群内讨论，"
-                    f"首条内容为「{_quote(sample[0].get('text', ''))}」。"
-                ),
-                "judgment_basis": "固定假结果，接入真实 AI 后按语义自动提炼。",
+                "summary": summary,
+                "judgment_basis": basis,
                 "task_codes": [tasks[0]["code"]] if tasks else [],
                 "confirmed_count": len(senders),
                 "message_ids": [m["id"] for m in sample],
@@ -256,10 +326,22 @@ def analyze_feishu_collaboration(payload: dict[str, Any]) -> dict:
             }
         )
 
-    return {
-        "overview": (
+    if is_en:
+        overview = (
+            f"Analyzed {len(messages)} substantive group messages and identified "
+            f"{len(items)} collaboration insights (human review required)."
+        )
+    elif is_hant:
+        overview = (
+            f"共分析 {len(messages)} 條有效群聊訊息，識別出 {len(items)} 條協作結論（需人工確認）。"
+        )
+    else:
+        overview = (
             f"共分析 {len(messages)} 条有效群聊消息，识别出 {len(items)} 条协作结论（需人工确认）。"
-        ),
+        )
+
+    return {
+        "overview": overview,
         "items": items,
     }
 

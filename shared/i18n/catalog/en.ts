@@ -6039,6 +6039,11 @@ const catalog: Record<string, string> = {
  "当前 GitHub、项目文件与飞书协作结论均已归集完毕，暂无新增候选证据。": "GitHub, project files, and Feishu insights are already up to date with no new candidate evidence.",
  "从机器人所在群选择": "Select from bot's joined chats",
  "选择已拉入机器人的飞书群（或下方手填）": "Choose a Feishu chat the bot has joined (or enter ID below)",
- "可直接从上方列表选择已拉入机器人的群聊，或手动填写以 oc_ 开头的群聊 ID；平台凭证由后台统一管理。": "Select a chat the bot has joined above, or enter an oc_ chat ID manually; platform credentials are managed centrally."
+ "可直接从上方列表选择已拉入机器人的群聊，或手动填写以 oc_ 开头的群聊 ID；平台凭证由后台统一管理。": "Select a chat the bot has joined above, or enter an oc_ chat ID manually; platform credentials are managed centrally.",
+ "批量核对候选证据内容符合对应交付标准，确认采纳为正式证据。": "Batch-verified that candidate evidence meets the deliverable criteria and adopted it as formal evidence.",
+ "群成员 {0}": "Member {0}",
+ "所属任务：": "Task:",
+ "提交人：{0}": "Author: {0}",
+ "共 {0} 个文件": "{0} files total"
 };
 export default catalog;

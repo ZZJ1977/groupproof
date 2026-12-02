@@ -1204,6 +1204,7 @@ class FeishuCollaborationInsightsDTO(BaseModel):
 class AnalyzeFeishuInsightsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     force: bool = False
+    locale: Literal["zh-Hans", "zh-Hant", "en"] | None = None
 
 
 @router.get(
@@ -1212,10 +1213,14 @@ class AnalyzeFeishuInsightsRequest(BaseModel):
     dependencies=[Depends(_private)],
 )
 def get_feishu_collaboration_insights(
-    project_id: UUID, request: Request, session: Database, user: CurrentUser
+    project_id: UUID,
+    request: Request,
+    session: Database,
+    user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     """读取本项目由 AI 从飞书群聊提炼的协作结论（附关联原始聊天记录）。"""
-    data = feishu_insights.get_collaboration_insights(session, user, project_id)
+    data = feishu_insights.get_collaboration_insights(session, user, project_id, locale=locale)
     return success(FeishuCollaborationInsightsDTO(**data), request)
 
 
@@ -1233,7 +1238,10 @@ def analyze_feishu_collaboration_insights(
 ):
     """触发 AI 分析本项目飞书群聊上下文，提炼分工确认、任务进展与决策结论。"""
     force = bool(payload.force) if payload is not None else False
-    data = feishu_insights.analyze_collaboration_insights(session, user, project_id, force=force)
+    locale = payload.locale if payload is not None else None
+    data = feishu_insights.analyze_collaboration_insights(
+        session, user, project_id, force=force, locale=locale
+    )
     session.commit()
     return success(FeishuCollaborationInsightsDTO(**data), request)
 

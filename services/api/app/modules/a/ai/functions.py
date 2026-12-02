@@ -561,7 +561,30 @@ def _sanitize_feishu_collaboration_raw(
 
     overview = str(raw.get("overview") or "").strip()[:600]
     if not overview:
-        if items_out:
+        loc = getattr(payload, "locale", "zh-Hans")
+        if loc == "en":
+            if items_out:
+                overview = (
+                    f"Analyzed {len(payload.messages)} substantive group messages and extracted "
+                    f"{len(items_out)} collaboration insights."
+                )
+            else:
+                overview = (
+                    f"Analyzed {len(payload.messages)} group messages; no clear division "
+                    "confirmation or task progress conclusions were identified yet."
+                )
+        elif loc == "zh-Hant":
+            if items_out:
+                overview = (
+                    f"共分析 {len(payload.messages)} 條有效群聊訊息，"
+                    f"提煉出 {len(items_out)} 條團隊協作結論。"
+                )
+            else:
+                overview = (
+                    f"共分析 {len(payload.messages)} 條群聊訊息，"
+                    "暫未識別出明確的分工確認或任務進展結論。"
+                )
+        elif items_out:
             overview = (
                 f"共分析 {len(payload.messages)} 条有效群聊消息，"
                 f"提炼出 {len(items_out)} 条团队协作结论。"

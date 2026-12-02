@@ -88,6 +88,34 @@ INSTRUCTIONS = {
     ),
 }
 
+INSTRUCTIONS_EN: dict[str, str] = {
+    "analyze_feishu_collaboration": (
+        "Carefully read the chronologically ordered Feishu group chat messages (`messages`) and project "
+        "task list (`tasks`). Filter out casual small talk, venting, system notices, and isolated filler "
+        "words, and synthesize related conversation threads into clear collaboration progress & conclusions "
+        "(`items`, recommended 3–15 items, ordered from most recent to oldest):\n"
+        "1) Division & Plan Confirmation (`category='division_confirm'`): when a member posts a division "
+        "document, schedule, or design plan for review and multiple distinct members (different `sender_label`) "
+        "reply with confirmation phrases (e.g., '收到', '可以', 'OK', '没问题', 'agreed', 'sounds good'), mark "
+        "`status='completed'` (or `'in_progress'` if only a minority replied or disagreements remain). Use a "
+        "clear, plain title (e.g. '4-Member Division Plan Confirmed') and set `confirmed_count` to the number "
+        "of distinct participating/confirming members.\n"
+        "2) Task Progress & Milestone Delivery (`category='task_progress'`): members report that a module, "
+        "doc, report, ER diagram, API, or feature is completed, submitted, or progressing; when clearly "
+        "matching `tasks`, fill `task_codes` with exact task codes (e.g. `['T-003']`), otherwise leave `[]`.\n"
+        "3) Docs & Specs Sync (`category='doc_review'`): sharing Feishu docs, wikis, coding/commit standards, "
+        "or specifications for team review.\n"
+        "4) Team Decision (`category='decision'`): explicit consensus on tech stack, database, schedule, "
+        "or demo division.\n"
+        "5) Blocker or Follow-up Risk (`category='blocker'`): outages, permission blockers, schedule risks, "
+        "or open issues needing follow-up (`status='needs_followup'`).\n"
+        "Strict grounding rules: every item's `message_ids` MUST cite only exact UUIDs present in input "
+        "`messages`, covering the full supporting context (initiating message + discussion + confirmation "
+        "replies) so users can inspect the raw chat logs. Never invent message IDs or unrecorded discussions. "
+        "Summarize overall team collaboration in 1–2 concise English sentences in `overview`."
+    ),
+}
+
 
 def _schema_for(feature: str) -> dict[str, Any]:
     schema = RESULT_MODELS[feature].model_json_schema()
@@ -149,6 +177,37 @@ class OpenRouterProvider:
                 f"{CODE_TASK_DISCOVERY_SYSTEM_PROMPT.strip()}\n\n"
                 f"输出必须严格符合以下 JSON Schema：{schema_json}"
             )
+        elif feature == "analyze_feishu_collaboration":
+            loc = str(payload.get("locale") or "zh-Hans")
+            if loc == "en":
+                system = (
+                    "You are an assistant for a university software engineering course project. "
+                    "Output ONLY a single valid JSON object with no surrounding text or markdown "
+                    "fences. Your results are suggestions that will be confirmed by humans.\n"
+                    "OUTPUT LANGUAGE REQUIREMENT: Write all natural-language output fields "
+                    "(`overview`, and every item's `title`, `summary`, and `judgment_basis`) in "
+                    "clear, concise, professional English — even when the source Feishu chat "
+                    "messages or task titles are in Chinese. Keep `category`, `status`, "
+                    "`task_codes`, and `message_ids` strictly matching the schema values and exact "
+                    "input IDs/codes.\n"
+                    f"Task: {INSTRUCTIONS_EN['analyze_feishu_collaboration']}\n"
+                    f"Output must strictly conform to this JSON Schema: {schema_json}"
+                )
+            elif loc == "zh-Hant":
+                system = (
+                    "你是軟體工程課程專案的助手。只輸出一個 JSON 物件，不要輸出任何其他文字。"
+                    "請一律使用繁體中文撰寫 overview、title、summary 與 judgment_basis"
+                    "（即使原始群聊或任務名稱為簡體中文或英文）。你的結果只是建議，會由人工確認。\n"
+                    f"任務：{INSTRUCTIONS[feature]}\n"
+                    f"輸出必須符合這個 JSON Schema：{schema_json}"
+                )
+            else:
+                system = (
+                    "你是软件工程课程项目的助手。只输出一个 JSON 对象，不要输出任何其他文字。"
+                    "使用中文写理由和说明。你的结果只是建议，会由人确认。\n"
+                    f"任务：{INSTRUCTIONS[feature]}\n"
+                    f"输出必须符合这个 JSON Schema：{schema_json}"
+                )
         else:
             system = (
                 "你是软件工程课程项目的助手。只输出一个 JSON 对象，不要输出任何其他文字。"

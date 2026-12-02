@@ -337,6 +337,7 @@ class FeishuCollaborationInput(AIModel):
     project_id: UUID
     project_name: str = Field(min_length=1, max_length=200)
     member_count: int = Field(default=1, ge=1, le=50)
+    locale: Literal["zh-Hans", "zh-Hant", "en"] = "zh-Hans"
     tasks: list[CollabTaskBrief] = Field(default_factory=list, max_length=80)
     messages: list[CollabMessageBrief] = Field(min_length=1, max_length=300)
 

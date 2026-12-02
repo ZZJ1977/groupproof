@@ -430,3 +430,118 @@ def test_feishu_insights_returns_over_fifty_cached_conclusions_without_truncatio
     assert fetched["stale"] is False
     assert len(fetched["items"]) == 55
     assert fetched["items"][0]["messages"][0]["sender_label"] == "卓子杰"
+
+
+def test_feishu_insights_locale_en_generates_english_and_isolates_cache(db, scope):
+    _, m1, m2, m3 = _seed_messages(db, scope.project.id)
+    leader = scope.users["leader"]
+    member = scope.users["member"]
+
+    # 1. Default zh-Hans analysis caches under SOURCE_TYPE="feishu_collab"
+    zh_res = feishu_insights.analyze_collaboration_insights(
+        db, leader, scope.project.id, provider=FakeProvider()
+    )
+    assert zh_res["status"] == "ready"
+    assert zh_res["stale"] is False
+    assert "团队分工方案" in zh_res["items"][0]["title"]
+
+    # 2. Reading with locale="en" before English analysis falls back with stale=True
+    en_fallback = feishu_insights.get_collaboration_insights(
+        db, member, scope.project.id, locale="en"
+    )
+    assert en_fallback["status"] == "ready"
+    assert en_fallback["stale"] is True
+    assert [m["sender_label"] for m in en_fallback["items"][0]["messages"]] == [
+        "Member A",
+        "Member B",
+        "Member C",
+    ]
+
+    # 3. Analyzing with locale="en" generates English insights and caches under feishu_collab:en
+    en_res = feishu_insights.analyze_collaboration_insights(
+        db, leader, scope.project.id, locale="en", provider=FakeProvider()
+    )
+    assert en_res["status"] == "ready"
+    assert en_res["stale"] is False
+    assert en_res["items"][0]["title"] == "Team Division Plan Confirmed"
+    assert "Analyzed 3 substantive group messages" in (en_res["overview"] or "")
+    assert [m["id"] for m in en_res["items"][0]["messages"]] == [m1.id, m2.id, m3.id]
+    assert [m["sender_label"] for m in en_res["items"][0]["messages"]] == [
+        "Member A",
+        "Member B",
+        "Member C",
+    ]
+
+    # 4. Subsequent EN read hits EN cache with stale=False; zh-Hans cache remains untouched
+    en_cached = feishu_insights.get_collaboration_insights(
+        db, member, scope.project.id, locale="en"
+    )
+    assert en_cached["stale"] is False
+    assert en_cached["items"][0]["title"] == "Team Division Plan Confirmed"
+
+    zh_cached = feishu_insights.get_collaboration_insights(
+        db, member, scope.project.id, locale="zh-Hans"
+    )
+    assert zh_cached["stale"] is False
+    assert "团队分工方案" in zh_cached["items"][0]["title"]
+
+
+def test_openrouter_feishu_collaboration_prompt_respects_locale():
+    import json
+
+    import httpx
+
+    from app.modules.a.ai.openrouter import OpenRouterProvider
+
+    captured_systems: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode())
+        captured_systems.append(body["messages"][0]["content"])
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "overview": "Team confirmed division plan.",
+                                    "items": [],
+                                }
+                            )
+                        }
+                    }
+                ]
+            },
+        )
+
+    provider = OpenRouterProvider("test-key", transport=httpx.MockTransport(handler))
+    base_payload = {
+        "project_id": str(uuid4()),
+        "project_name": "GroupProof",
+        "member_count": 4,
+        "tasks": [],
+        "messages": [
+            {
+                "id": str(uuid4()),
+                "occurred_at": "2026-10-08T14:00:00Z",
+                "sender_label": "Member A",
+                "msg_type": "text",
+                "text": "分工确认",
+            }
+        ],
+    }
+
+    provider.generate("analyze_feishu_collaboration", {**base_payload, "locale": "en"}, timeout=5.0)
+    provider.generate(
+        "analyze_feishu_collaboration", {**base_payload, "locale": "zh-Hant"}, timeout=5.0
+    )
+    provider.generate(
+        "analyze_feishu_collaboration", {**base_payload, "locale": "zh-Hans"}, timeout=5.0
+    )
+
+    assert "OUTPUT LANGUAGE REQUIREMENT" in captured_systems[0]
+    assert "professional English" in captured_systems[0]
+    assert "繁體中文" in captured_systems[1]
+    assert "使用中文写理由和说明" in captured_systems[2]
