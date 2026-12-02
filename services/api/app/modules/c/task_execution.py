@@ -141,6 +141,7 @@ class SqlExecutionRepository:
             active_course_staff=access.staff,
             email_verified=has_verified_school_email(self.session, user, lock=lock),
             temporary_read=not (access.member or access.staff),
+            personal_project=project.course_id is None,
         )
         require_read(permissions)
         if permissions.temporary_read:
