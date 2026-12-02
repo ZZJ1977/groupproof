@@ -87,6 +87,14 @@ _EVIDENCE_SOURCE_ZH: dict[str, str] = {
     "manual": "人工提交证据",
 }
 
+_EVIDENCE_SOURCE_EN: dict[str, str] = {
+    "github": "GitHub Code / PR / CI",
+    "feishu": "Feishu Collaboration",
+    "file": "Project Files",
+    "discussion": "Discussion Conclusions",
+    "manual": "Manual Evidence",
+}
+
 _FEISHU_CATEGORY_ZH: dict[str, str] = {
     "division_confirm": "分工与方案确认",
     "task_progress": "任务推进与交付",
@@ -94,6 +102,34 @@ _FEISHU_CATEGORY_ZH: dict[str, str] = {
     "decision": "关键技术与排期决策",
     "blocker": "阻塞与待跟进事项",
 }
+
+_FEISHU_CATEGORY_EN: dict[str, str] = {
+    "division_confirm": "Division & Plan Confirmation",
+    "task_progress": "Task Progress & Delivery",
+    "doc_review": "Docs & Specs Sync",
+    "decision": "Technical & Schedule Decisions",
+    "blocker": "Blockers & Follow-up Risks",
+}
+
+
+def _resolve_chart_locale(
+    spec: dict[str, Any] | None = None,
+    facts: dict[str, Any] | None = None,
+    explicit: str | None = None,
+) -> str:
+    raw = (
+        explicit
+        or (spec.get("locale") if isinstance(spec, dict) else None)
+        or (facts.get("locale") if isinstance(facts, dict) else None)
+        or ""
+    )
+    token = str(raw).strip().lower().replace("_", "-")
+    if token == "en" or token.startswith("en-"):
+        return "en"
+    if token in {"zh-hant", "zh-tw", "zh-hk", "zh-mo"} or token.startswith("zh-hant-"):
+        return "zh-Hant"
+    return "zh-Hans"
+
 
 # ── Modern Consulting / Technical Whitepaper Design Tokens ────────────────────
 
@@ -675,13 +711,23 @@ def _svg_header_and_frame(
 
 
 def _wrap_svg_document(
-    width: int, height: float, body_parts: list[str], *, footer_text: str | None = None
+    width: int,
+    height: float,
+    body_parts: list[str],
+    *,
+    footer_text: str | None = None,
+    locale: str = "zh-Hans",
 ) -> str:
     total_h = int(math.ceil(height + 48.0))
-    foot = (
-        footer_text
-        or "数据来源：GroupProof 实时工程事实快照（需求基线 · 任务分工 · GitHub 仓库 · 飞书协作 · 正式证据与成果）"
+    default_footer = (
+        "Source: GroupProof Real-Time Engineering Snapshot "
+        "(Requirements · Tasks · GitHub · Feishu · Evidence & Outcomes)"
+        if locale == "en"
+        else "數據來源：GroupProof 即時工程事實快照（需求基線 · 任務分工 · GitHub 倉庫 · 飛書協作 · 正式證據與成果）"
+        if locale == "zh-Hant"
+        else "数据来源：GroupProof 实时工程事实快照（需求基线 · 任务分工 · GitHub 仓库 · 飞书协作 · 正式证据与成果）"
     )
+    foot = footer_text or default_footer
     footer_y = total_h - 42
     parts = [
         f'<svg xmlns="{_SVG_NS}" viewBox="0 0 {width} {total_h}" '
@@ -709,23 +755,34 @@ def _wrap_svg_document(
 
 
 def _render_layered_architecture_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str:
+    loc = _resolve_chart_locale(spec, facts)
+    is_en = loc == "en"
     payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
     layers = payload.get("layers") if isinstance(payload.get("layers"), list) else []
     if not layers:
-        layers = _default_architecture_payload(facts)["layers"]
+        layers = _default_architecture_payload(facts, locale=loc)["layers"]
     layers = [ly for ly in layers if isinstance(ly, dict)][:4]
 
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     counts = facts.get("counts") if isinstance(facts.get("counts"), dict) else {}
+    mod_count = proj.get("modules_count", len(facts.get("modules") or []))
     right_badge = (
-        f"{proj.get('modules_count', len(facts.get('modules') or []))} 模块 · "
-        f"{counts.get('tasks', 0)} 任务 · {counts.get('members', 0)} 成员"
+        f"{mod_count} Modules · {counts.get('tasks', 0)} Tasks · {counts.get('members', 0)} Members"
+        if is_en
+        else f"{mod_count} 模块 · {counts.get('tasks', 0)} 任务 · {counts.get('members', 0)} 成员"
     )
 
     body, cursor_y = _svg_header_and_frame(
         width=CANVAS_WIDTH,
-        tag=str(spec.get("badge") or "系统架构"),
-        title=str(spec.get("title") or "系统架构与模块分工总览图"),
+        tag=str(spec.get("badge") or ("Architecture" if is_en else "系统架构")),
+        title=str(
+            spec.get("title")
+            or (
+                "System Architecture & Module Ownership Overview"
+                if is_en
+                else "系统架构与模块分工总览图"
+            )
+        ),
         subtitle=str(spec.get("subtitle") or proj.get("name") or ""),
         right_badge=right_badge,
     )
@@ -738,7 +795,12 @@ def _render_layered_architecture_svg(spec: dict[str, Any], facts: dict[str, Any]
         acc = _accent(ly.get("accent"), l_idx)
         nodes = [n for n in (ly.get("nodes") or []) if isinstance(n, dict)][:8]
         if not nodes:
-            nodes = [{"title": str(ly.get("name") or "核心组件"), "subtitle": "核心服务"}]
+            nodes = [
+                {
+                    "title": str(ly.get("name") or ("Core Component" if is_en else "核心组件")),
+                    "subtitle": "Core Service" if is_en else "核心服务",
+                }
+            ]
 
         # Max 4 columns so long Chinese module titles breathe without truncation
         cols = min(len(nodes), 4)
@@ -949,7 +1011,11 @@ def _render_layered_architecture_svg(spec: dict[str, Any], facts: dict[str, Any]
         cursor_y = y2 + layer_gap
 
     return _wrap_svg_document(
-        CANVAS_WIDTH, cursor_y - layer_gap + 16.0, body, footer_text=payload.get("footer")
+        CANVAS_WIDTH,
+        cursor_y - layer_gap + 16.0,
+        body,
+        footer_text=payload.get("footer"),
+        locale=loc,
     )
 
 
@@ -957,27 +1023,50 @@ def _render_layered_architecture_svg(spec: dict[str, Any], facts: dict[str, Any]
 
 
 def _render_process_flow_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str:
+    loc = _resolve_chart_locale(spec, facts)
+    is_en = loc == "en"
     payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
     steps = payload.get("steps") if isinstance(payload.get("steps"), list) else []
     if not steps:
-        steps = _default_workflow_payload(facts)["steps"]
+        steps = _default_workflow_payload(facts, locale=loc)["steps"]
     steps = [s for s in steps if isinstance(s, dict)][:6]
     if not steps:
-        steps = [{"step": "01", "title": "项目实施", "metric": "进行中", "detail": ""}]
+        steps = [
+            {
+                "step": "01",
+                "title": "Execution" if is_en else "项目实施",
+                "metric": "In Progress" if is_en else "进行中",
+                "detail": "",
+            }
+        ]
 
     kpis = [k for k in (payload.get("kpis") or []) if isinstance(k, dict)][:4]
     footer_note = str(
         payload.get("footer_note")
-        or "过程核验机制：需求基线冻结与任务验收标准绑定真实代码/文档证据，确保进度可复核、责任可追溯。"
+        or (
+            "Verification mechanism: frozen requirement baselines and delivery criteria are bound "
+            "to real code/document evidence for full auditability."
+            if is_en
+            else "过程核验机制：需求基线冻结与任务验收标准绑定真实代码/文档证据，确保进度可复核、责任可追溯。"
+        )
     )
 
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     body, cursor_y = _svg_header_and_frame(
         width=CANVAS_WIDTH,
-        tag=str(spec.get("badge") or "研发流程"),
-        title=str(spec.get("title") or "证据驱动的研发协作与验收流程图"),
+        tag=str(spec.get("badge") or ("Workflow" if is_en else "研发流程")),
+        title=str(
+            spec.get("title")
+            or (
+                "Evidence-Driven Development & Acceptance Workflow"
+                if is_en
+                else "证据驱动的研发协作与验收流程图"
+            )
+        ),
         subtitle=str(spec.get("subtitle") or proj.get("name") or ""),
-        right_badge=f"全周期 {len(steps)} 阶段协同",
+        right_badge=(
+            f"{len(steps)}-Stage Full Lifecycle" if is_en else f"全周期 {len(steps)} 阶段协同"
+        ),
     )
 
     pad_x = 34.0
@@ -1191,7 +1280,11 @@ def _render_process_flow_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str
             )
 
     return _wrap_svg_document(
-        CANVAS_WIDTH, band_y1 + band_h + 16.0, body, footer_text=payload.get("footer")
+        CANVAS_WIDTH,
+        band_y1 + band_h + 16.0,
+        body,
+        footer_text=payload.get("footer"),
+        locale=loc,
     )
 
 
@@ -1199,10 +1292,12 @@ def _render_process_flow_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str
 
 
 def _render_milestone_timeline_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str:
+    loc = _resolve_chart_locale(spec, facts)
+    is_en = loc == "en"
     payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
     items = payload.get("items") if isinstance(payload.get("items"), list) else []
     if not items:
-        payload = _default_milestones_payload(facts)
+        payload = _default_milestones_payload(facts, locale=loc)
         items = payload.get("items") or []
     items = [it for it in items if isinstance(it, dict)][:10]
     summary_badges = [b for b in (payload.get("summary_badges") or []) if isinstance(b, dict)][:4]
@@ -1210,10 +1305,17 @@ def _render_milestone_timeline_svg(spec: dict[str, Any], facts: dict[str, Any]) 
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     body, cursor_y = _svg_header_and_frame(
         width=CANVAS_WIDTH,
-        tag=str(spec.get("badge") or "阶段进度"),
-        title=str(spec.get("title") or "阶段里程碑推进与任务完成进度图"),
+        tag=str(spec.get("badge") or ("Milestones" if is_en else "阶段进度")),
+        title=str(
+            spec.get("title")
+            or (
+                "Milestone Timeline & Task Completion Progress"
+                if is_en
+                else "阶段里程碑推进与任务完成进度图"
+            )
+        ),
         subtitle=str(spec.get("subtitle") or proj.get("name") or ""),
-        right_badge=f"共 {len(items)} 个关键节点",
+        right_badge=(f"{len(items)} Key Checkpoints" if is_en else f"共 {len(items)} 个关键节点"),
     )
 
     pad_x = 34.0
@@ -1269,7 +1371,7 @@ def _render_milestone_timeline_svg(spec: dict[str, Any], facts: dict[str, Any]) 
         _svg_text(
             label_x,
             cursor_y + 12.0,
-            "里程碑阶段与交付摘要",
+            "Milestone & Deliverables" if is_en else "里程碑阶段与交付摘要",
             font_size=13.0,
             fill=TEXT_LIGHT,
             weight="600",
@@ -1277,14 +1379,33 @@ def _render_milestone_timeline_svg(spec: dict[str, Any], facts: dict[str, Any]) 
     )
     body.append(
         _svg_text(
-            date_x, cursor_y + 12.0, "截止日期", font_size=13.0, fill=TEXT_LIGHT, weight="600"
+            date_x,
+            cursor_y + 12.0,
+            "Deadline" if is_en else "截止日期",
+            font_size=13.0,
+            fill=TEXT_LIGHT,
+            weight="600",
         )
     )
     body.append(
-        _svg_text(bar_x, cursor_y + 12.0, "完成进度", font_size=13.0, fill=TEXT_LIGHT, weight="600")
+        _svg_text(
+            bar_x,
+            cursor_y + 12.0,
+            "Progress" if is_en else "完成进度",
+            font_size=13.0,
+            fill=TEXT_LIGHT,
+            weight="600",
+        )
     )
     body.append(
-        _svg_text(status_x, cursor_y + 12.0, "状态", font_size=13.0, fill=TEXT_LIGHT, weight="600")
+        _svg_text(
+            status_x,
+            cursor_y + 12.0,
+            "Status" if is_en else "状态",
+            font_size=13.0,
+            fill=TEXT_LIGHT,
+            weight="600",
+        )
     )
     cursor_y += 24.0
 
@@ -1387,26 +1508,37 @@ def _render_milestone_timeline_svg(spec: dict[str, Any], facts: dict[str, Any]) 
             f'y2="{row_centers[-1]:.1f}" stroke="{BORDER_MED}" stroke-width="2.5"/>'
         )
     body.extend(row_blocks)
-    return _wrap_svg_document(CANVAS_WIDTH, cursor_y + 8.0, body, footer_text=payload.get("footer"))
+    return _wrap_svg_document(
+        CANVAS_WIDTH, cursor_y + 8.0, body, footer_text=payload.get("footer"), locale=loc
+    )
 
 
 # ── Template 4: Category Breakdown (1 or 2 Panels, Ranked Horizontal Bars) ───
 
 
 def _render_category_breakdown_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str:
+    loc = _resolve_chart_locale(spec, facts)
+    is_en = loc == "en"
     payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
     panels = payload.get("panels") if isinstance(payload.get("panels"), list) else []
     if not panels:
-        panels = _default_evidence_payload(facts)["panels"]
+        panels = _default_evidence_payload(facts, locale=loc)["panels"]
     panels = [p for p in panels if isinstance(p, dict)][:2]
 
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     body, cursor_y = _svg_header_and_frame(
         width=CANVAS_WIDTH,
-        tag=str(spec.get("badge") or "统计分布"),
-        title=str(spec.get("title") or "正式证据来源分布与飞书协作结论结构图"),
+        tag=str(spec.get("badge") or ("Breakdown" if is_en else "统计分布")),
+        title=str(
+            spec.get("title")
+            or (
+                "Formal Evidence Sources & Feishu Collaboration Breakdown"
+                if is_en
+                else "正式证据来源分布与飞书协作结论结构图"
+            )
+        ),
         subtitle=str(spec.get("subtitle") or proj.get("name") or ""),
-        right_badge=f"{len(panels)} 组分布视图",
+        right_badge=(f"{len(panels)} Breakdown Panels" if is_en else f"{len(panels)} 组分布视图"),
     )
 
     pad_x = 34.0
@@ -1550,7 +1682,11 @@ def _render_category_breakdown_svg(spec: dict[str, Any], facts: dict[str, Any]) 
             )
 
     return _wrap_svg_document(
-        CANVAS_WIDTH, cursor_y + unified_h + 18.0, body, footer_text=payload.get("footer")
+        CANVAS_WIDTH,
+        cursor_y + unified_h + 18.0,
+        body,
+        footer_text=payload.get("footer"),
+        locale=loc,
     )
 
 
@@ -1558,21 +1694,34 @@ def _render_category_breakdown_svg(spec: dict[str, Any], facts: dict[str, Any]) 
 
 
 def _render_member_comparison_svg(spec: dict[str, Any], facts: dict[str, Any]) -> str:
+    loc = _resolve_chart_locale(spec, facts)
+    is_en = loc == "en"
     payload = spec.get("payload") if isinstance(spec.get("payload"), dict) else {}
     series = [s for s in (payload.get("series") or []) if isinstance(s, dict)][:4]
     members = [m for m in (payload.get("members") or []) if isinstance(m, dict)][:8]
     if not series or not members:
-        default_pl = _default_contribution_payload(facts)
+        default_pl = _default_contribution_payload(facts, locale=loc)
         series = default_pl["series"]
         members = default_pl["members"]
 
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     body, cursor_y = _svg_header_and_frame(
         width=CANVAS_WIDTH,
-        tag=str(spec.get("badge") or "成员贡献"),
-        title=str(spec.get("title") or "团队成员多维贡献与分工对比图"),
+        tag=str(spec.get("badge") or ("Contributions" if is_en else "成员贡献")),
+        title=str(
+            spec.get("title")
+            or (
+                "Team Member Multi-Dimensional Contribution Comparison"
+                if is_en
+                else "团队成员多维贡献与分工对比图"
+            )
+        ),
         subtitle=str(spec.get("subtitle") or proj.get("name") or ""),
-        right_badge=f"{len(members)} 名成员 · {len(series)} 维指标",
+        right_badge=(
+            f"{len(members)} Members · {len(series)} Dimensions"
+            if is_en
+            else f"{len(members)} 名成员 · {len(series)} 维指标"
+        ),
     )
 
     pad_x = 34.0
@@ -1664,9 +1813,10 @@ def _render_member_comparison_svg(spec: dict[str, Any], facts: dict[str, Any]) -
                 pad_x + 64.0, y1 + 34.0, name, font_size=16.5, fill=TEXT_PRIMARY, weight="700"
             )
         )
-        role_bg = "#E0F2FE" if role == "组长" else BG_TRACK
-        role_bd = "#BAE6FD" if role == "组长" else BORDER_LIGHT
-        role_fg = "#0369A1" if role == "组长" else TEXT_MUTED
+        is_leader = role in {"组长", "組長", "Leader", "leader"}
+        role_bg = "#E0F2FE" if is_leader else BG_TRACK
+        role_bd = "#BAE6FD" if is_leader else BORDER_LIGHT
+        role_fg = "#0369A1" if is_leader else TEXT_MUTED
         role_pill, _ = _svg_pill(
             pad_x + 64.0 + _estimate_text_width(name, 16.5) + 10.0,
             y1 + 16.0,
@@ -1729,13 +1879,19 @@ def _render_member_comparison_svg(spec: dict[str, Any], facts: dict[str, Any]) -
 
         cursor_y += card_h + 12.0
 
-    return _wrap_svg_document(CANVAS_WIDTH, cursor_y + 8.0, body, footer_text=payload.get("footer"))
+    return _wrap_svg_document(
+        CANVAS_WIDTH, cursor_y + 8.0, body, footer_text=payload.get("footer"), locale=loc
+    )
 
 
 # ── Fact-Grounded Default Visual Payload Builders ────────────────────────────
 
 
-def _default_architecture_payload(facts: dict[str, Any]) -> dict[str, Any]:
+def _default_architecture_payload(
+    facts: dict[str, Any], *, locale: str | None = None
+) -> dict[str, Any]:
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     counts = facts.get("counts") if isinstance(facts.get("counts"), dict) else {}
     modules = facts.get("modules") if isinstance(facts.get("modules"), list) else []
@@ -1743,18 +1899,35 @@ def _default_architecture_payload(facts: dict[str, Any]) -> dict[str, Any]:
     feishu = facts.get("feishu") if isinstance(facts.get("feishu"), dict) else {}
     ev = facts.get("evidence") if isinstance(facts.get("evidence"), dict) else {}
 
-    top_nodes = [
-        {"title": "项目协作工作台", "subtitle": "需求基线 · 计划看板 · 任务树"},
-        {
-            "title": "多源证据中心",
-            "subtitle": f"正式证据 {ev.get('total_formal', counts.get('evidence', 0))} 条",
-        },
-        {
-            "title": "AI 核验与贡献核算",
-            "subtitle": f"核验 {ev.get('verification_runs', 0)} 次 · 正式成果 {ev.get('formal_outcomes', 0)} 项",
-        },
-        {"title": "结项报告与导出", "subtitle": "Web 矢量画布 · PDF · Word DOCX"},
-    ]
+    if is_en:
+        top_nodes = [
+            {
+                "title": "Collaboration Workspace",
+                "subtitle": "Requirements · Plan Board · Task Tree",
+            },
+            {
+                "title": "Multi-Source Evidence Center",
+                "subtitle": f"{ev.get('total_formal', counts.get('evidence', 0))} Formal Evidence",
+            },
+            {
+                "title": "AI Verification & Contribution",
+                "subtitle": f"{ev.get('verification_runs', 0)} Verifications · {ev.get('formal_outcomes', 0)} Outcomes",
+            },
+            {"title": "Final Report & Export", "subtitle": "Vector SVG · PDF · Word DOCX"},
+        ]
+    else:
+        top_nodes = [
+            {"title": "项目协作工作台", "subtitle": "需求基线 · 计划看板 · 任务树"},
+            {
+                "title": "多源证据中心",
+                "subtitle": f"正式证据 {ev.get('total_formal', counts.get('evidence', 0))} 条",
+            },
+            {
+                "title": "AI 核验与贡献核算",
+                "subtitle": f"核验 {ev.get('verification_runs', 0)} 次 · 正式成果 {ev.get('formal_outcomes', 0)} 项",
+            },
+            {"title": "结项报告与导出", "subtitle": "Web 矢量画布 · PDF · Word DOCX"},
+        ]
 
     mod_nodes: list[dict[str, Any]] = []
     for idx, mod in enumerate(modules[:8]):
@@ -1764,16 +1937,24 @@ def _default_architecture_payload(facts: dict[str, Any]) -> dict[str, Any]:
         t_done = _safe_int(mod.get("tasks_completed"), 0)
         pct = round(t_done * 100 / t_tot) if t_tot > 0 else 0
         samples = " · ".join(str(x) for x in (mod.get("sample_tasks") or [])[:2])
-        owner = str(mod.get("owner") or "待指派")
+        owner = str(mod.get("owner") or ("Unassigned" if is_en else "待指派"))
         req_cnt = _safe_int(mod.get("requirements_count"), 0)
-        sub_parts = [f"负责人：{owner} · 需求 {req_cnt} 条"]
+        sub_parts = [
+            f"Owner: {owner} · {req_cnt} Reqs" if is_en else f"负责人：{owner} · 需求 {req_cnt} 条"
+        ]
         if samples:
             sub_parts.append(samples)
         mod_nodes.append(
             {
-                "title": str(mod.get("name") or f"模块 {idx + 1}"),
+                "title": str(
+                    mod.get("name") or (f"Module {idx + 1}" if is_en else f"模块 {idx + 1}")
+                ),
                 "subtitle": " | ".join(sub_parts),
-                "metric": f"任务 {t_done}/{t_tot} ({pct}%)",
+                "metric": (
+                    f"Tasks {t_done}/{t_tot} ({pct}%)"
+                    if is_en
+                    else f"任务 {t_done}/{t_tot} ({pct}%)"
+                ),
                 "progress": pct,
                 "accent": ACCENT_CYCLE[idx % 4],
             }
@@ -1784,13 +1965,58 @@ def _default_architecture_payload(facts: dict[str, Any]) -> dict[str, Any]:
         pct = round(t_done * 100 / t_tot) if t_tot > 0 else 0
         mod_nodes.append(
             {
-                "title": str(proj.get("name") or "核心业务系统"),
-                "subtitle": f"需求 {proj.get('requirements_count', 0)} 条 · 成员 {counts.get('members', 0)} 人",
-                "metric": f"任务完成 {t_done}/{t_tot} ({pct}%)",
+                "title": str(proj.get("name") or ("Core System" if is_en else "核心业务系统")),
+                "subtitle": (
+                    f"{proj.get('requirements_count', 0)} Reqs · {counts.get('members', 0)} Members"
+                    if is_en
+                    else f"需求 {proj.get('requirements_count', 0)} 条 · 成员 {counts.get('members', 0)} 人"
+                ),
+                "metric": (
+                    f"Tasks {t_done}/{t_tot} ({pct}%)"
+                    if is_en
+                    else f"任务完成 {t_done}/{t_tot} ({pct}%)"
+                ),
                 "progress": pct,
                 "accent": "sky",
             }
         )
+
+    if is_en:
+        infra_nodes = [
+            {"title": "PostgreSQL", "subtitle": "Core domain & report snapshots"},
+            {"title": "Redis + Celery", "subtitle": "Async jobs & export queue"},
+            {
+                "title": "GitHub Integration",
+                "subtitle": f"{github.get('repo_count', 0)} Repos · {github.get('commits', 0)} Commits · {github.get('merged_prs', 0)} PRs",
+            },
+            {
+                "title": "Feishu Collaboration",
+                "subtitle": f"{feishu.get('chat_count', 0)} Chats · {feishu.get('total_messages', 0)} Msgs · {feishu.get('total_conclusions', 0)} Insights",
+            },
+            {
+                "title": "OpenRouter AI",
+                "subtitle": f"{ev.get('verification_runs', 0)} Verifications · Report Authoring",
+            },
+        ]
+        return {
+            "layers": [
+                {
+                    "name": "Frontend Presentation Layer (Next.js App Router)",
+                    "accent": "sky",
+                    "nodes": top_nodes,
+                },
+                {
+                    "name": f"Core Functional Modules & Ownership ({len(mod_nodes)} Modules · {proj.get('requirements_count', 0)} Requirements)",
+                    "accent": "emerald",
+                    "nodes": mod_nodes,
+                },
+                {
+                    "name": "External Integrations & Data Infrastructure",
+                    "accent": "violet",
+                    "nodes": infra_nodes,
+                },
+            ]
+        }
 
     infra_nodes = [
         {"title": "PostgreSQL", "subtitle": "业务与报告快照持久化"},
@@ -1822,7 +2048,11 @@ def _default_architecture_payload(facts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _default_workflow_payload(facts: dict[str, Any]) -> dict[str, Any]:
+def _default_workflow_payload(
+    facts: dict[str, Any], *, locale: str | None = None
+) -> dict[str, Any]:
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
     proj = facts.get("project") if isinstance(facts.get("project"), dict) else {}
     counts = facts.get("counts") if isinstance(facts.get("counts"), dict) else {}
     github = facts.get("github") if isinstance(facts.get("github"), dict) else {}
@@ -1840,6 +2070,70 @@ def _default_workflow_payload(facts: dict[str, Any]) -> dict[str, Any]:
     pr_merged = _safe_int(github.get("merged_prs"), 0)
     ci_tot = _safe_int(github.get("ci_runs"), 0)
     ci_ok = _safe_int(github.get("ci_success"), 0)
+
+    if is_en:
+        kpis = [
+            {"label": "Task Completion", "value": f"{comp_rate}%"},
+            {"label": "Evidence Coverage", "value": f"{ev_cov}%"},
+            {
+                "label": "PR Merge Rate",
+                "value": f"{round(pr_merged * 100 / pr_tot)}%" if pr_tot else "—",
+            },
+            {
+                "label": "CI Pass Rate",
+                "value": f"{round(ci_ok * 100 / ci_tot)}%"
+                if ci_tot
+                else f"{counts.get('risks', 0)} Risks",
+            },
+        ]
+        return {
+            "steps": [
+                {
+                    "step": "01",
+                    "title": "Baseline Freeze",
+                    "metric": f"{proj.get('requirements_count', 0)} Reqs",
+                    "detail": f"{proj.get('requirements_high', 0)} High · Baseline v{proj.get('baseline_version') or '—'}",
+                    "accent": "sky",
+                },
+                {
+                    "step": "02",
+                    "title": "Task Planning",
+                    "metric": f"{t_tot} Tasks",
+                    "detail": f"{proj.get('modules_count', 0)} Modules · {counts.get('members', 0)} Members",
+                    "accent": "indigo",
+                },
+                {
+                    "step": "03",
+                    "title": "GitHub & Feishu",
+                    "metric": f"{github.get('commits', 0)} Commits / {feishu.get('total_messages', 0)} Msgs",
+                    "detail": f"{pr_merged} Merged PRs · {feishu.get('total_conclusions', 0)} Insights",
+                    "accent": "violet",
+                },
+                {
+                    "step": "04",
+                    "title": "Evidence Adoption",
+                    "metric": f"{ev_tot} Formal",
+                    "detail": f"Covers {ev.get('tasks_with_evidence', 0)}/{t_tot} Tasks ({ev_cov}%)",
+                    "accent": "amber",
+                },
+                {
+                    "step": "05",
+                    "title": "AI + Human Sign-off",
+                    "metric": f"{ev.get('criteria_total', 0)} Criteria",
+                    "detail": f"{ev.get('verification_runs', 0)} Runs · {ev.get('formal_outcomes', 0)} Outcomes",
+                    "accent": "emerald",
+                },
+                {
+                    "step": "06",
+                    "title": "Contribution & Report",
+                    "metric": f"{comp_rate}% Done",
+                    "detail": f"Milestones {ms_done}/{len(milestones)} · Archived",
+                    "accent": "teal",
+                },
+            ],
+            "kpis": kpis,
+            "footer_note": "Verification guardrail: source changes trigger traceability checks; AI verification assists human owners who hold final sign-off.",
+        }
 
     kpis = [
         {"label": "任务完成率", "value": f"{comp_rate}%"},
@@ -1906,7 +2200,11 @@ def _default_workflow_payload(facts: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _default_milestones_payload(facts: dict[str, Any]) -> dict[str, Any]:
+def _default_milestones_payload(
+    facts: dict[str, Any], *, locale: str | None = None
+) -> dict[str, Any]:
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
     counts = facts.get("counts") if isinstance(facts.get("counts"), dict) else {}
     milestones = facts.get("milestones") if isinstance(facts.get("milestones"), list) else []
     modules = facts.get("modules") if isinstance(facts.get("modules"), list) else []
@@ -1926,6 +2224,12 @@ def _default_milestones_payload(facts: dict[str, Any]) -> dict[str, Any]:
         d_tot = sum(
             _safe_int(m.get("deliverables_total"), 0) for m in milestones if isinstance(m, dict)
         )
+        en_status_map = {
+            "completed": "Completed",
+            "in_progress": "In Progress",
+            "not_started": "Not Started",
+            "at_risk": "At Risk",
+        }
         for ms in milestones[:10]:
             if not isinstance(ms, dict):
                 continue
@@ -1942,31 +2246,59 @@ def _default_milestones_payload(facts: dict[str, Any]) -> dict[str, Any]:
             meta_parts: list[str] = []
             if _safe_int(ms.get("deliverables_total"), 0) > 0:
                 meta_parts.append(
-                    f"交付物 {ms.get('deliverables_done', 0)}/{ms.get('deliverables_total', 0)}"
+                    f"Deliverables {ms.get('deliverables_done', 0)}/{ms.get('deliverables_total', 0)}"
+                    if is_en
+                    else f"交付物 {ms.get('deliverables_done', 0)}/{ms.get('deliverables_total', 0)}"
                 )
             if _safe_int(ms.get("linked_tasks_total"), 0) > 0:
                 meta_parts.append(
-                    f"任务 {ms.get('linked_tasks_completed', 0)}/{ms.get('linked_tasks_total', 0)}"
+                    f"Tasks {ms.get('linked_tasks_completed', 0)}/{ms.get('linked_tasks_total', 0)}"
+                    if is_en
+                    else f"任务 {ms.get('linked_tasks_completed', 0)}/{ms.get('linked_tasks_total', 0)}"
                 )
             items.append(
                 {
-                    "label": str(ms.get("title") or "阶段里程碑"),
+                    "label": str(ms.get("title") or ("Milestone" if is_en else "阶段里程碑")),
                     "date": str(ms.get("deadline") or ""),
                     "progress": _safe_int(ms.get("progress_percent"), 0),
-                    "status": str(ms.get("status_label") or status or "进行中"),
+                    "status": (
+                        en_status_map.get(status, status or "In Progress")
+                        if is_en
+                        else str(ms.get("status_label") or status or "进行中")
+                    ),
                     "tone": tone,
                     "meta": " · ".join(meta_parts),
                 }
             )
-        summary_badges = [
-            {"label": "里程碑达成", "value": f"{ms_done}/{len(milestones)}", "accent": "emerald"},
-            {"label": "交付物核验", "value": f"{d_done}/{d_tot}", "accent": "sky"},
-            {
-                "label": "任务总进度",
-                "value": f"{t_done}/{t_tot} ({comp_rate}%)",
-                "accent": "violet",
-            },
-        ]
+        summary_badges = (
+            [
+                {
+                    "label": "Milestones Done",
+                    "value": f"{ms_done}/{len(milestones)}",
+                    "accent": "emerald",
+                },
+                {"label": "Deliverables", "value": f"{d_done}/{d_tot}", "accent": "sky"},
+                {
+                    "label": "Task Progress",
+                    "value": f"{t_done}/{t_tot} ({comp_rate}%)",
+                    "accent": "violet",
+                },
+            ]
+            if is_en
+            else [
+                {
+                    "label": "里程碑达成",
+                    "value": f"{ms_done}/{len(milestones)}",
+                    "accent": "emerald",
+                },
+                {"label": "交付物核验", "value": f"{d_done}/{d_tot}", "accent": "sky"},
+                {
+                    "label": "任务总进度",
+                    "value": f"{t_done}/{t_tot} ({comp_rate}%)",
+                    "accent": "violet",
+                },
+            ]
+        )
     else:
         for mod in modules[:8]:
             if not isinstance(mod, dict):
@@ -1976,39 +2308,65 @@ def _default_milestones_payload(facts: dict[str, Any]) -> dict[str, Any]:
             pct = round(md * 100 / mt) if mt else 0
             items.append(
                 {
-                    "label": str(mod.get("name") or "功能模块"),
+                    "label": str(mod.get("name") or ("Module" if is_en else "功能模块")),
                     "date": "",
                     "progress": pct,
-                    "status": "已完成" if pct >= 100 else "进行中",
+                    "status": (
+                        ("Completed" if pct >= 100 else "In Progress")
+                        if is_en
+                        else ("已完成" if pct >= 100 else "进行中")
+                    ),
                     "tone": "emerald" if pct >= 100 else "sky",
-                    "meta": f"负责人 {mod.get('owner', '—')} · 任务 {md}/{mt}",
+                    "meta": (
+                        f"Owner {mod.get('owner', '—')} · Tasks {md}/{mt}"
+                        if is_en
+                        else f"负责人 {mod.get('owner', '—')} · 任务 {md}/{mt}"
+                    ),
                 }
             )
-        summary_badges = [
-            {"label": "功能模块", "value": f"{len(modules)} 个", "accent": "sky"},
-            {
-                "label": "任务总进度",
-                "value": f"{t_done}/{t_tot} ({comp_rate}%)",
-                "accent": "emerald",
-            },
-        ]
+        summary_badges = (
+            [
+                {"label": "Modules", "value": f"{len(modules)}", "accent": "sky"},
+                {
+                    "label": "Task Progress",
+                    "value": f"{t_done}/{t_tot} ({comp_rate}%)",
+                    "accent": "emerald",
+                },
+            ]
+            if is_en
+            else [
+                {"label": "功能模块", "value": f"{len(modules)} 个", "accent": "sky"},
+                {
+                    "label": "任务总进度",
+                    "value": f"{t_done}/{t_tot} ({comp_rate}%)",
+                    "accent": "emerald",
+                },
+            ]
+        )
 
     return {"summary_badges": summary_badges, "items": items}
 
 
-def _default_evidence_payload(facts: dict[str, Any]) -> dict[str, Any]:
+def _default_evidence_payload(
+    facts: dict[str, Any], *, locale: str | None = None
+) -> dict[str, Any]:
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
     counts = facts.get("counts") if isinstance(facts.get("counts"), dict) else {}
     ev = facts.get("evidence") if isinstance(facts.get("evidence"), dict) else {}
     feishu = facts.get("feishu") if isinstance(facts.get("feishu"), dict) else {}
     t_tot = _safe_int(counts.get("tasks"), 0)
     ev_cov = round(_safe_int(ev.get("tasks_with_evidence"), 0) * 100 / t_tot) if t_tot else 0
 
+    src_map = _EVIDENCE_SOURCE_EN if is_en else _EVIDENCE_SOURCE_ZH
+    cat_map = _FEISHU_CATEGORY_EN if is_en else _FEISHU_CATEGORY_ZH
+
     by_source = ev.get("by_source") if isinstance(ev.get("by_source"), dict) else {}
     ev_items = [
         {
-            "label": _EVIDENCE_SOURCE_ZH.get(str(src), str(src)),
+            "label": src_map.get(str(src), str(src)),
             "value": _safe_int(cnt, 0),
-            "unit": " 条",
+            "unit": "" if is_en else " 条",
             "accent": ACCENT_CYCLE[idx % len(ACCENT_CYCLE)],
         }
         for idx, (src, cnt) in enumerate(
@@ -2020,9 +2378,9 @@ def _default_evidence_payload(facts: dict[str, Any]) -> dict[str, Any]:
     categories = feishu.get("categories") if isinstance(feishu.get("categories"), dict) else {}
     feishu_items = [
         {
-            "label": _FEISHU_CATEGORY_ZH.get(str(cat), str(cat)),
+            "label": cat_map.get(str(cat), str(cat)),
             "value": _safe_int(cnt, 0),
-            "unit": " 项",
+            "unit": "" if is_en else " 项",
             "accent": ACCENT_CYCLE[(idx + 2) % len(ACCENT_CYCLE)],
         }
         for idx, (cat, cnt) in enumerate(
@@ -2030,6 +2388,33 @@ def _default_evidence_payload(facts: dict[str, Any]) -> dict[str, Any]:
         )
         if _safe_int(cnt, 0) > 0
     ]
+
+    if is_en:
+        left_panel = {
+            "title": "Formal Evidence by Source",
+            "accent": "sky",
+            "total_label": f"{ev.get('total_formal', 0)} Total · {ev_cov}% Coverage",
+            "items": ev_items,
+            "empty_message": "No formal evidence records archived yet",
+            "footnote": (
+                f"{ev.get('criteria_total', 0)} Criteria · "
+                f"{ev.get('verification_runs', 0)} Verifications · "
+                f"{ev.get('formal_outcomes', 0)} Formal Outcomes"
+            ),
+        }
+        right_panel = {
+            "title": "Feishu AI Collaboration Insights",
+            "accent": "violet",
+            "total_label": f"{feishu.get('total_conclusions', 0)} Insights · {feishu.get('total_messages', 0)} Msgs",
+            "items": feishu_items,
+            "empty_message": "No Feishu group chat insights synced for this project",
+            "footnote": (
+                f"Chat Window: {feishu.get('date_range')}"
+                if feishu.get("date_range")
+                else f"{feishu.get('chat_count', 0)} Linked Feishu Group(s)"
+            ),
+        }
+        return {"panels": [left_panel, right_panel]}
 
     left_panel = {
         "title": "正式证据来源分布",
@@ -2059,7 +2444,11 @@ def _default_evidence_payload(facts: dict[str, Any]) -> dict[str, Any]:
     return {"panels": [left_panel, right_panel]}
 
 
-def _default_contribution_payload(facts: dict[str, Any]) -> dict[str, Any]:
+def _default_contribution_payload(
+    facts: dict[str, Any], *, locale: str | None = None
+) -> dict[str, Any]:
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
     members = facts.get("members") if isinstance(facts.get("members"), list) else []
     has_feishu_member = any(
         _safe_int(m.get("feishu_collab_count"), 0) > 0 for m in members if isinstance(m, dict)
@@ -2068,17 +2457,30 @@ def _default_contribution_payload(facts: dict[str, Any]) -> dict[str, Any]:
         _safe_int(m.get("evidence_authored"), 0) > 0 for m in members if isinstance(m, dict)
     )
 
-    fourth_label = (
-        "飞书协作参与"
-        if has_feishu_member
-        else ("正式证据贡献" if has_ev_member else "GitHub PR 参与")
-    )
-    series = [
-        {"key": "share", "label": "正式贡献权重 (%)", "accent": "sky"},
-        {"key": "tasks", "label": "任务完成数", "accent": "emerald"},
-        {"key": "commits", "label": "GitHub 代码提交", "accent": "violet"},
-        {"key": "collab", "label": fourth_label, "accent": "amber"},
-    ]
+    if is_en:
+        fourth_label = (
+            "Feishu Collab"
+            if has_feishu_member
+            else ("Evidence Authored" if has_ev_member else "GitHub PRs")
+        )
+        series = [
+            {"key": "share", "label": "Contribution Share (%)", "accent": "sky"},
+            {"key": "tasks", "label": "Tasks Completed", "accent": "emerald"},
+            {"key": "commits", "label": "GitHub Commits", "accent": "violet"},
+            {"key": "collab", "label": fourth_label, "accent": "amber"},
+        ]
+    else:
+        fourth_label = (
+            "飞书协作参与"
+            if has_feishu_member
+            else ("正式证据贡献" if has_ev_member else "GitHub PR 参与")
+        )
+        series = [
+            {"key": "share", "label": "正式贡献权重 (%)", "accent": "sky"},
+            {"key": "tasks", "label": "任务完成数", "accent": "emerald"},
+            {"key": "commits", "label": "GitHub 代码提交", "accent": "violet"},
+            {"key": "collab", "label": fourth_label, "accent": "amber"},
+        ]
 
     rows: list[dict[str, Any]] = []
     for m in members[:8]:
@@ -2094,26 +2496,43 @@ def _default_contribution_payload(facts: dict[str, Any]) -> dict[str, Any]:
 
         if has_feishu_member:
             fourth_val = feishu_cnt
-            fourth_txt = f"{feishu_cnt} 项协作"
+            fourth_txt = f"{feishu_cnt} items" if is_en else f"{feishu_cnt} 项协作"
         elif has_ev_member:
             fourth_val = ev_cnt
-            fourth_txt = f"{ev_cnt} 条证据"
+            fourth_txt = f"{ev_cnt} items" if is_en else f"{ev_cnt} 条证据"
         else:
             fourth_val = prs
-            fourth_txt = f"{prs} 个 PR"
+            fourth_txt = f"{prs} PRs" if is_en else f"{prs} 个 PR"
 
         mods = m.get("owned_modules") if isinstance(m.get("owned_modules"), list) else []
+        raw_role = str(m.get("role") or ("Member" if is_en else "成员"))
+        role_display = (
+            ("Leader" if raw_role in {"组长", "組長", "leader", "Leader"} else "Member")
+            if is_en
+            else raw_role
+        )
         rows.append(
             {
-                "name": str(m.get("name") or "成员"),
-                "role": str(m.get("role") or "成员"),
-                "subtitle": "、".join(str(x) for x in mods[:2]) or "跨模块协作支持",
+                "name": str(m.get("name") or ("Member" if is_en else "成员")),
+                "role": role_display,
+                "subtitle": (
+                    ", ".join(str(x) for x in mods[:2]) or "Cross-module support"
+                    if is_en
+                    else "、".join(str(x) for x in mods[:2]) or "跨模块协作支持"
+                ),
                 "values": {
                     "share": {"value": share, "label": f"{share:.1f}%"},
-                    "tasks": {"value": t_done, "label": f"{t_done}/{t_tot} 项"},
+                    "tasks": {
+                        "value": t_done,
+                        "label": f"{t_done}/{t_tot}" if is_en else f"{t_done}/{t_tot} 项",
+                    },
                     "commits": {
                         "value": commits,
-                        "label": f"{commits} 次 ({prs} PR)" if prs else f"{commits} 次",
+                        "label": (
+                            (f"{commits} ({prs} PR)" if prs else f"{commits}")
+                            if is_en
+                            else (f"{commits} 次 ({prs} PR)" if prs else f"{commits} 次")
+                        ),
                     },
                     "collab": {"value": fourth_val, "label": fourth_txt},
                 },
@@ -2123,73 +2542,142 @@ def _default_contribution_payload(facts: dict[str, Any]) -> dict[str, Any]:
     return {"series": series, "members": rows}
 
 
-def _default_payload_for_template(template: str, facts: dict[str, Any]) -> dict[str, Any]:
+def _default_payload_for_template(
+    template: str, facts: dict[str, Any], *, locale: str | None = None
+) -> dict[str, Any]:
     if template == "layered_architecture":
-        return _default_architecture_payload(facts)
+        return _default_architecture_payload(facts, locale=locale)
     if template == "process_flow":
-        return _default_workflow_payload(facts)
+        return _default_workflow_payload(facts, locale=locale)
     if template == "milestone_timeline":
-        return _default_milestones_payload(facts)
+        return _default_milestones_payload(facts, locale=locale)
     if template == "category_breakdown":
-        return _default_evidence_payload(facts)
+        return _default_evidence_payload(facts, locale=locale)
     if template == "member_comparison":
-        return _default_contribution_payload(facts)
-    return _default_architecture_payload(facts)
+        return _default_contribution_payload(facts, locale=locale)
+    return _default_architecture_payload(facts, locale=locale)
 
 
-def build_default_visual_specs(facts: dict[str, Any]) -> list[dict[str, Any]]:
+def build_default_visual_specs(
+    facts: dict[str, Any], *, locale: str | None = None
+) -> list[dict[str, Any]]:
     """Build fact-grounded fallback visual specs tailored to the available project data."""
-    proj_name = str((facts.get("project") or {}).get("name") or "项目")
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
+    proj_name = str((facts.get("project") or {}).get("name") or ("Project" if is_en else "项目"))
+    if is_en:
+        return [
+            {
+                "id": "architecture",
+                "section_key": "overview",
+                "template": "layered_architecture",
+                "locale": loc,
+                "badge": "Architecture",
+                "title": "System Architecture & Module Ownership Overview",
+                "subtitle": f"{proj_name} · Layered Architecture & Module Boundaries",
+                "caption": "Figure 1: System Architecture & Module Ownership Overview",
+                "payload": _default_architecture_payload(facts, locale=loc),
+            },
+            {
+                "id": "workflow",
+                "section_key": "workflow",
+                "template": "process_flow",
+                "locale": loc,
+                "badge": "Workflow",
+                "title": "Evidence-Driven Development & Acceptance Workflow",
+                "subtitle": f"{proj_name} · Six-Stage Lifecycle from Baseline to Archive",
+                "caption": "Figure 2: Evidence-Driven Development & Acceptance Workflow",
+                "payload": _default_workflow_payload(facts, locale=loc),
+            },
+            {
+                "id": "milestones",
+                "section_key": "progress",
+                "template": "milestone_timeline",
+                "locale": loc,
+                "badge": "Milestones",
+                "title": "Milestone Timeline & Task Completion Progress",
+                "subtitle": f"{proj_name} · Phase Checkpoints & Deliverable Verification",
+                "caption": "Figure 3: Milestone Timeline & Task Completion Progress",
+                "payload": _default_milestones_payload(facts, locale=loc),
+            },
+            {
+                "id": "evidence",
+                "section_key": "evidence",
+                "template": "category_breakdown",
+                "locale": loc,
+                "badge": "Evidence & Collab",
+                "title": "Formal Evidence Sources & Feishu Collaboration Breakdown",
+                "subtitle": f"{proj_name} · Cross-Verification of Engineering Artifacts",
+                "caption": "Figure 4: Formal Evidence Sources & Feishu Collaboration Breakdown",
+                "payload": _default_evidence_payload(facts, locale=loc),
+            },
+            {
+                "id": "contribution",
+                "section_key": "contribution",
+                "template": "member_comparison",
+                "locale": loc,
+                "badge": "Contributions",
+                "title": "Team Member Multi-Dimensional Contribution Comparison",
+                "subtitle": f"{proj_name} · Share, Tasks, Code & Collaboration Profile",
+                "caption": "Figure 5: Team Member Multi-Dimensional Contribution Comparison",
+                "payload": _default_contribution_payload(facts, locale=loc),
+            },
+        ]
     return [
         {
             "id": "architecture",
             "section_key": "overview",
             "template": "layered_architecture",
+            "locale": loc,
             "badge": "系统架构",
             "title": "系统架构与模块分工总览图",
             "subtitle": f"{proj_name} · 分层结构与模块职责边界",
             "caption": "图 1：系统架构与模块分工总览图",
-            "payload": _default_architecture_payload(facts),
+            "payload": _default_architecture_payload(facts, locale=loc),
         },
         {
             "id": "workflow",
             "section_key": "workflow",
             "template": "process_flow",
+            "locale": loc,
             "badge": "研发流程",
             "title": "证据驱动的研发协作与验收流程图",
             "subtitle": f"{proj_name} · 从需求基线到结项归档的六阶段协同",
             "caption": "图 2：证据驱动的研发协作与验收流程图",
-            "payload": _default_workflow_payload(facts),
+            "payload": _default_workflow_payload(facts, locale=loc),
         },
         {
             "id": "milestones",
             "section_key": "progress",
             "template": "milestone_timeline",
+            "locale": loc,
             "badge": "阶段进度",
             "title": "阶段里程碑推进与任务完成进度图",
             "subtitle": f"{proj_name} · 阶段节点达成与交付物核验",
             "caption": "图 3：阶段里程碑推进与任务完成进度图",
-            "payload": _default_milestones_payload(facts),
+            "payload": _default_milestones_payload(facts, locale=loc),
         },
         {
             "id": "evidence",
             "section_key": "evidence",
             "template": "category_breakdown",
+            "locale": loc,
             "badge": "证据与协作",
             "title": "正式证据来源分布与飞书协作结论结构图",
             "subtitle": f"{proj_name} · 多源工程产物与协作结论交叉印证",
             "caption": "图 4：正式证据来源分布与飞书协作结论结构图",
-            "payload": _default_evidence_payload(facts),
+            "payload": _default_evidence_payload(facts, locale=loc),
         },
         {
             "id": "contribution",
             "section_key": "contribution",
             "template": "member_comparison",
+            "locale": loc,
             "badge": "成员贡献",
             "title": "团队成员多维贡献与分工对比图",
             "subtitle": f"{proj_name} · 权重、任务、代码与协作多维画像",
             "caption": "图 5：团队成员多维贡献与分工对比图",
-            "payload": _default_contribution_payload(facts),
+            "payload": _default_contribution_payload(facts, locale=loc),
         },
     ]
 
@@ -2197,10 +2685,14 @@ def build_default_visual_specs(facts: dict[str, Any]) -> list[dict[str, Any]]:
 # ── Sanitization & Validation for AI-Authored Visual Specs ────────────────────
 
 
-def sanitize_visual_specs(raw_visuals: Any, facts: dict[str, Any]) -> list[dict[str, Any]]:
+def sanitize_visual_specs(
+    raw_visuals: Any, facts: dict[str, Any], *, locale: str | None = None
+) -> list[dict[str, Any]]:
     """Validate and normalize AI-proposed visual specs (including `custom_svg` with safe fallback)."""
     if not isinstance(raw_visuals, list):
         return []
+    loc = _resolve_chart_locale(facts=facts, explicit=locale)
+    is_en = loc == "en"
     section_order_rank = {k: i for i, k in enumerate(VALID_SECTION_KEYS)}
     seen_ids: set[str] = set()
     cleaned: list[dict[str, Any]] = []
@@ -2230,7 +2722,7 @@ def sanitize_visual_specs(raw_visuals: Any, facts: dict[str, Any]) -> list[dict[
         if not title:
             continue
         subtitle = str(item.get("subtitle") or "").strip()[:120]
-        badge = str(item.get("badge") or "").strip()[:16]
+        badge = str(item.get("badge") or "").strip()[:24]
         raw_caption = str(item.get("caption") or title).strip()[:120]
         payload = item.get("payload") if isinstance(item.get("payload"), dict) else {}
 
@@ -2247,6 +2739,7 @@ def sanitize_visual_specs(raw_visuals: Any, facts: dict[str, Any]) -> list[dict[
                         "section_key": section_key,
                         "template": "custom_svg",
                         "fallback_template": fb_tpl,
+                        "locale": loc,
                         "badge": badge,
                         "title": title,
                         "subtitle": subtitle,
@@ -2266,11 +2759,12 @@ def sanitize_visual_specs(raw_visuals: Any, facts: dict[str, Any]) -> list[dict[
                         "section_key": section_key,
                         "template": fb_tpl,
                         "degraded_from": "custom_svg",
+                        "locale": loc,
                         "badge": badge,
                         "title": title,
                         "subtitle": subtitle,
                         "caption": raw_caption,
-                        "payload": _default_payload_for_template(fb_tpl, facts),
+                        "payload": _default_payload_for_template(fb_tpl, facts, locale=loc),
                     }
                 )
             continue
@@ -2279,32 +2773,33 @@ def sanitize_visual_specs(raw_visuals: Any, facts: dict[str, Any]) -> list[dict[
         if template == "layered_architecture" and not (
             isinstance(payload.get("layers"), list) and len(payload["layers"]) >= 2
         ):
-            payload = _default_architecture_payload(facts)
+            payload = _default_architecture_payload(facts, locale=loc)
         elif template == "process_flow" and not (
             isinstance(payload.get("steps"), list) and len(payload["steps"]) >= 3
         ):
-            payload = _default_workflow_payload(facts)
+            payload = _default_workflow_payload(facts, locale=loc)
         elif template == "milestone_timeline" and not (
             isinstance(payload.get("items"), list) and len(payload["items"]) >= 1
         ):
-            payload = _default_milestones_payload(facts)
+            payload = _default_milestones_payload(facts, locale=loc)
         elif template == "category_breakdown" and not (
             isinstance(payload.get("panels"), list) and len(payload["panels"]) >= 1
         ):
-            payload = _default_evidence_payload(facts)
+            payload = _default_evidence_payload(facts, locale=loc)
         elif template == "member_comparison" and not (
             isinstance(payload.get("members"), list)
             and len(payload["members"]) >= 1
             and isinstance(payload.get("series"), list)
             and len(payload["series"]) >= 1
         ):
-            payload = _default_contribution_payload(facts)
+            payload = _default_contribution_payload(facts, locale=loc)
 
         cleaned.append(
             {
                 "id": candidate_id,
                 "section_key": section_key,
                 "template": template,
+                "locale": loc,
                 "badge": badge,
                 "title": title,
                 "subtitle": subtitle,
@@ -2315,8 +2810,16 @@ def sanitize_visual_specs(raw_visuals: Any, facts: dict[str, Any]) -> list[dict[
 
     cleaned.sort(key=lambda sp: section_order_rank.get(sp["section_key"], 99))
     for fig_no, sp in enumerate(cleaned, start=1):
-        cap = re.sub(r"^图\s*\d+\s*[：:]\s*", "", sp["caption"]).strip() or sp["title"]
-        sp["caption"] = f"图 {fig_no}：{cap}"
+        cap = (
+            re.sub(
+                r"^(?:图|圖|Figure|Fig\.?)\s*\d+\s*[：:.]\s*",
+                "",
+                sp["caption"],
+                flags=re.IGNORECASE,
+            ).strip()
+            or sp["title"]
+        )
+        sp["caption"] = f"Figure {fig_no}: {cap}" if is_en else f"图 {fig_no}：{cap}"
     return cleaned
 
 
@@ -2532,19 +3035,28 @@ def find_visual_spec(
     """Locate a visual spec in `data_snapshot['visuals']` or synthesize for legacy keys."""
     if not CHART_KEY_RE.match(chart_key):
         return None, {}
-    facts = (
+    meta = data_snapshot.get("meta") if isinstance(data_snapshot.get("meta"), dict) else {}
+    snapshot_locale = _resolve_chart_locale(explicit=meta.get("locale"))
+    raw_facts = (
         data_snapshot.get("facts")
         if isinstance(data_snapshot.get("facts"), dict)
         else (fallback_facts or {})
+    )
+    facts = (
+        {**raw_facts, "locale": raw_facts.get("locale") or snapshot_locale}
+        if raw_facts
+        else {"locale": snapshot_locale}
     )
     visuals = data_snapshot.get("visuals")
     if isinstance(visuals, list):
         for spec in visuals:
             if isinstance(spec, dict) and str(spec.get("id") or "") == chart_key:
+                if "locale" not in spec and snapshot_locale != "zh-Hans":
+                    return {**spec, "locale": snapshot_locale}, facts
                 return spec, facts
 
     if chart_key in ALLOWED_DEFAULT_CHART_KEYS and facts:
-        for default_spec in build_default_visual_specs(facts):
+        for default_spec in build_default_visual_specs(facts, locale=snapshot_locale):
             if default_spec["id"] == chart_key:
                 return default_spec, facts
     return None, facts

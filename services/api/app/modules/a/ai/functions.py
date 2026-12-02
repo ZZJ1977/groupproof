@@ -339,8 +339,12 @@ def _sanitize_blueprint_raw(raw: dict[str, Any], payload: ProjectBlueprintInput)
             }
         )
     if not modules_out:
-        modules_out.append({"name": "核心模块", "description": "", "owner_id": default_member_id})
-        module_names.append("核心模块")
+        loc = getattr(payload, "locale", "zh-Hans")
+        default_mod = (
+            "Core Module" if loc == "en" else "核心模組" if loc == "zh-Hant" else "核心模块"
+        )
+        modules_out.append({"name": default_mod, "description": "", "owner_id": default_member_id})
+        module_names.append(default_mod)
     first_module = module_names[0]
 
     reqs_out: list[dict[str, Any]] = []
@@ -369,9 +373,15 @@ def _sanitize_blueprint_raw(raw: dict[str, Any], payload: ProjectBlueprintInput)
             }
         )
     if not reqs_out:
+        loc = getattr(payload, "locale", "zh-Hans")
+        fallback_req_title = (
+            f"{payload.project_name} Core Requirement"
+            if loc == "en"
+            else f"{payload.project_name} 核心需求"
+        )
         reqs_out.append(
             {
-                "title": f"{payload.project_name} 核心需求",
+                "title": fallback_req_title,
                 "description": "",
                 "module": first_module,
                 "priority": "high",
@@ -425,7 +435,14 @@ def _sanitize_blueprint_raw(raw: dict[str, Any], payload: ProjectBlueprintInput)
             str(c).strip()[:500] for c in (item.get("acceptance_criteria") or []) if str(c).strip()
         ][:10]
         if not criteria:
-            criteria = [f"完成「{title[:60]}」核心实现并通过团队人工验收"]
+            loc = getattr(payload, "locale", "zh-Hans")
+            criteria = [
+                f'Complete core implementation of "{title[:60]}" and pass team manual acceptance'
+                if loc == "en"
+                else f"完成「{title[:60]}」核心實作並通過團隊人工驗收"
+                if loc == "zh-Hant"
+                else f"完成「{title[:60]}」核心实现并通过团队人工验收"
+            ]
         try:
             w = int(item.get("weight") or 5)
         except (TypeError, ValueError):
@@ -453,6 +470,14 @@ def _sanitize_blueprint_raw(raw: dict[str, Any], payload: ProjectBlueprintInput)
             }
         )
     if not tasks_out:
+        loc = getattr(payload, "locale", "zh-Hans")
+        default_crit = (
+            "Core functionality delivered and accepted by team review"
+            if loc == "en"
+            else "核心功能交付並通過驗收"
+            if loc == "zh-Hant"
+            else "核心功能交付并通过验收"
+        )
         tasks_out.append(
             {
                 "title": reqs_out[0]["title"],
@@ -463,7 +488,7 @@ def _sanitize_blueprint_raw(raw: dict[str, Any], payload: ProjectBlueprintInput)
                 "assignee_ids": [default_member_id] if default_member_id else [],
                 "priority": "high",
                 "weight": 100,
-                "acceptance_criteria": ["核心功能交付并通过验收"],
+                "acceptance_criteria": [default_crit],
             }
         )
         raw_weights = [100]
@@ -688,7 +713,14 @@ def _sanitize_code_discovery_raw(
             str(c).strip()[:500] for c in (item.get("acceptance_criteria") or []) if str(c).strip()
         ][:10]
         if not criteria:
-            criteria = [f"完成「{title[:60]}」核心实现并通过团队人工验收"]
+            loc = getattr(payload, "locale", "zh-Hans")
+            criteria = [
+                f'Complete core implementation of "{title[:60]}" and pass team manual acceptance'
+                if loc == "en"
+                else f"完成「{title[:60]}」核心實作並通過團隊人工驗收"
+                if loc == "zh-Hant"
+                else f"完成「{title[:60]}」核心实现并通过团队人工验收"
+            ]
 
         try:
             weight = int(item.get("suggested_weight") or 3)

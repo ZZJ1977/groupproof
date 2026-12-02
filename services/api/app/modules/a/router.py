@@ -256,6 +256,7 @@ def sync_feishu(
     session: Database,
     user: CurrentUser,
     background_tasks: BackgroundTasks,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     reader = feishu.get_feishu_reader()
     try:
@@ -278,7 +279,9 @@ def sync_feishu(
         session.rollback()
     bind = session.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
-        background_tasks.add_task(feishu_insights.run_auto_analysis, project_id, user.id)
+        background_tasks.add_task(
+            feishu_insights.run_auto_analysis, project_id, user.id, locale=locale
+        )
     return success(FeishuSyncDTO(**totals), request)
 
 
@@ -524,6 +527,7 @@ def sync_github(
     session: Database,
     user: CurrentUser,
     background_tasks: BackgroundTasks,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     client = github.get_github_client()
     try:
@@ -538,7 +542,9 @@ def sync_github(
     try:
         from app.modules.b import code_progress_service
 
-        code_progress_service.sync_task_code_progress(session, project_id, actor=user)
+        code_progress_service.sync_task_code_progress(
+            session, project_id, actor=user, locale=locale
+        )
         session.commit()
     except Exception:  # noqa: BLE001 - 代码进度联动不阻断 GitHub 同步返回
         session.rollback()
@@ -553,13 +559,16 @@ def sync_github(
         session.rollback()
     bind = session.get_bind()
     if bind is not None and bind.dialect.name == "postgresql":
-        pending_ids = activity_summary.recent_unanalyzed_commit_ids(session, project_id)
+        pending_ids = activity_summary.recent_unanalyzed_commit_ids(
+            session, project_id, locale=locale
+        )
         if pending_ids:
             background_tasks.add_task(
                 activity_summary.run_auto_summaries,
                 project_id,
                 user.id,
                 pending_ids,
+                locale=locale,
                 refresh_code_progress=True,
             )
     return success(GithubSyncDTO(**totals), request)
@@ -650,6 +659,7 @@ async def github_webhook(request: Request, session: Database, background_tasks: 
 class AnalyzeCodeRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     requirements: list[ai.ImplRequirement] = Field(min_length=1, max_length=50)
+    locale: ai.SupportedLocale | None = None
 
 
 @router.post(
@@ -663,9 +673,13 @@ def analyze_github_code(
     request: Request,
     session: Database,
     user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     """分析已同步的代码是否实现了给定需求。结果只是建议，需要人确认。"""
-    result = code_analysis.analyze_project_code(session, user, project_id, payload.requirements)
+    resolved_locale = payload.locale or locale
+    result = code_analysis.analyze_project_code(
+        session, user, project_id, payload.requirements, locale=resolved_locale
+    )
     return success(result, request)
 
 
@@ -832,6 +846,7 @@ class ActivitySummaryDTO(BaseModel):
 class ActivitySummaryBatchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_ids: list[UUID] = Field(min_length=1, max_length=20)
+    locale: ai.SupportedLocale | None = None
 
 
 class GithubContributorStatDTO(BaseModel):
@@ -946,11 +961,14 @@ def list_github_activity_summaries(
     session: Database,
     user: CurrentUser,
     source_ids: list[UUID] = Query(default_factory=list),
+    locale: str | None = Query(default=None, max_length=16),
 ):
     return success(
         [
             ActivitySummaryDTO(**item)
-            for item in activity_summary.list_summaries(session, user, project_id, source_ids)
+            for item in activity_summary.list_summaries(
+                session, user, project_id, source_ids, locale=locale
+            )
         ],
         request,
     )
@@ -967,9 +985,12 @@ def get_github_activity_summary(
     request: Request,
     session: Database,
     user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     return success(
-        ActivitySummaryDTO(**activity_summary.get_summary(session, user, project_id, activity_id)),
+        ActivitySummaryDTO(
+            **activity_summary.get_summary(session, user, project_id, activity_id, locale=locale)
+        ),
         request,
     )
 
@@ -985,6 +1006,7 @@ def generate_github_activity_summary(
     request: Request,
     session: Database,
     user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     from app.db.session import SessionLocal, engine
 
@@ -994,10 +1016,12 @@ def generate_github_activity_summary(
         session.commit()
         session.close()
         result = activity_summary.generate_summary_isolated(
-            SessionLocal, actor_id, project_id, activity_id
+            SessionLocal, actor_id, project_id, activity_id, locale=locale
         )
         return success(ActivitySummaryDTO(**result), request)
-    result = activity_summary.generate_summary(session, user, project_id, activity_id)
+    result = activity_summary.generate_summary(
+        session, user, project_id, activity_id, locale=locale
+    )
     session.commit()
     return success(ActivitySummaryDTO(**result), request)
 
@@ -1013,9 +1037,11 @@ def generate_github_activity_summaries(
     request: Request,
     session: Database,
     user: CurrentUser,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     from app.db.session import SessionLocal, engine
 
+    resolved_locale = payload.locale or locale
     bind = session.get_bind()
     if bind is engine and bind.dialect.name == "postgresql":
         actor_id = user.id
@@ -1023,13 +1049,15 @@ def generate_github_activity_summaries(
         session.close()
         result = [
             activity_summary.generate_summary_isolated(
-                SessionLocal, actor_id, project_id, source_id
+                SessionLocal, actor_id, project_id, source_id, locale=resolved_locale
             )
             for source_id in payload.source_ids
         ]
         return success([ActivitySummaryDTO(**item) for item in result], request)
     result = [
-        activity_summary.generate_summary(session, user, project_id, source_id)
+        activity_summary.generate_summary(
+            session, user, project_id, source_id, locale=resolved_locale
+        )
         for source_id in payload.source_ids
     ]
     session.commit()
@@ -1235,12 +1263,13 @@ def analyze_feishu_collaboration_insights(
     session: Database,
     user: CurrentUser,
     payload: AnalyzeFeishuInsightsRequest | None = None,
+    locale: str | None = Query(default=None, max_length=16),
 ):
     """触发 AI 分析本项目飞书群聊上下文，提炼分工确认、任务进展与决策结论。"""
     force = bool(payload.force) if payload is not None else False
-    locale = payload.locale if payload is not None else None
+    resolved_locale = (payload.locale if payload is not None else None) or locale
     data = feishu_insights.analyze_collaboration_insights(
-        session, user, project_id, force=force, locale=locale
+        session, user, project_id, force=force, locale=resolved_locale
     )
     session.commit()
     return success(FeishuCollaborationInsightsDTO(**data), request)

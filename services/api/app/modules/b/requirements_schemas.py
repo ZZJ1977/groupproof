@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.modules.a.ai.schemas import SupportedLocale
 from app.modules.b.courses_schemas import PersonDTO, Strict
 
 Priority = Literal["high", "medium", "low"]
@@ -161,6 +162,7 @@ class ConfirmBaseline(Strict):
 
 class GenerateBlueprintRequest(Strict):
     include_milestones: bool = True
+    locale: SupportedLocale | None = None
 
 
 class BlueprintResultDTO(BaseModel):

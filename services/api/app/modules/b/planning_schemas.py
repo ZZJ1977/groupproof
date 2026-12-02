@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.modules.a.ai.schemas import SupportedLocale
 from app.modules.b.courses_schemas import PersonDTO, Strict
 from app.modules.b.requirements_schemas import Priority
 
@@ -257,6 +258,7 @@ class CodeDiscoveryScanResultDTO(CodeDiscoveryListDTO):
 
 class ScanCodeDiscoveriesRequest(Strict):
     max_commits: int = Field(default=60, ge=1, le=120)
+    locale: SupportedLocale | None = None
 
 
 class AdoptCodeDiscoveryRequest(Strict):
@@ -270,10 +272,12 @@ class AdoptCodeDiscoveryRequest(Strict):
     weight: int | None = Field(default=None, ge=1, le=100)
     acceptance_criteria: list[str] | None = Field(default=None, max_length=30)
     reason: str | None = Field(default=None, max_length=2000)
+    locale: SupportedLocale | None = None
 
 
 class ApproveCodeDiscoveryRequest(Strict):
     reason: str | None = Field(default=None, max_length=2000)
+    locale: SupportedLocale | None = None
 
 
 class DismissCodeDiscoveryRequest(Strict):

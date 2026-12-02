@@ -26,7 +26,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Inches, Pt, RGBColor
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from PIL import Image as PILImage
 from pydantic import BaseModel, Field
 from reportlab.lib import colors
@@ -77,6 +77,7 @@ from app.modules.a.ai.openrouter import (
     OpenRouterProvider,
     _parse_json_object,
 )
+from app.modules.a.ai.schemas import SupportedLocale, normalize_locale
 from app.modules.a.ai.usage import AIUsageContext, record_usage
 from app.modules.c.models import Evidence
 from app.modules.c.permissions import get_project_access
@@ -143,6 +144,44 @@ SECTION_LABELS: dict[str, str] = {
     "risk_explanation": "风险分析与建议",
     "appendix": "附录：正式证据清单",
 }
+SECTION_LABELS_EN: dict[str, str] = {
+    "overview": "1. Project Overview & Scope",
+    "workflow": "2. Development Workflow & Team Collaboration",
+    "progress": "3. Progress & Milestone Review",
+    "collaboration": "4. Team Communication & Key Technical Decisions",
+    "evidence": "5. Evidence Chain & Quality Acceptance",
+    "contribution": "6. Member Contributions & Role Profiles",
+    "reflection": "7. Risk Review & Recommendations",
+    "tasks": "Task Progress",
+    "milestones": "Milestones",
+    "risks": "Risk Records",
+    "risk_explanation": "Risk Analysis & Suggestions",
+    "appendix": "Appendix: Formal Evidence List",
+}
+SECTION_LABELS_HANT: dict[str, str] = {
+    "overview": "一、專案概述與目標範圍",
+    "workflow": "二、開發流程與團隊協作機制",
+    "progress": "三、專案進度與里程碑復盤",
+    "collaboration": "四、團隊溝通協作與關鍵技術決策",
+    "evidence": "五、證據鏈沉澱與品質驗收成果",
+    "contribution": "六、成員個人貢獻與分工畫像",
+    "reflection": "七、風險復盤與後續改進建議",
+    "tasks": "任務進展",
+    "milestones": "里程碑執行",
+    "risks": "風險記錄",
+    "risk_explanation": "風險分析與建議",
+    "appendix": "附錄：正式證據清單",
+}
+
+
+def _section_label(key: str, locale: str = "zh-Hans") -> str:
+    loc = normalize_locale(locale)
+    if loc == "en":
+        return SECTION_LABELS_EN.get(key, key.replace("_", " ").title())
+    if loc == "zh-Hant":
+        return SECTION_LABELS_HANT.get(key, SECTION_LABELS.get(key, key.replace("_", " ").title()))
+    return SECTION_LABELS.get(key, key.replace("_", " ").title())
+
 
 _TASK_STATUS_ZH: dict[str, str] = {
     "completed": "已完成",
@@ -151,11 +190,24 @@ _TASK_STATUS_ZH: dict[str, str] = {
     "in_progress": "进行中",
     "not_started": "未开始",
 }
+_TASK_STATUS_EN: dict[str, str] = {
+    "completed": "Completed",
+    "pending_verification": "Pending Review",
+    "pending_submission": "Pending Submission",
+    "in_progress": "In Progress",
+    "not_started": "Not Started",
+}
 _MILESTONE_STATUS_ZH: dict[str, str] = {
     "completed": "已完成",
     "in_progress": "进行中",
     "not_started": "未开始",
     "at_risk": "存在风险",
+}
+_MILESTONE_STATUS_EN: dict[str, str] = {
+    "completed": "Completed",
+    "in_progress": "In Progress",
+    "not_started": "Not Started",
+    "at_risk": "At Risk",
 }
 _EVIDENCE_SOURCE_ZH: dict[str, str] = {
     "github": "GitHub 代码/PR/CI",
@@ -164,6 +216,13 @@ _EVIDENCE_SOURCE_ZH: dict[str, str] = {
     "discussion": "项目讨论区结论",
     "manual": "人工提交证据",
 }
+_EVIDENCE_SOURCE_EN: dict[str, str] = {
+    "github": "GitHub Code / PR / CI",
+    "feishu": "Feishu Collaboration",
+    "file": "Project Files",
+    "discussion": "Discussion Conclusions",
+    "manual": "Manual Evidence",
+}
 _FEISHU_CATEGORY_ZH: dict[str, str] = {
     "division_confirm": "分工与方案确认",
     "task_progress": "任务推进与阶段交付",
@@ -171,11 +230,20 @@ _FEISHU_CATEGORY_ZH: dict[str, str] = {
     "decision": "关键技术与排期决策",
     "blocker": "阻塞与待跟进事项",
 }
+_FEISHU_CATEGORY_EN: dict[str, str] = {
+    "division_confirm": "Division & Plan Confirmation",
+    "task_progress": "Task Progress & Delivery",
+    "doc_review": "Docs & Specs Sync",
+    "decision": "Technical & Schedule Decisions",
+    "blocker": "Blockers & Follow-up Risks",
+}
 _RISK_LEVEL_ZH: dict[str, str] = {"high": "高", "medium": "中", "low": "低"}
+_RISK_LEVEL_EN: dict[str, str] = {"high": "High", "medium": "Medium", "low": "Low"}
 
 
 class RefreshInput(BaseModel):
     includes_appendix: bool = False
+    locale: SupportedLocale | None = None
 
 
 class EditSection(BaseModel):
@@ -186,6 +254,7 @@ class EditSection(BaseModel):
 
 class RewriteSectionInput(BaseModel):
     instruction: str = Field(default="", max_length=1000)
+    locale: SupportedLocale | None = None
 
 
 class ExportInput(BaseModel):
@@ -247,6 +316,8 @@ def _safe_int(value: Any, default: int = 0) -> int:
 def _ordered_section_entries(data: dict) -> list[tuple[str, str, str]]:
     """Return ordered (key, heading_title, body) tuples resilient to JSONB key shuffling."""
     sections = data.get("sections") if isinstance(data.get("sections"), dict) else {}
+    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    loc = normalize_locale(meta.get("locale"))
     raw_order = data.get("chapter_order")
     if isinstance(raw_order, list) and raw_order:
         keys = [str(k) for k in raw_order if str(k) in sections]
@@ -256,14 +327,15 @@ def _ordered_section_entries(data: dict) -> list[tuple[str, str, str]]:
         rest = [k for k in legacy_order if k in sections and k not in canonical]
         extras = [k for k in sections if k not in canonical and k not in rest]
         keys = canonical + rest + extras
-    return [
-        (key, SECTION_LABELS.get(key, key.replace("_", " ").title()), str(sections.get(key) or ""))
-        for key in keys
-    ]
+    return [(key, _section_label(key, loc), str(sections.get(key) or "")) for key in keys]
 
 
-def collect_project_facts(session: Session, project_id: UUID, project_name: str) -> dict[str, Any]:
+def collect_project_facts(
+    session: Session, project_id: UUID, project_name: str, *, locale: str | None = None
+) -> dict[str, Any]:
     """Gather a grounded 6-source fact bundle from real database records."""
+    loc = normalize_locale(locale)
+    is_en = loc == "en"
     project = session.get(Project, project_id)
     course = (
         session.get(Course, project.course_id)
@@ -400,7 +472,7 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
 
     def _uname(uid: UUID | None) -> str:
         if uid is None:
-            return "未指派"
+            return "Unassigned" if is_en else "未指派"
         user = users_by_id.get(uid)
         if user is None:
             return str(uid)
@@ -522,7 +594,10 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
                     {
                         "kind": act.kind,
                         "date": _fmt_date(act.occurred_at),
-                        "author": member_key or act.author_name or act.author_login or "成员",
+                        "author": member_key
+                        or act.author_name
+                        or act.author_login
+                        or ("Member" if is_en else "成员"),
                         "title": act.title[:120],
                         "additions": adds,
                         "deletions": dels,
@@ -559,21 +634,36 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
         ).all()
         feishu_stats["total_messages"] = len(msg_dates)
         if msg_dates:
-            feishu_stats["date_range"] = f"{_fmt_date(msg_dates[0])} 至 {_fmt_date(msg_dates[-1])}"
+            date_sep = " to " if is_en else " 至 "
+            feishu_stats["date_range"] = (
+                f"{_fmt_date(msg_dates[0])}{date_sep}{_fmt_date(msg_dates[-1])}"
+            )
 
     if _has_table(session, "a_activity_summaries"):
         from app.modules.a.models import ActivitySummary
 
+        preferred_feishu_source = "feishu_collab" if loc == "zh-Hans" else f"feishu_collab:{loc}"
         collab_summary = session.scalar(
             select(ActivitySummary)
             .where(
                 ActivitySummary.project_id == project_id,
-                ActivitySummary.source_type == "feishu_collab",
+                ActivitySummary.source_type == preferred_feishu_source,
                 ActivitySummary.status == "ready",
             )
             .order_by(ActivitySummary.updated_at.desc())
             .limit(1)
         )
+        if collab_summary is None and preferred_feishu_source != "feishu_collab":
+            collab_summary = session.scalar(
+                select(ActivitySummary)
+                .where(
+                    ActivitySummary.project_id == project_id,
+                    ActivitySummary.source_type == "feishu_collab",
+                    ActivitySummary.status == "ready",
+                )
+                .order_by(ActivitySummary.updated_at.desc())
+                .limit(1)
+            )
         if collab_summary and isinstance(collab_summary.result_json, dict):
             res = collab_summary.result_json
             items = res.get("items") if isinstance(res.get("items"), list) else []
@@ -679,7 +769,11 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
             {
                 "title": ms.title,
                 "status": ms.status,
-                "status_label": _MILESTONE_STATUS_ZH.get(ms.status, ms.status),
+                "status_label": (
+                    _MILESTONE_STATUS_EN.get(ms.status, ms.status)
+                    if is_en
+                    else _MILESTONE_STATUS_ZH.get(ms.status, ms.status)
+                ),
                 "deadline": _fmt_date(ms.deadline),
                 "progress_percent": progress,
                 "deliverables_done": delivs_done,
@@ -732,7 +826,11 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
         member_portraits.append(
             {
                 "name": name,
-                "role": "组长" if pm.role == "leader" else "成员",
+                "role": (
+                    ("Leader" if pm.role == "leader" else "Member")
+                    if is_en
+                    else ("组长" if pm.role == "leader" else "成员")
+                ),
                 "github_login": github_login_by_user.get(pm.user_id),
                 "share_percent": round(float(c_item.share), 1) if c_item else 0.0,
                 "task_credit": round(float(c_item.task_credit), 1) if c_item else 0.0,
@@ -772,10 +870,17 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
         round(code_discovered_weight_total / total_task_weight, 4) if total_task_weight > 0 else 0.0
     )
     team_member_labels = [
-        f"{m['name']}（{m['role']}）" if m["role"] == "组长" else m["name"]
+        (
+            f"{m['name']} ({m['role']})"
+            if is_en and m["role"] == "Leader"
+            else f"{m['name']}（{m['role']}）"
+            if (not is_en and m["role"] == "组长")
+            else m["name"]
+        )
         for m in member_portraits
     ]
     return {
+        "locale": loc,
         "project": {
             "name": project_name,
             "description": (project.description or "").strip()[:500] if project else "",
@@ -820,7 +925,11 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
                 "origin": origin_by_task.get(t.id, "manual"),
                 "is_code_discovered": origin_by_task.get(t.id, "manual") == "ai_code",
                 "status": t.status,
-                "status_label": _TASK_STATUS_ZH.get(t.status, t.status),
+                "status_label": (
+                    _TASK_STATUS_EN.get(t.status, t.status)
+                    if is_en
+                    else _TASK_STATUS_ZH.get(t.status, t.status)
+                ),
                 "progress_percent": int(t.progress_percent),
                 "weight": round(float(t.weight), 1),
                 "assignees": [_uname(uid) for uid in assignees_by_task.get(t.id, [])],
@@ -858,7 +967,11 @@ def collect_project_facts(session: Session, project_id: UUID, project_name: str)
                 {
                     "title": r.title,
                     "level": r.level,
-                    "level_label": _RISK_LEVEL_ZH.get(r.level, r.level),
+                    "level_label": (
+                        _RISK_LEVEL_EN.get(r.level, r.level)
+                        if is_en
+                        else _RISK_LEVEL_ZH.get(r.level, r.level)
+                    ),
                     "status": r.status,
                     "owner": _uname(r.owner_id),
                     "description": (r.description or "")[:200],
@@ -877,14 +990,565 @@ def _md_cell(value: object) -> str:
     return _sanitize_text(value).replace("\n", " ").replace("|", "\\|").strip() or "—"
 
 
+def _render_fallback_chapters_en(facts: dict[str, Any]) -> dict[str, str]:
+    """Deterministically generate all 7 publication-grade English chapters for course grading."""
+    proj = facts["project"]
+    counts = facts["counts"]
+    modules = facts["modules"]
+    milestones = facts["milestones"]
+    github = facts["github"]
+    repos = facts["github_repos"]
+    feishu = facts["feishu"]
+    ev = facts["evidence"]
+    members = facts["members"]
+    risks = facts["risks"]
+    cmeta = facts["contribution_meta"]
+
+    total_tasks = counts["tasks"]
+    done_tasks = counts["completed_tasks"]
+    completion_rate = round(done_tasks * 100 / total_tasks, 1) if total_tasks else 0.0
+    ms_done = sum(1 for m in milestones if m["status"] == "completed")
+    deliv_done = sum(m["deliverables_done"] for m in milestones)
+    deliv_total = sum(m["deliverables_total"] for m in milestones)
+    ev_cov_rate = round(ev["tasks_with_evidence"] * 100 / total_tasks, 1) if total_tasks else 0.0
+    ci_rate = (
+        round(github["ci_success"] * 100 / github["ci_runs"], 1) if github["ci_runs"] else None
+    )
+    pr_merge_rate = (
+        round(github["merged_prs"] * 100 / github["pull_requests"], 1)
+        if github["pull_requests"]
+        else None
+    )
+    course_prefix = (
+        f"As a course group project for **{proj['course_name']}**"
+        + (f" ({proj['semester']})" if proj.get("semester") else "")
+        + ", "
+        if proj.get("course_name")
+        else ""
+    )
+    member_names_inline = (
+        ", ".join(m["name"] for m in members) if members else f"{counts['members']} team members"
+    )
+
+    # 1. Overview
+    overview_lines = [
+        f"> **Key Takeaway**: **{proj['name']}** spans {proj['modules_count']} functional modules and "
+        f"{proj['requirements_count']} requirements ({proj['requirements_high']} high-priority), with "
+        f"**{done_tasks}/{total_tasks} tasks completed** ({completion_rate}%), **{ev['total_formal']} "
+        f"formal evidence records**, and **{ev['formal_outcomes']} verified formal outcomes**.",
+        "",
+        f"{course_prefix}**{proj['name']}** was developed collaboratively by **{member_names_inline}** "
+        f"(**{counts['members']} members**). The project addresses core software engineering collaboration "
+        f"challenges—unclear scope boundaries, unverifiable progress claims, and opaque individual "
+        f"contributions—through **{proj['modules_count']} core modules** and **{proj['requirements_count']} "
+        f"structured requirements** ({proj['requirements_high']} high-priority).",
+        "",
+        f"As shown in Figure 1, the system maintains clear boundaries across the presentation layer, "
+        f"business modules, and external integration infrastructure. As of this snapshot, the team has "
+        f"completed **{done_tasks}/{total_tasks} tasks** (**{completion_rate}%**), achieved "
+        f"**{ms_done}/{len(milestones)} milestones** (**{deliv_done}/{deliv_total}** deliverables verified), "
+        f"recorded **{github['commits']} GitHub commits** and **{github['pull_requests']} pull requests**, "
+        f"and archived **{ev['total_formal']} formal evidence items** covering "
+        f"**{ev['tasks_with_evidence']}/{total_tasks}** tasks (**{ev_cov_rate}%** coverage). "
+        f"The requirements baseline is at **v{proj['baseline_version'] or '—'}** "
+        f"(status: {proj['baseline_status'] or 'draft'}) and the task plan is at "
+        f"**v{proj['plan_version'] or '—'}** (status: {proj['plan_status'] or 'draft'}).",
+    ]
+    if proj.get("description"):
+        overview_lines.extend(["", f"> **Project Scope & Goal**: {proj['description']}"])
+    code_disc_note = (
+        f"; planned: {counts.get('planned_task_count', total_tasks)}, code-discovered: "
+        f"{counts.get('code_discovered_task_count', 0)} "
+        f"({round(float(counts.get('code_discovered_weight_share', 0.0)) * 100, 1)}% weight)"
+        if counts.get("code_discovered_task_count", 0) > 0
+        else ""
+    )
+    ci_note = (
+        f", CI passed {github['ci_success']}/{github['ci_runs']} ({ci_rate}%)"
+        if ci_rate is not None
+        else ""
+    )
+    overview_lines.extend(
+        [
+            "",
+            "### Core Delivery Metrics",
+            "",
+            "| Dimension | Current Metric | Engineering Verification Basis |",
+            "| --- | --- | --- |",
+            f"| Team & Baselines | {counts['members']} members · Baseline v{proj['baseline_version'] or '—'} / Plan v{proj['plan_version'] or '—'} | {proj['modules_count']} modules, {proj['requirements_count']} requirements ({proj['requirements_high']} high) |",
+            f"| Tasks & Milestones | {done_tasks}/{total_tasks} tasks ({completion_rate}%) | {ms_done}/{len(milestones)} milestones, {deliv_done}/{deliv_total} deliverables verified{code_disc_note} |",
+            f"| Code Engineering | {github['commits']} commits · {github['merged_prs']}/{github['pull_requests']} merged PRs | +{github['additions']} / -{github['deletions']} lines{ci_note} |",
+            f"| Collaboration & Evidence | {feishu['total_messages']} Feishu msgs · {feishu['total_conclusions']} insights | {ev['total_formal']} formal evidence items, {ev['formal_outcomes']} confirmed outcomes |",
+        ]
+    )
+    if modules:
+        overview_lines.extend(
+            [
+                "",
+                "### Functional Modules & Ownership",
+                "",
+                "| Module | Owner | Requirements | Tasks Done | Weight | Key Deliverables |",
+                "| --- | --- | ---: | ---: | ---: | --- |",
+            ]
+        )
+        for mod in modules:
+            sample_preview = ", ".join(mod["sample_tasks"][:3]) or "In progress"
+            overview_lines.append(
+                f"| {_md_cell(mod['name'])} | {_md_cell(mod['owner'])} | {mod['requirements_count']} "
+                f"| {mod['tasks_completed']}/{mod['tasks_total']} | {mod['weight_sum']} | {_md_cell(sample_preview)} |"
+            )
+
+    # 2. Workflow
+    repo_names = ", ".join(
+        f"`{r['full_name']}` (default branch `{r['default_branch']}`)" for r in repos
+    )
+    workflow_lines = [
+        f"> **Key Takeaway**: The team executed a six-stage evidence-driven workflow with "
+        f"**{github['commits']} commits**, **{github['merged_prs']}/{github['pull_requests']} merged PRs**, "
+        f"**{feishu['total_messages']} Feishu messages**, and **{ev['verification_runs']} verification runs**, "
+        f"anchoring every task transition to auditable engineering artifacts.",
+        "",
+        "As illustrated in Figure 2, to uphold code quality and process auditability across parallel "
+        "development, the team followed six structured stages: **Requirements Baseline Freeze → Task "
+        "Breakdown & Weight Confirmation → GitHub Branch/PR/CI Collaboration → Feishu Decision Sync → "
+        "Evidence Review & Human Sign-Off → Contribution Archiving**. Every completion claim is backed "
+        "by verifiable code commits, files, or collaboration records.",
+        "",
+        "### Multi-Source Collaboration & Quality Gates",
+        "",
+        "- **Version Control & CI/CD**: "
+        + (
+            f"Linked {len(repos)} repository/repositories ({repo_names}), capturing **{github['commits']} commits** "
+            f"and **{github['pull_requests']} Pull Requests** ({github['merged_prs']} merged"
+            + (f", {pr_merge_rate}% merge rate" if pr_merge_rate is not None else "")
+            + f") with **+{github['additions']} / -{github['deletions']} lines** changed. "
+            + (
+                f"CI pipelines ran **{github['ci_runs']} times** with **{github['ci_success']} passes** "
+                f"({ci_rate}% pass rate) to catch regressions early."
+                if ci_rate is not None
+                else "Core code changes were merged through branch review and integration checks."
+            )
+            if repos or github["commits"] > 0
+            else "The team managed code iterations through standardized repositories and traceable task records."
+        ),
+        "- **Team Communication & Documentation**: "
+        + (
+            f"Linked {feishu['chat_count']} Feishu group(s), archiving **{feishu['total_messages']} messages**"
+            + (f" ({feishu['date_range']})" if feishu["date_range"] else "")
+            + f" and extracting **{feishu['total_conclusions']} traceable collaboration insights** covering "
+            "division confirmation, API integration, specifications, and blockers."
+            if feishu["total_messages"] > 0 or feishu["chat_count"] > 0
+            else "The team maintained alignment through project discussions, weekly reviews, and shared docs."
+        ),
+        f"- **Verification & Human-in-the-Loop Sign-Off**: Defined **{ev['criteria_total']} verifiable "
+        f"acceptance criteria**, executed **{ev['verification_runs']} rule-based and AI-assisted checks**, "
+        f"and confirmed **{ev['formal_outcomes']} formal outcomes** under the principle that AI assists "
+        "verification while human owners hold final sign-off responsibility.",
+    ]
+    if github["recent_highlights"]:
+        workflow_lines.extend(
+            [
+                "",
+                "### Representative Commits & Engineering Activity",
+                "",
+                "| Date | Author | Type | Summary | Diff |",
+                "| --- | --- | --- | --- | ---: |",
+            ]
+        )
+        for item in github["recent_highlights"][:8]:
+            kind_label = "PR" if item["kind"] == "pull_request" else "Commit"
+            workflow_lines.append(
+                f"| {item['date']} | {_md_cell(item['author'])} | {kind_label} "
+                f"| {_md_cell(item['title'])} | +{item['additions']} / -{item['deletions']} |"
+            )
+
+    # 3. Progress & Milestones
+    progress_lines = [
+        f"> **Key Takeaway**: Across **{len(milestones)} milestones**, the team achieved **{completion_rate}% "
+        f"task completion** ({done_tasks}/{total_tasks}), **{ms_done}/{len(milestones)} completed milestones**, "
+        f"and **{deliv_done}/{deliv_total} verified deliverables**, demonstrating steady iterative delivery.",
+        "",
+        f"As shown in Figure 3, development was structured into **{len(milestones)} milestones** and "
+        f"**{total_tasks} engineering tasks**, progressing smoothly from foundation setup through core "
+        f"implementation, cross-module integration, and final acceptance. Overall completion reached "
+        f"**{completion_rate}%** ({done_tasks}/{total_tasks}), with code commits and verification records "
+        "distributed steadily across the semester rather than rushed at the deadline.",
+    ]
+    if milestones:
+        progress_lines.extend(
+            [
+                "",
+                "### Milestone Progress & Deliverables",
+                "",
+                "| Milestone | Deadline | Status | Progress | Deliverables | Linked Tasks |",
+                "| --- | --- | --- | ---: | ---: | ---: |",
+            ]
+        )
+        for ms in milestones:
+            deliv_str = (
+                f"{ms['deliverables_done']}/{ms['deliverables_total']}"
+                if ms["deliverables_total"] > 0
+                else "—"
+            )
+            task_str = (
+                f"{ms['linked_tasks_completed']}/{ms['linked_tasks_total']}"
+                if ms["linked_tasks_total"] > 0
+                else "—"
+            )
+            status_lbl = _MILESTONE_STATUS_EN.get(
+                ms["status"], ms.get("status_label", ms["status"])
+            )
+            progress_lines.append(
+                f"| {_md_cell(ms['title'])} | {ms['deadline']} | {status_lbl} "
+                f"| {ms['progress_percent']}% | {deliv_str} | {task_str} |"
+            )
+        deliv_notes = [
+            f"- **{ms['title']}**: Key deliverables include {', '.join(ms['deliverable_titles'])} ({ms['progress_percent']}% complete)."
+            for ms in milestones
+            if ms.get("deliverable_titles")
+        ]
+        if deliv_notes:
+            progress_lines.extend(["", "### Key Milestone Deliverables", "", *deliv_notes[:8]])
+    if modules:
+        progress_lines.extend(
+            [
+                "",
+                "### Task Execution by Module",
+                "",
+                "| Module | Owner | Tasks Done | Total Weight | Representative Tasks |",
+                "| --- | --- | ---: | ---: | --- |",
+            ]
+        )
+        for mod in modules:
+            sample = "; ".join(mod["sample_tasks"][:4]) or "No tasks yet"
+            progress_lines.append(
+                f"| {_md_cell(mod['name'])} | {_md_cell(mod['owner'])} "
+                f"| {mod['tasks_completed']}/{mod['tasks_total']} | {mod['weight_sum']} | {_md_cell(sample)} |"
+            )
+
+    # 4. Collaboration & Decisions
+    collab_lines: list[str] = []
+    if feishu["total_conclusions"] > 0 or feishu["total_messages"] > 0:
+        collab_lines.extend(
+            [
+                f"> **Key Takeaway**: The project's Feishu group archived **{feishu['total_messages']} messages**"
+                + (f" ({feishu['date_range']})" if feishu["date_range"] else "")
+                + f" and synthesized **{feishu['total_conclusions']} traceable collaboration insights** "
+                "documenting division confirmations, technical decisions, and blocker resolutions.",
+                "",
+                f"Effective asynchronous communication and explicit decision records minimize integration rework "
+                f"in parallel team development. Across **{feishu['total_messages']} recorded messages**"
+                + (f" (window: {feishu['date_range']})" if feishu["date_range"] else "")
+                + f", the platform linked chat context to project tasks and extracted "
+                f"**{feishu['total_conclusions']} structured collaboration insights**.",
+            ]
+        )
+        if feishu["overview"]:
+            collab_lines.extend(["", f"> **Overall Collaboration Summary**: {feishu['overview']}"])
+        if feishu["categories"]:
+            collab_lines.extend(
+                [
+                    "",
+                    "### Collaboration Insights by Category",
+                    "",
+                    "| Category | Count | Share | Collaboration Value |",
+                    "| --- | ---: | ---: | --- |",
+                ]
+            )
+            cat_value_en = {
+                "division_confirm": "Establishes written team consensus on module ownership and task division",
+                "task_progress": "Tracks phase delivery and integration updates linked to tasks",
+                "doc_review": "Aligns API contracts, coding standards, and data models",
+                "decision": "Records key architectural, database, schedule, and demo decisions",
+                "blocker": "Surfaces environment issues and cross-module blockers for resolution",
+            }
+            for cat, cnt in sorted(feishu["categories"].items(), key=lambda kv: -kv[1]):
+                pct = (
+                    round(cnt * 100 / feishu["total_conclusions"], 1)
+                    if feishu["total_conclusions"]
+                    else 0.0
+                )
+                collab_lines.append(
+                    f"| {_FEISHU_CATEGORY_EN.get(cat, cat)} | {cnt} | {pct}% "
+                    f"| {cat_value_en.get(cat, 'Grounded in linked raw group chat messages')} |"
+                )
+        if feishu["highlights"]:
+            collab_lines.extend(["", "### Key Division Confirmations & Technical Decisions", ""])
+            for h in feishu["highlights"][:10]:
+                cat_en = _FEISHU_CATEGORY_EN.get(h["category"], h["category"])
+                meta_parts: list[str] = []
+                if h.get("confirmed_count", 0) > 0:
+                    meta_parts.append(f"{h['confirmed_count']} confirmed")
+                if h.get("task_codes"):
+                    meta_parts.append(f"Tasks: {', '.join(h['task_codes'])}")
+                meta_suffix = f" ({'; '.join(meta_parts)})" if meta_parts else ""
+                collab_lines.append(f"- **[{cat_en}] {h['title']}**{meta_suffix}: {h['summary']}")
+        collab_lines.extend(
+            [
+                "",
+                "These collaboration insights cross-validate task progress and GitHub commits: cross-module "
+                "interface changes and schedule adjustments were aligned in group chat with explicit member "
+                "acknowledgment before implementation.",
+            ]
+        )
+    else:
+        collab_lines.extend(
+            [
+                "The team coordinated daily execution via task comments, specification reviews, and "
+                "baseline/plan confirmation workflows to align module boundaries and API contracts.",
+                "",
+                "No external Feishu group chat summaries are currently synced for this project. Once "
+                "enabled, division confirmations, key decisions, and blockers are automatically linked "
+                "to corresponding tasks.",
+            ]
+        )
+
+    # 5. Evidence & Quality Acceptance
+    ev_lines = [
+        f"> **Key Takeaway**: Archived **{ev['total_formal']} formal evidence records** covering "
+        f"{ev['tasks_with_evidence']}/{total_tasks} tasks ({ev_cov_rate}%), defined **{ev['criteria_total']} "
+        f"acceptance criteria**, ran **{ev['verification_runs']} verifications**, and confirmed "
+        f"**{ev['formal_outcomes']} formal outcomes**.",
+        "",
+        "As shown in Figure 4, to provide instructors with objective, auditable proof of completion, "
+        "the team enforced a four-stage quality mechanism: **Candidate Auto-Collection → Owner Review "
+        "& Formal Adoption → Completeness & AI Verification → Human Final Sign-Off**. Currently "
+        f"**{ev['total_formal']} formal evidence items** are archived, covering "
+        f"**{ev['tasks_with_evidence']}/{total_tasks}** tasks (**{ev_cov_rate}%** coverage).",
+        "",
+        f"For quality acceptance, **{ev['criteria_total']} verifiable criteria** were established across "
+        f"functional correctness, integration, and documentation, backed by **{ev['verification_runs']} "
+        f"verification runs** and **{ev['formal_outcomes']} human-confirmed formal outcomes**. All formal "
+        "evidence retains source snapshots and tamper/change detection.",
+    ]
+    if ev["by_source"]:
+        ev_source_desc_en = {
+            "github": "Verifies real code implementation, PR merges, and automated CI test runs",
+            "feishu": "Verifies team division confirmations, reviews, and key technical decisions",
+            "file": "Verifies design specs, migration docs, test reports, and presentation assets",
+            "discussion": "Verifies in-platform requirement clarifications and async review conclusions",
+            "manual": "Supplements runtime screenshots, integration checks, and manual review notes",
+        }
+        ev_lines.extend(
+            [
+                "",
+                "### Formal Evidence Distribution by Source",
+                "",
+                "| Evidence Source | Formal Count | Share | Verification Value |",
+                "| --- | ---: | ---: | --- |",
+            ]
+        )
+        for src, cnt in sorted(ev["by_source"].items(), key=lambda kv: -kv[1]):
+            pct = round(cnt * 100 / ev["total_formal"], 1) if ev["total_formal"] else 0.0
+            ev_lines.append(
+                f"| {_EVIDENCE_SOURCE_EN.get(src, src)} | {cnt} | {pct}% "
+                f"| {ev_source_desc_en.get(src, 'Supports acceptance criteria verification')} |"
+            )
+    if ev["highlights"]:
+        ev_lines.extend(["", "### Representative Formal Evidence & Verified Outcomes", ""])
+        for item in ev["highlights"][:8]:
+            src_en = _EVIDENCE_SOURCE_EN.get(item["source_type"], item["source_type"])
+            ev_lines.append(f"- **[{src_en}]** {item['title']}")
+
+    # 6. Member Contribution Portrait
+    total_commits = sum(m["github_commits"] for m in members)
+    contrib_lines = [
+        f"> **Key Takeaway**: All **{len(members) or counts['members']} team members** owned independent "
+        f"core modules and delivered their assigned tasks"
+        + (
+            f", accounting for **{total_commits} attributed GitHub commits**"
+            if total_commits > 0
+            else ""
+        )
+        + ", with contribution weights closely aligned to code, task, and collaboration evidence.",
+        "",
+        f"As illustrated in Figure 5, this section cross-validates individual engagement across "
+        f"**{len(members) or counts['members']} team members** using four objective dimensions: "
+        f"**formal contribution share, task completion, module ownership, and GitHub engineering output**"
+        + (f" ({total_commits} attributed commits total)" if total_commits > 0 else "")
+        + ". Every core module has clear end-to-end ownership with balanced, verifiable collaboration "
+        "and no unsubstantiated free-riding.",
+        "",
+        "### Member Roles & Multi-Dimensional Contribution Matrix",
+        "",
+        "| Member | Role | Share | Credit | Tasks Done | Commits / PRs | Diff (+/-) | Owned Modules |",
+        "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    ]
+    for m in members:
+        mods_text = ", ".join(m["owned_modules"]) if m["owned_modules"] else "Cross-module support"
+        role_en = "Leader" if m["role"] in {"组长", "組長", "Leader", "leader"} else "Member"
+        contrib_lines.append(
+            f"| {_md_cell(m['name'])} | {role_en} | {m['share_percent']:.1f}% "
+            f"| {m['task_credit']:.1f} | {m['tasks_completed']}/{m['tasks_assigned']} "
+            f"| {m['github_commits']} / {m['github_prs']} "
+            f"| +{m['github_additions']} / -{m['github_deletions']} | {_md_cell(mods_text)} |"
+        )
+    if members:
+        contrib_lines.extend(["", "### Individual Delivery Profiles", ""])
+        for m in members:
+            role_en = "Leader" if m["role"] in {"组长", "組長", "Leader", "leader"} else "Member"
+            mods_desc = (
+                f"led **{', '.join(m['owned_modules'])}**"
+                if m["owned_modules"]
+                else "provided cross-module engineering and integration support"
+            )
+            task_preview = (
+                ", ".join(m["key_tasks"][:4])
+                if m["key_tasks"]
+                else "core specification review and module testing"
+            )
+            gh_desc = (
+                f"Contributed **{m['github_commits']} commits** and **{m['github_prs']} PRs** "
+                f"(**+{m['github_additions']} / -{m['github_deletions']} lines**)."
+                if (m["github_commits"] > 0 or m["github_prs"] > 0)
+                else "Focused on task execution, documentation, and integration verification."
+            )
+            contrib_lines.append(
+                f"**{m['name']} ({role_en})**: {mods_desc}, accounting for **{m['share_percent']:.1f}%** "
+                f"contribution share (credit {m['task_credit']:.1f}) with **{m['tasks_completed']}/{m['tasks_assigned']}** "
+                f"assigned tasks completed. {gh_desc} Key tasks include: {task_preview}."
+            )
+            contrib_lines.append("")
+
+    if cmeta["is_frozen"]:
+        contrib_lines.append(
+            f"*(Note: Contribution weights are drawn from frozen official snapshot v{cmeta['version']}, confirmed by the team for course grading.)*"
+        )
+    elif cmeta["version"] is not None:
+        contrib_lines.append(
+            f"*(Note: Prepared from latest contribution snapshot v{cmeta['version']}; formal team freeze will be finalized before archival.)*"
+        )
+    else:
+        contrib_lines.append(
+            "*(Note: Synthesized objectively from registered task assignments and verified GitHub commit records.)*"
+        )
+
+    # 7. Reflection & Recommendations
+    refl_lines: list[str] = []
+    if risks["active_count"] == 0:
+        refl_lines.extend(
+            [
+                f"> **Key Takeaway**: Currently **0 active risks** remain in the register (**{risks['closed_count']} "
+                "historical risks closed**); clear opportunities remain for stress testing, offline fallback, "
+                "and large-scale analytics optimization.",
+                "",
+                f"As of this snapshot, the risk register contains **no open blocking risks** "
+                f"(**{risks['closed_count']} historical risks closed**), with **{done_tasks}/{total_tasks} tasks** "
+                f"and **{ms_done}/{len(milestones)} milestones** tracking smoothly. Even with active blockers "
+                "cleared, the team objectively reviewed cross-module integration, environment setup, and "
+                "test-coverage limitations encountered across the semester.",
+            ]
+        )
+    else:
+        rc = risks["counts"]
+        refl_lines.extend(
+            [
+                f"> **Key Takeaway**: **{risks['active_count']} active risk(s)** remain open "
+                f"(High {rc['high']} / Medium {rc['medium']} / Low {rc['low']}), alongside "
+                f"**{risks['closed_count']} closed historical risk(s)**, requiring prioritized mitigation "
+                "before final defense.",
+                "",
+                f"Currently **{risks['active_count']} active risk(s)** remain open "
+                f"(High: {rc['high']}, Medium: {rc['medium']}, Low: {rc['low']}), with "
+                f"**{risks['closed_count']} historical risk(s)** resolved. Owners and mitigation plans "
+                "are assigned for each open item.",
+            ]
+        )
+        refl_lines.extend(
+            [
+                "",
+                "### Active Risks & Mitigation Register",
+                "",
+                "| Risk | Level | Status | Owner | Description |",
+                "| --- | --- | --- | --- | --- |",
+            ]
+        )
+        for r in risks["active"]:
+            lvl_en = _RISK_LEVEL_EN.get(r["level"], r.get("level_label", r["level"]))
+            owner_str = r.get("owner") or "Unassigned"
+            desc_str = r.get("description") or r.get("detail") or ""
+            refl_lines.append(
+                f"| {_md_cell(r['title'])} | {lvl_en} | {r['status']} "
+                f"| {_md_cell(owner_str)} | {_md_cell(desc_str)} |"
+            )
+
+    blockers = feishu.get("blockers") or []
+    closed_list = risks.get("closed") or []
+    if blockers or closed_list:
+        refl_lines.extend(["", "### Key Engineering Challenges & Resolved Issues", ""])
+        for b in blockers[:4]:
+            refl_lines.append(f"- **Collaboration Blocker — {b['title']}**: {b['summary']}")
+        for cr in closed_list[:4]:
+            refl_lines.append(
+                f"- **Closed Risk — {cr['title']}** (Level: {_RISK_LEVEL_EN.get(cr['level'], cr['level'])}, "
+                f"Owner: {cr['owner']}): Root cause identified and verified closed."
+            )
+
+    suggestions: list[str] = []
+    if done_tasks < total_tasks:
+        suggestions.append(
+            f"**Close Remaining Tasks & Evidence**: {total_tasks - done_tasks} task(s) are not yet completed; "
+            "prioritize attaching formal evidence and completing manual acceptance sign-off."
+        )
+    if risks["active_count"] > 0:
+        suggestions.append(
+            "**Resolve Open Risks Before Defense**: Execute mitigation fixes for open high/medium risks, "
+            "add regression tests, and record closure verification."
+        )
+    suggestions.append(
+        "**Address Known System Boundaries**: Current delivery focuses on the end-to-end course project "
+        "workflow; further hardening is recommended for high-concurrency load testing, multi-semester "
+        "analytics scaling, and graceful degradation when external integrations are offline."
+    )
+    suggestions.append(
+        "**Standardize Automated Regression & Demo Walkthrough**: Lock down an end-to-end demo script "
+        "(baseline freeze → task & code evidence → acceptance → contribution → export) backed by CI logs."
+    )
+    if not cmeta["is_frozen"]:
+        suggestions.append(
+            "**Freeze Contribution Snapshot Prior to Submission**: Have all members review and formally "
+            "freeze the contribution snapshot before final teacher submission."
+        )
+    else:
+        suggestions.append(
+            "**Sustain Evidence-Driven Practices**: Carry forward the PR review, Feishu decision tracking, "
+            "and formal evidence verification workflow into future software engineering projects."
+        )
+    refl_lines.extend(["", "### Known Limitations & Actionable Recommendations", ""])
+    for idx, tip in enumerate(suggestions, start=1):
+        refl_lines.append(f"{idx}. {tip}")
+
+    return {
+        "overview": "\n".join(overview_lines),
+        "workflow": "\n".join(workflow_lines),
+        "progress": "\n".join(progress_lines),
+        "collaboration": "\n".join(collab_lines),
+        "evidence": "\n".join(ev_lines),
+        "contribution": "\n".join(contrib_lines),
+        "reflection": "\n".join(refl_lines),
+    }
+
+
 def render_fallback_chapters(
     facts: dict[str, Any],
     *,
     project_id: UUID | None = None,
     version_no: int | None = None,
     visuals: list[dict[str, Any]] | None = None,
+    locale: str | None = None,
 ) -> dict[str, str]:
-    """Deterministically generate all 7 publication-grade Chinese chapters for professor grading."""
+    """Deterministically generate all 7 publication-grade chapters for professor grading."""
+    loc = normalize_locale(locale or facts.get("locale"))
+    if loc == "en":
+        chapters = _render_fallback_chapters_en(facts)
+        if project_id is not None and version_no is not None:
+            resolved_visuals = (
+                visuals if visuals is not None else build_default_visual_specs(facts, locale=loc)
+            )
+            chapters = _inject_visuals_into_chapters(
+                chapters, resolved_visuals, project_id=project_id, version_no=version_no
+            )
+        return chapters
     proj = facts["project"]
     counts = facts["counts"]
     modules = facts["modules"]
@@ -1423,14 +2087,21 @@ def _extract_json_object(content: str) -> dict[str, Any]:
 
 
 def _strip_leading_chapter_heading(text: str, section_key: str) -> str:
-    """Remove duplicate top-level chapter headings if the LLM repeats '## 一、...'."""
+    """Remove duplicate top-level chapter headings if the LLM repeats '## 一、...' or '## 1. ...'."""
     lines = _sanitize_text(text).strip().splitlines()
     if not lines:
         return ""
     first = lines[0].strip()
-    title = CHAPTER_TITLE_MAP.get(section_key, "")
+    title_zh = CHAPTER_TITLE_MAP.get(section_key, "")
+    title_en = SECTION_LABELS_EN.get(section_key, "")
+    title_hant = SECTION_LABELS_HANT.get(section_key, "")
     if re.match(r"^#{1,2}\s+", first) and (
-        (title and title in first) or re.match(r"^#{1,2}\s+[一二三四五六七]、", first)
+        (title_zh and title_zh in first)
+        or (title_en and title_en.lower() in first.lower())
+        or (title_hant and title_hant in first)
+        or re.match(
+            r"^#{1,2}\s+(?:[一二三四五六七]、|(?:Chapter\s+)?[1-7][.:]\s+)", first, re.IGNORECASE
+        )
     ):
         lines = lines[1:]
         while lines and not lines[0].strip():
@@ -1713,6 +2384,7 @@ def _rewrite_chart_version_urls(sections: dict[str, str], new_version_no: int) -
 def _snapshot_chart_facts(facts: dict[str, Any]) -> dict[str, Any]:
     """Persist compact grounded facts inside `data_snapshot['facts']` for chart & export rendering."""
     return {
+        "locale": facts.get("locale") or "zh-Hans",
         "project": facts.get("project") or {},
         "counts": facts.get("counts") or {},
         "modules": (facts.get("modules") or [])[:12],
@@ -1758,16 +2430,35 @@ def _snapshot_chart_facts(facts: dict[str, Any]) -> dict[str, Any]:
 
 
 def _plan_report_visuals_with_ai(
-    facts: dict[str, Any], *, actor_id: UUID | None, project_id: UUID
+    facts: dict[str, Any], *, actor_id: UUID | None, project_id: UUID, locale: str | None = None
 ) -> tuple[list[dict[str, Any]] | None, str | None]:
     """Let OpenRouter AI freely design 4-5 bespoke vector SVG visuals tailored to THIS project."""
+    loc = normalize_locale(locale or facts.get("locale"))
     compact_facts = _compact_facts_for_llm(facts)
     visual_skill = load_skill(SKILL_REPORT_VISUAL)
-    system_prompt = (
-        f"{visual_skill}\n\n"
-        "请严格按照上述设计规范，根据输入的项目真实工程事实 JSON 规划 4 至 5 张矢量插图，"
-        '只输出合法 JSON 对象 `{"visuals": [...]}`，不得包含任何额外前后缀说明。'
-    )
+    if loc == "en":
+        system_prompt = (
+            f"{visual_skill}\n\n"
+            "OUTPUT LANGUAGE REQUIREMENT: Write ALL visible visual text (`badge`, `title`, `subtitle`, "
+            "`caption`, layer/node labels, step titles, KPI labels, axis/bar labels, and any `<text>` "
+            "inside `custom_svg`) in clear, concise, professional English — even when project modules, "
+            "tasks, or Feishu insights in the input JSON are in Chinese. Use `Figure 1: ...` style "
+            "captions. Follow the design rules above to plan 4–5 vector visuals from the grounded "
+            'engineering facts JSON, and output ONLY a valid JSON object `{"visuals": [...]}`.'
+        )
+    elif loc == "zh-Hant":
+        system_prompt = (
+            f"{visual_skill}\n\n"
+            "請一律使用繁體中文撰寫所有圖表標題、副標題、徽章、圖說與標籤（含 custom_svg 內的文字）。"
+            "請嚴格按照上述設計規範，根據輸入的專案真實工程事實 JSON 規劃 4 至 5 張向量插圖，"
+            '只輸出合法 JSON 物件 `{"visuals": [...]}`，不得包含任何額外前後綴說明。'
+        )
+    else:
+        system_prompt = (
+            f"{visual_skill}\n\n"
+            "请严格按照上述设计规范，根据输入的项目真实工程事实 JSON 规划 4 至 5 张矢量插图，"
+            '只输出合法 JSON 对象 `{"visuals": [...]}`，不得包含任何额外前后缀说明。'
+        )
     parsed, model = _call_openrouter_json(
         system_prompt=system_prompt,
         user_payload=compact_facts,
@@ -1779,7 +2470,7 @@ def _plan_report_visuals_with_ai(
         model_role="visual",
     )
     if isinstance(parsed, dict):
-        visuals = sanitize_visual_specs(parsed.get("visuals"), facts)
+        visuals = sanitize_visual_specs(parsed.get("visuals"), facts, locale=loc)
         if visuals:
             return visuals, model
     return None, model
@@ -1872,11 +2563,91 @@ def _is_chapter_complete(text: str, *, min_chars: int = _MIN_AI_CHAPTER_CHARS) -
     return stripped_tail[-1] in _TERMINAL_PUNCT
 
 
-def _build_batch_writing_prompt(writing_skill: str, keys: tuple[str, ...]) -> str:
+_CHAPTER_PROMPT_SPECS_EN: dict[str, str] = {
+    "overview": (
+        "overview (1. Project Overview & Scope): Explain the concrete engineering problem solved, "
+        "system positioning, and baseline/plan governance; naturally reference Figure 1; include a "
+        "`### Core Delivery Metrics` GFM table and a `### Functional Modules & Ownership` table "
+        "(listing every real module, owner, requirement count, tasks completed, and weight)."
+    ),
+    "workflow": (
+        "workflow (2. Development Workflow & Team Collaboration): Describe the end-to-end engineering "
+        "workflow and quality gates (baseline freeze → task planning → GitHub branch/PR/CI → Feishu "
+        "decision sync → evidence verification & human sign-off → contribution archiving); naturally "
+        "reference Figure 2; cite real repo, commit, merged PR, diff, and Feishu statistics; include "
+        "a `### Representative Commits & Engineering Activity` table (6–8 highlights)."
+    ),
+    "progress": (
+        "progress (3. Progress & Milestone Review): Chronologically demonstrate steady semester-long "
+        "execution (not last-minute cramming); naturally reference Figure 3; include a "
+        "`### Milestone Progress & Deliverables` table (columns: Milestone | Deadline | Status | "
+        "Progress | Deliverables | Linked Tasks) and a `### Task Execution by Module` table."
+    ),
+    "collaboration": (
+        "collaboration (4. Team Communication & Key Technical Decisions): Grounded in Feishu message "
+        "counts, date window, and extracted collaboration insights, include a "
+        "`### Collaboration Insights by Category` table and highlight 5–6 concrete division confirmations, "
+        "spec syncs, technical decisions, and blocker resolutions (with confirmation counts or task codes)."
+    ),
+    "evidence": (
+        "evidence (5. Evidence Chain & Quality Acceptance): Explain how completion claims are anchored "
+        "to verifiable engineering artifacts; naturally reference Figure 4; include a "
+        "`### Formal Evidence Distribution by Source` table (columns: Evidence Source | Formal Count | "
+        "Share | Verification Value) and `### Representative Formal Evidence & Verified Outcomes`, "
+        "evaluating acceptance criteria, verification runs, and human-confirmed outcomes."
+    ),
+    "contribution": (
+        "contribution (6. Member Contributions & Role Profiles): NEVER open the chapter with an "
+        "internal draft warning banner! Address course instructors directly with cross-verified "
+        "individual accountability; naturally reference Figure 5; include a "
+        "`### Member Roles & Multi-Dimensional Contribution Matrix` table (columns: Member | Role | "
+        "Share | Credit | Tasks Done | Commits / PRs | Diff (+/-) | Owned Modules), followed by "
+        "`### Individual Delivery Profiles` with a concise paragraph for EVERY member; if the snapshot "
+        "is draft, note it ONLY in an italic footnote on the final line."
+    ),
+    "reflection": (
+        "reflection (7. Risk Review & Recommendations): Stay objective and candid—report active and "
+        "closed risks honestly, analyze real engineering challenges/blockers from Feishu and risk "
+        "records, acknowledge current system boundaries, and give 4–5 actionable next-step and "
+        "defense-readiness recommendations."
+    ),
+}
+
+
+def _build_batch_writing_prompt(
+    writing_skill: str, keys: tuple[str, ...], *, locale: str = "zh-Hans"
+) -> str:
+    loc = normalize_locale(locale)
     key_list = ", ".join(keys)
+    if loc == "en":
+        specs_text = "\n".join(
+            f"{idx}. {_CHAPTER_PROMPT_SPECS_EN[key]}" for idx, key in enumerate(keys, start=1)
+        )
+        return (
+            f"{writing_skill}\n\n"
+            "OUTPUT LANGUAGE REQUIREMENT: Write EVERY chapter in clear, concise, objective academic "
+            "and engineering English — even when project titles, module names, tasks, commits, or "
+            "Feishu insights in the input JSON are in Chinese (keep proper nouns/member names intact "
+            "and translate technical descriptions accurately). Start each chapter with "
+            "`> **Key Takeaway**: ...` (do NOT repeat top-level `#`/`##` chapter titles). "
+            f"Output ONLY a single valid JSON object with EXACTLY these {len(keys)} string keys: {key_list}.\n"
+            "Keep each chapter concise (350–650 English words), avoid marketing buzzwords, and ensure "
+            "every chapter ends with complete punctuation.\n"
+            "Chapter assignments:\n"
+            f"{specs_text}"
+        )
     specs_text = "\n".join(
         f"{idx}. {_CHAPTER_PROMPT_SPECS[key]}" for idx, key in enumerate(keys, start=1)
     )
+    if loc == "zh-Hant":
+        return (
+            f"{writing_skill}\n\n"
+            "輸出語言要求：請一律使用繁體中文撰寫全部章節正文、表格標題與小節標題。\n"
+            f"本次請只輸出一個合法 JSON 物件，必須且只能包含這 {len(keys)} 個字串鍵：{key_list}。\n"
+            "請嚴格遵守每章 700–1,200 字篇幅上限與禁用套話黑名單，確保每一章結尾句式與標點完整閉合。\n"
+            "各章撰寫任務：\n"
+            f"{specs_text}"
+        )
     return (
         f"{writing_skill}\n\n"
         f"本次请只输出一个合法 JSON 对象，必须且只能包含这 {len(keys)} 个字符串键：{key_list}。\n"
@@ -1888,9 +2659,10 @@ def _build_batch_writing_prompt(writing_skill: str, keys: tuple[str, ...]) -> st
 
 
 def _author_report_with_ai(
-    facts: dict[str, Any], *, actor_id: UUID | None, project_id: UUID
+    facts: dict[str, Any], *, actor_id: UUID | None, project_id: UUID, locale: str | None = None
 ) -> tuple[dict[str, str] | None, str | None]:
     """Author all 7 publication-grade chapters via 3 parallel batches + per-chapter completion retry."""
+    loc = normalize_locale(locale or facts.get("locale"))
     compact_facts = _compact_facts_for_llm(facts)
     writing_skill = load_skill(SKILL_REPORT_WRITING)
 
@@ -1901,7 +2673,7 @@ def _author_report_with_ai(
     )
 
     def _run_batch(keys: tuple[str, ...], feature: str) -> tuple[dict[str, str], str | None]:
-        prompt = _build_batch_writing_prompt(writing_skill, keys)
+        prompt = _build_batch_writing_prompt(writing_skill, keys, locale=loc)
         parsed, used_model = _call_openrouter_json(
             system_prompt=prompt,
             user_payload=compact_facts,
@@ -1931,7 +2703,7 @@ def _author_report_with_ai(
         return chapters_out, used_model
 
     def _retry_single_chapter(key: str) -> tuple[str, str | None, str | None]:
-        prompt = _build_batch_writing_prompt(writing_skill, (key,))
+        prompt = _build_batch_writing_prompt(writing_skill, (key,), locale=loc)
         parsed, used_model = _call_openrouter_json(
             system_prompt=prompt,
             user_payload=compact_facts,
@@ -1991,24 +2763,58 @@ def _rewrite_section_with_ai(
     instruction: str,
     actor_id: UUID | None,
     project_id: UUID,
+    locale: str | None = None,
 ) -> tuple[str | None, str | None]:
-    chapter_title = SECTION_LABELS.get(section_key, section_key)
+    loc = normalize_locale(locale or facts.get("locale"))
+    chapter_title = _section_label(section_key, loc)
     writing_skill = load_skill(SKILL_REPORT_WRITING)
-    system_prompt = (
-        f"{writing_skill}\n\n"
-        f"请严格基于上述写作规范与项目真实工程事实 JSON，深度润色并重写报告章节「{chapter_title}」（键名 {section_key}）。\n"
-        "补充要求：\n"
-        '1. 只输出一个合法 JSON 对象：`{"content": "<Markdown 正文>"}`。\n'
-        "2. 正文以 `> **本章核心结论**：...` 开头，包含 2–3 个实质性自然段、### 子标题、必要时包含精炼 GFM 表格与结构化条目，不要重复写章级大标题。\n"
-        "3. 篇幅控制在 700–1,200 中文字符，结尾句式与标点必须完整闭合。\n"
-        "4. 若原文中包含 Markdown 配图行（如 `![图 ...](/api/v1/projects/.../charts/....svg)` 或 `.png`），请原样保留该配图行并使正文与之自然呼应。\n"
-        "5. 充分响应用户的改写要求（若提供）。"
-    )
+    if loc == "en":
+        system_prompt = (
+            f"{writing_skill}\n\n"
+            f'Based strictly on the writing guidelines and grounded project facts JSON, rewrite report section "{chapter_title}" (key `{section_key}`) in clear, concise, objective English.\n'
+            "Additional requirements:\n"
+            '1. Output ONLY a single valid JSON object: `{"content": "<Markdown body>"}`.\n'
+            "2. Begin with `> **Key Takeaway**: ...`, include 2–3 substantive paragraphs, `###` subheadings, and concise GFM tables/bullets where appropriate; do NOT repeat the top-level chapter heading.\n"
+            "3. Keep length within 350–650 English words with complete ending punctuation.\n"
+            "4. Preserve any existing Markdown image lines (e.g., `![Figure ...](/api/v1/projects/.../charts/....svg)`) verbatim and reference them naturally.\n"
+            "5. Follow the user's rewrite instruction when provided."
+        )
+        default_instr = (
+            "Elevate analytical depth, clarity, and academic rigor for a university final project "
+            "report in English while preserving all real engineering facts and tables."
+        )
+    elif loc == "zh-Hant":
+        system_prompt = (
+            f"{writing_skill}\n\n"
+            f"請嚴格基於上述寫作規範與專案真實工程事實 JSON，使用繁體中文深度潤飾並重寫報告章節「{chapter_title}」（鍵名 {section_key}）。\n"
+            "補充要求：\n"
+            '1. 只輸出一個合法 JSON 物件：`{"content": "<Markdown 正文>"}`。\n'
+            "2. 正文以 `> **本章核心結論**：...` 開頭，包含 2–3 個實質性自然段、### 子標題、必要時包含精煉 GFM 表格與結構化條目，不要重複寫章級大標題。\n"
+            "3. 篇幅控制在 700–1,200 字，結尾句式與標點必須完整閉合。\n"
+            "4. 若原文中包含 Markdown 配圖行，請原樣保留並使正文與之自然呼應。\n"
+            "5. 充分回應使用者的改寫要求（若提供）。"
+        )
+        default_instr = (
+            "以高校課程結項報告標準提升論述深度、專業度與條理性，保留全部真實工程資料與表格。"
+        )
+    else:
+        system_prompt = (
+            f"{writing_skill}\n\n"
+            f"请严格基于上述写作规范与项目真实工程事实 JSON，深度润色并重写报告章节「{chapter_title}」（键名 {section_key}）。\n"
+            "补充要求：\n"
+            '1. 只输出一个合法 JSON 对象：`{"content": "<Markdown 正文>"}`。\n'
+            "2. 正文以 `> **本章核心结论**：...` 开头，包含 2–3 个实质性自然段、### 子标题、必要时包含精炼 GFM 表格与结构化条目，不要重复写章级大标题。\n"
+            "3. 篇幅控制在 700–1,200 中文字符，结尾句式与标点必须完整闭合。\n"
+            "4. 若原文中包含 Markdown 配图行（如 `![图 ...](/api/v1/projects/.../charts/....svg)` 或 `.png`），请原样保留该配图行并使正文与之自然呼应。\n"
+            "5. 充分响应用户的改写要求（若提供）。"
+        )
+        default_instr = (
+            "以高校课程结项报告标准提升论述深度、专业度与条理性，保留全部真实工程数据与表格。"
+        )
     payload = {
         "target_section": section_key,
         "target_title": chapter_title,
-        "user_instruction": instruction.strip()
-        or "以高校课程结项报告标准提升论述深度、专业度与条理性，保留全部真实工程数据与表格。",
+        "user_instruction": instruction.strip() or default_instr,
         "current_content": current_body[:8000],
         "project_facts": _compact_facts_for_llm(facts),
     }
@@ -2031,13 +2837,14 @@ def _rewrite_section_with_ai(
     return None, model
 
 
-def _legacy_tasks_text(facts: dict[str, Any]) -> str:
+def _legacy_tasks_text(facts: dict[str, Any], *, locale: str = "zh-Hans") -> str:
+    empty_msg = "No task records yet." if locale == "en" else "暂无任务记录。"
     return (
         "\n".join(
             f"{item['title']}: {item['status']} ({item['progress_percent']}%)"
             for item in facts["tasks_brief"]
         )
-        or "暂无任务记录。"
+        or empty_msg
     )
 
 
@@ -2068,11 +2875,13 @@ def build_report_snapshot_data(
     actor_id: UUID | None = None,
     use_ai: bool = False,
     version_no: int | None = None,
+    locale: str | None = None,
 ) -> dict[str, Any]:
     """Build complete frozen report data_snapshot with 7 ordered chapters and declarative visuals."""
-    facts = collect_project_facts(session, project_id, project_name)
+    loc = normalize_locale(locale)
+    facts = collect_project_facts(session, project_id, project_name, locale=loc)
     resolved_version_no = _resolve_target_version_no(session, project_id, version_no)
-    chapters = render_fallback_chapters(facts)
+    chapters = render_fallback_chapters(facts, locale=loc)
     authoring_mode = "fallback"
     model_used: str | None = None
     writing_model_used: str | None = None
@@ -2085,10 +2894,14 @@ def build_report_snapshot_data(
         skills_loaded = [SKILL_REPORT_WRITING, SKILL_REPORT_VISUAL]
         with ThreadPoolExecutor(max_workers=2) as pool:
             prose_future = pool.submit(
-                _author_report_with_ai, facts, actor_id=actor_id, project_id=project_id
+                _author_report_with_ai, facts, actor_id=actor_id, project_id=project_id, locale=loc
             )
             visuals_future = pool.submit(
-                _plan_report_visuals_with_ai, facts, actor_id=actor_id, project_id=project_id
+                _plan_report_visuals_with_ai,
+                facts,
+                actor_id=actor_id,
+                project_id=project_id,
+                locale=loc,
             )
             ai_chapters, prose_model = prose_future.result()
             ai_visuals, visuals_model = visuals_future.result()
@@ -2104,7 +2917,7 @@ def build_report_snapshot_data(
         visuals = ai_visuals
         visuals_mode = "ai"
     else:
-        visuals = build_default_visual_specs(facts)
+        visuals = build_default_visual_specs(facts, locale=loc)
         visuals_mode = "fallback"
 
     chapters = _inject_visuals_into_chapters(
@@ -2114,14 +2927,19 @@ def build_report_snapshot_data(
     chapter_order = list(CHAPTER_ORDER)
     sections: dict[str, str] = {key: chapters[key] for key in CHAPTER_ORDER}
     # Preserve legacy frozen `tasks` key for existing unit test invariants; omitted from chapter_order.
-    sections["tasks"] = _legacy_tasks_text(facts)
+    sections["tasks"] = _legacy_tasks_text(facts, locale=loc)
     if appendix:
+        empty_ev = "No formal evidence records yet." if loc == "en" else "暂无正式证据。"
         sections["appendix"] = (
-            "\n".join(item["title"] for item in facts["evidence_records"]) or "暂无正式证据。"
+            "\n".join(item["title"] for item in facts["evidence_records"]) or empty_ev
         )
         chapter_order.append("appendix")
 
-    word_count = sum(len(re.sub(r"\s+", "", chapters[key])) for key in CHAPTER_ORDER)
+    word_count = (
+        sum(len(chapters[key].split()) for key in CHAPTER_ORDER)
+        if loc == "en"
+        else sum(len(re.sub(r"\s+", "", chapters[key])) for key in CHAPTER_ORDER)
+    )
 
     return {
         "project_name": project_name,
@@ -2133,6 +2951,7 @@ def build_report_snapshot_data(
         "facts": _snapshot_chart_facts(facts),
         "evidence_records": facts["evidence_records"],
         "meta": {
+            "locale": loc,
             "authoring_mode": authoring_mode,
             "visuals_mode": visuals_mode,
             "visuals_count": len(visuals),
@@ -2158,10 +2977,17 @@ def build_report_snapshot_data(
     }
 
 
-def snapshot_data(session: Session, project_id: UUID, project_name: str, appendix: bool) -> dict:
+def snapshot_data(
+    session: Session,
+    project_id: UUID,
+    project_name: str,
+    appendix: bool,
+    *,
+    locale: str | None = None,
+) -> dict:
     """Deterministic snapshot builder (used by sync callers and tests)."""
     return build_report_snapshot_data(
-        session, project_id, project_name, appendix, actor_id=None, use_ai=False
+        session, project_id, project_name, appendix, actor_id=None, use_ai=False, locale=locale
     )
 
 
@@ -2280,9 +3106,11 @@ def refresh_report(
     project_id: UUID,
     payload: RefreshInput,
     request: Request,
+    locale: str | None = Query(default=None, max_length=16),
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
+    resolved_locale = normalize_locale(payload.locale or locale)
     try:
         access = get_project_access(session, user, project_id, lock=True)
         require_editor(access)
@@ -2341,12 +3169,21 @@ def refresh_report(
                     project=access.project,
                     appendix=payload.includes_appendix,
                     actor_id=user.id,
+                    locale=resolved_locale,
                 )
                 return success(serialize(version), request)
-            _run_preview_in_background_thread(str(version.id), payload.includes_appendix)
+            if resolved_locale != "zh-Hans":
+                _run_preview_in_background_thread(
+                    str(version.id), payload.includes_appendix, locale=resolved_locale
+                )
+            else:
+                _run_preview_in_background_thread(str(version.id), payload.includes_appendix)
             return success(serialize(version), request)
         try:
-            generate_preview.delay(str(version.id), payload.includes_appendix)
+            if resolved_locale != "zh-Hans":
+                generate_preview.delay(str(version.id), payload.includes_appendix, resolved_locale)
+            else:
+                generate_preview.delay(str(version.id), payload.includes_appendix)
         except Exception:
             if _allow_inline_worker_fallback():
                 if _should_run_inline_sync():
@@ -2357,9 +3194,15 @@ def refresh_report(
                         project=access.project,
                         appendix=payload.includes_appendix,
                         actor_id=user.id,
+                        locale=resolved_locale,
                     )
                     return success(serialize(version), request)
-                _run_preview_in_background_thread(str(version.id), payload.includes_appendix)
+                if resolved_locale != "zh-Hans":
+                    _run_preview_in_background_thread(
+                        str(version.id), payload.includes_appendix, locale=resolved_locale
+                    )
+                else:
+                    _run_preview_in_background_thread(str(version.id), payload.includes_appendix)
                 return success(serialize(version), request)
             version.status = "failed"
             report.status = "failed"
@@ -2431,6 +3274,7 @@ def ai_rewrite_section(
     section_key: str,
     payload: RewriteSectionInput,
     request: Request,
+    locale: str | None = Query(default=None, max_length=16),
     session: Session = Depends(get_session),
     user: User = Depends(get_current_user),
 ):
@@ -2453,7 +3297,15 @@ def ai_rewrite_section(
         if section_key not in sections_map:
             raise ApiError(422, "REPORT_SECTION_INVALID", "Unknown report section.")
 
-        facts = collect_project_facts(session, project_id, access.project.name)
+        source_meta = (
+            source.data_snapshot.get("meta")
+            if isinstance(source.data_snapshot.get("meta"), dict)
+            else {}
+        )
+        resolved_locale = normalize_locale(payload.locale or locale or source_meta.get("locale"))
+        facts = collect_project_facts(
+            session, project_id, access.project.name, locale=resolved_locale
+        )
         current_body = str(sections_map.get(section_key) or "")
         rewritten, model_used = _rewrite_section_with_ai(
             facts,
@@ -2462,10 +3314,11 @@ def ai_rewrite_section(
             instruction=payload.instruction,
             actor_id=user.id,
             project_id=project_id,
+            locale=resolved_locale,
         )
         authoring_mode = "ai"
         if rewritten is None:
-            fallback_chapters = render_fallback_chapters(facts)
+            fallback_chapters = render_fallback_chapters(facts, locale=resolved_locale)
             if section_key in fallback_chapters:
                 rewritten = fallback_chapters[section_key]
                 authoring_mode = "fallback"
@@ -2485,6 +3338,8 @@ def ai_rewrite_section(
         )
         prev_meta["last_rewritten_section"] = section_key
         prev_meta["last_rewritten_mode"] = authoring_mode
+        if payload.locale or locale or not prev_meta.get("locale"):
+            prev_meta["locale"] = resolved_locale
         if model_used:
             prev_meta["model"] = model_used
         updated_sections = _rewrite_chart_version_urls(
@@ -2715,14 +3570,19 @@ def _should_run_inline_sync() -> bool:
     return os.getenv("REPORT_INLINE_SYNC", "").strip().lower() in {"1", "true", "yes"}
 
 
-def _run_preview_in_background_thread(snapshot_id: str, appendix: bool) -> threading.Thread:
+def _run_preview_in_background_thread(
+    snapshot_id: str, appendix: bool, *, locale: str = "zh-Hans"
+) -> threading.Thread:
     """Run report preview generation on a daemon thread so HTTP /refresh returns immediately."""
 
     def _worker() -> None:
         from app.modules.d.report_tasks import generate_preview
 
         try:
-            generate_preview(snapshot_id, appendix)
+            if locale != "zh-Hans":
+                generate_preview(snapshot_id, appendix, locale)
+            else:
+                generate_preview(snapshot_id, appendix)
         except Exception:  # noqa: BLE001
             logger.exception(
                 "Background report preview generation failed for snapshot %s",
@@ -2780,11 +3640,36 @@ def _recover_stale_generating(report: Report, previous: list[ReportSnapshot]) ->
     return False
 
 
-def _deterministic_risk_explanation(data: dict, active_risks: list[Risk]) -> str:
+def _deterministic_risk_explanation(
+    data: dict, active_risks: list[Risk], *, locale: str | None = None
+) -> str:
+    loc = normalize_locale(locale)
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else {}
     total_tasks = int(counts.get("tasks", 0))
     completed_tasks = int(counts.get("completed_tasks", 0))
     evidence_count = int(counts.get("evidence", 0))
+    if loc == "en":
+        if not active_risks:
+            return (
+                f"No active risk records at present: {completed_tasks}/{total_tasks} tasks "
+                f"completed with {evidence_count} formal evidence records; overall progress "
+                "is stable.\n"
+                "Recommend reviewing milestone deliverables, frozen contribution snapshots, "
+                "and formal evidence completeness before final submission.\n"
+                "AI advice requires human review."
+            )
+        high = sum(1 for r in active_risks if r.level == "high")
+        medium = sum(1 for r in active_risks if r.level == "medium")
+        low = sum(1 for r in active_risks if r.level == "low")
+        top_titles = "; ".join(r.title for r in active_risks[:5])
+        return (
+            f"{len(active_risks)} active risk(s) (High {high} / Medium {medium} / Low {low}), "
+            f"task completion {completed_tasks}/{total_tasks}.\n"
+            f"Key risks to track: {top_titles}.\n"
+            "Prioritize resolving high/medium risks and document mitigation plans before "
+            "finalizing the report.\n"
+            "AI advice requires human review."
+        )
     if not active_risks:
         return (
             f"当前项目无活跃风险记录，已完成 {completed_tasks}/{total_tasks} 项任务，"
@@ -2813,6 +3698,7 @@ def _complete_preview_inline(
     project,
     appendix: bool,
     actor_id: UUID,
+    locale: str = "zh-Hans",
 ) -> None:
     from app.modules.d.contribution_week7 import archive_contribution
 
@@ -2824,6 +3710,7 @@ def _complete_preview_inline(
         actor_id=actor_id,
         use_ai=True,
         version_no=version.version_no,
+        locale=locale,
     )
     contribution_id = data.get("contribution_snapshot_id")
     version.contribution_snapshot_id = UUID(contribution_id) if contribution_id else None
@@ -2849,6 +3736,7 @@ def _complete_preview_inline_safe(
     project,
     appendix: bool,
     actor_id: UUID,
+    locale: str = "zh-Hans",
 ) -> None:
     try:
         _complete_preview_inline(
@@ -2858,6 +3746,7 @@ def _complete_preview_inline_safe(
             project=project,
             appendix=appendix,
             actor_id=actor_id,
+            locale=locale,
         )
     except Exception as exc:
         logger.exception("Inline report preview generation failed for project %s", project.id)
@@ -2878,16 +3767,24 @@ def _sanitize_text(value: object) -> str:
     return _XML_ILLEGAL_RE.sub("", str(value or ""))
 
 
-def _content_disposition(project_name: str, version_no: int | None, file_format: str) -> str:
+def _content_disposition(
+    project_name: str,
+    version_no: int | None,
+    file_format: str,
+    *,
+    locale: str | None = None,
+) -> str:
     ext = "md" if file_format in {"md", "markdown"} else file_format
     ascii_stem = f"report-v{version_no}" if version_no is not None else "report"
     clean_name = (
         re.sub(r'[\\/:*?"<>|\r\n]+', "-", _sanitize_text(project_name)).strip() or "GroupProof"
     )
+    loc = normalize_locale(locale)
+    report_word = "Final-Report" if loc == "en" else "結項報告" if loc == "zh-Hant" else "结项报告"
     utf8_name = (
-        f"{clean_name}-结项报告-v{version_no}.{ext}"
+        f"{clean_name}-{report_word}-v{version_no}.{ext}"
         if version_no is not None
-        else f"{clean_name}-结项报告.{ext}"
+        else f"{clean_name}-{report_word}.{ext}"
     )
     return f"attachment; filename=\"{ascii_stem}.{ext}\"; filename*=UTF-8''{quote(utf8_name)}"
 
@@ -3073,9 +3970,39 @@ def _fit_pdf_image_size(
 
 def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
     project_name = _sanitize_text(data.get("project_name") or "GroupProof")
-    title = f"{project_name} 小组项目合作结项报告"
     counts = data.get("counts") if isinstance(data.get("counts"), dict) else None
     meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+    loc = normalize_locale(meta.get("locale"))
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
+
+    if is_en:
+        title = f"{project_name} Project Final Report"
+        end_footer = (
+            "— End of Report · Generated by GroupProof Evidence-Driven Collaboration Platform —"
+        )
+        eyebrow_text = "Course Group Project Final Report"
+        appendix_table_heading = "Formal Evidence Inventory"
+        ev_col_title = "Evidence Title"
+        ev_col_task = "Task ID"
+        default_fig_alt = "Project Diagram"
+    elif is_hant:
+        title = f"{project_name} 小組專案合作結項報告"
+        end_footer = "— 報告正文結束 · GroupProof 證據驅動協作平台生成 —"
+        eyebrow_text = "課程小組專案結項文件"
+        appendix_table_heading = "正式證據明細表"
+        ev_col_title = "證據標題"
+        ev_col_task = "關聯任務 ID"
+        default_fig_alt = "專案插圖"
+    else:
+        title = f"{project_name} 小组项目合作结项报告"
+        end_footer = "— 报告正文结束 · GroupProof 证据驱动协作平台生成 —"
+        eyebrow_text = "课程小组项目结项文档"
+        appendix_table_heading = "正式证据明细表"
+        ev_col_title = "证据标题"
+        ev_col_task = "关联任务 ID"
+        default_fig_alt = "项目插图"
+
     ordered_entries = _ordered_section_entries(data)
     evidence_records = (
         data.get("evidence_records") if isinstance(data.get("evidence_records"), list) else []
@@ -3084,12 +4011,22 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
 
     meta_parts: list[str] = []
     if meta.get("course_name"):
-        sem = f"（{meta['semester']}）" if meta.get("semester") else ""
-        meta_parts.append(f"课程：{meta['course_name']}{sem}")
+        if is_en:
+            sem = f" ({meta['semester']})" if meta.get("semester") else ""
+            meta_parts.append(f"Course: {meta['course_name']}{sem}")
+        else:
+            sem = f"（{meta['semester']}）" if meta.get("semester") else ""
+            lbl = "課程：" if is_hant else "课程："
+            meta_parts.append(f"{lbl}{meta['course_name']}{sem}")
     if isinstance(meta.get("team_members"), list) and meta["team_members"]:
-        meta_parts.append(f"成员：{'、'.join(str(x) for x in meta['team_members'])}")
+        if is_en:
+            meta_parts.append(f"Team: {', '.join(str(x) for x in meta['team_members'])}")
+        else:
+            lbl = "成員：" if is_hant else "成员："
+            meta_parts.append(f"{lbl}{'、'.join(str(x) for x in meta['team_members'])}")
     if meta.get("generated_at"):
-        meta_parts.append(f"编制日期：{str(meta['generated_at'])[:10]}")
+        date_lbl = "Generated: " if is_en else "編製日期：" if is_hant else "编制日期："
+        meta_parts.append(f"{date_lbl}{str(meta['generated_at'])[:10]}")
     subtitle_line = "  |  ".join(meta_parts)
 
     if file_format in {"md", "markdown"}:
@@ -3097,17 +4034,30 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
         if subtitle_line:
             lines.extend([f"> {subtitle_line}", ""])
         if counts:
-            lines.extend(
-                [
-                    "| 指标 | 数值 |",
-                    "| --- | ---: |",
-                    f"| 项目成员 | {counts.get('members', 0)} |",
-                    f"| 任务完成 | {counts.get('completed_tasks', 0)} / {counts.get('tasks', 0)} |",
-                    f"| 正式证据 | {counts.get('evidence', 0)} |",
-                    f"| 活跃风险 | {counts.get('risks', 0)} |",
-                    "",
-                ]
-            )
+            if is_en:
+                lines.extend(
+                    [
+                        "| Metric | Value |",
+                        "| --- | ---: |",
+                        f"| Team Members | {counts.get('members', 0)} |",
+                        f"| Tasks Completed | {counts.get('completed_tasks', 0)} / {counts.get('tasks', 0)} |",
+                        f"| Formal Evidence | {counts.get('evidence', 0)} |",
+                        f"| Active Risks | {counts.get('risks', 0)} |",
+                        "",
+                    ]
+                )
+            else:
+                lines.extend(
+                    [
+                        "| 指标 | 数值 |",
+                        "| --- | ---: |",
+                        f"| 项目成员 | {counts.get('members', 0)} |",
+                        f"| 任务完成 | {counts.get('completed_tasks', 0)} / {counts.get('tasks', 0)} |",
+                        f"| 正式证据 | {counts.get('evidence', 0)} |",
+                        f"| 活跃风险 | {counts.get('risks', 0)} |",
+                        "",
+                    ]
+                )
         for _key, label, body in ordered_entries:
             lines.append(f"## {label}")
             lines.append("")
@@ -3116,9 +4066,9 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
         if has_appendix and evidence_records:
             lines.extend(
                 [
-                    "### 正式证据明细表",
+                    f"### {appendix_table_heading}",
                     "",
-                    "| 证据标题 | 关联任务 ID |",
+                    f"| {ev_col_title} | {ev_col_task} |",
                     "| --- | --- |",
                 ]
             )
@@ -3128,13 +4078,13 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
                 lines.append(f"| {ev_title} | {ev_task} |")
             lines.append("")
         lines.append("---")
-        lines.append("*— 报告正文结束 · GroupProof 证据驱动协作平台生成 —*")
+        lines.append(f"*{end_footer}*")
         return "\n".join(lines).encode("utf-8"), "text/markdown; charset=utf-8"
 
     if file_format == "docx":
         document = Document()
         normal_style = document.styles["Normal"]
-        normal_style.font.name = "Microsoft YaHei"
+        normal_style.font.name = "Calibri" if is_en else "Microsoft YaHei"
         normal_style.font.size = Pt(10.5)
         normal_style.font.color.rgb = RGBColor(0x1E, 0x29, 0x3B)
         rpr = normal_style.element.get_or_add_rPr()
@@ -3153,7 +4103,13 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
         if counts:
             summary_table = document.add_table(rows=2, cols=5)
             summary_table.style = "Table Grid"
-            headers = ["成员数", "任务总数", "已完成任务", "正式证据", "活跃风险"]
+            headers = (
+                ["Members", "Total Tasks", "Completed", "Formal Evidence", "Active Risks"]
+                if is_en
+                else ["成員數", "任務總數", "已完成任務", "正式證據", "活躍風險"]
+                if is_hant
+                else ["成员数", "任务总数", "已完成任务", "正式证据", "活跃风险"]
+            )
             values = [
                 str(counts.get("members", 0)),
                 str(counts.get("tasks", 0)),
@@ -3176,7 +4132,7 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
                     lvl = min(4, max(2, int(block["level"]) - 1))
                     document.add_heading(_sanitize_text(block["text"]), level=lvl)
                 elif btype == "image":
-                    alt_text = _sanitize_text(block.get("alt") or "项目插图")
+                    alt_text = _sanitize_text(block.get("alt") or default_fig_alt)
                     png_bytes = _resolve_chart_png_for_export(data, str(block.get("src") or ""))
                     if png_bytes:
                         img_p = document.add_paragraph()
@@ -3192,7 +4148,10 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
                     elif alt_text:
                         cap_p = document.add_paragraph()
                         cap_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                        cap_run = cap_p.add_run(f"[插图：{alt_text}]")
+                        fig_placeholder = (
+                            f"[Figure: {alt_text}]" if is_en else f"[插图：{alt_text}]"
+                        )
+                        cap_run = cap_p.add_run(fig_placeholder)
                         cap_run.italic = True
                         cap_run.font.size = Pt(9)
                         cap_run.font.color.rgb = RGBColor(0x64, 0x74, 0x8B)
@@ -3231,18 +4190,18 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
                     p = document.add_paragraph()
                     _add_docx_rich_runs(p, block["text"])
         if has_appendix and evidence_records:
-            document.add_heading("正式证据明细表", level=2)
+            document.add_heading(appendix_table_heading, level=2)
             ev_table = document.add_table(rows=len(evidence_records) + 1, cols=2)
             ev_table.style = "Table Grid"
-            ev_table.cell(0, 0).text = "证据标题"
-            ev_table.cell(0, 1).text = "关联任务 ID"
+            ev_table.cell(0, 0).text = ev_col_title
+            ev_table.cell(0, 1).text = ev_col_task
             _shade_docx_cell(ev_table.cell(0, 0), "F1F5F9")
             _shade_docx_cell(ev_table.cell(0, 1), "F1F5F9")
             for row_idx, item in enumerate(evidence_records, start=1):
                 ev_table.cell(row_idx, 0).text = _sanitize_text(item.get("title", ""))
                 ev_table.cell(row_idx, 1).text = _sanitize_text(item.get("task_id", ""))
         end_p = document.add_paragraph()
-        end_run = end_p.add_run("— 报告正文结束 · GroupProof 证据驱动协作平台生成 —")
+        end_run = end_p.add_run(end_footer)
         end_run.font.size = Pt(9)
         end_run.font.color.rgb = RGBColor(0x94, 0xA3, 0xB8)
         stream = BytesIO()
@@ -3252,7 +4211,7 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         )
 
-    # Rich Publication-Grade PDF via ReportLab Platypus (A4 editorial layout, CJK wrapping, real GFM tables)
+    # Rich Publication-Grade PDF via ReportLab Platypus (A4 editorial layout, CJK+EN wrapping, real GFM tables)
     _ensure_pdf_font()
     stream = BytesIO()
     page_w, _ = A4
@@ -3372,7 +4331,7 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
     )
 
     story: list[Any] = [
-        Paragraph("课程小组项目结项文档", st_eyebrow),
+        Paragraph(eyebrow_text, st_eyebrow),
         Paragraph(f"<b>{xml_escape(title)}</b>", st_title),
     ]
     if subtitle_line:
@@ -3382,21 +4341,31 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
     )
 
     if counts:
+        kpi_heads = (
+            ("Members", "Tasks Completed", "Formal Evidence", "Active Risks")
+            if is_en
+            else ("成員數", "任務完成", "正式證據", "活躍風險")
+            if is_hant
+            else ("成员数", "任务完成", "正式证据", "活跃风险")
+        )
+        kpi_vals = (
+            (
+                str(counts.get("members", 0)),
+                f"{counts.get('completed_tasks', 0)} / {counts.get('tasks', 0)}",
+                str(counts.get("evidence", 0)),
+                str(counts.get("risks", 0)),
+            )
+            if is_en
+            else (
+                f"{counts.get('members', 0)} 人",
+                f"{counts.get('completed_tasks', 0)} / {counts.get('tasks', 0)}",
+                f"{counts.get('evidence', 0)} 条",
+                f"{counts.get('risks', 0)} 项",
+            )
+        )
         kpi_data = [
-            [
-                Paragraph("<b>成员数</b>", st_cell_head),
-                Paragraph("<b>任务完成</b>", st_cell_head),
-                Paragraph("<b>正式证据</b>", st_cell_head),
-                Paragraph("<b>活跃风险</b>", st_cell_head),
-            ],
-            [
-                Paragraph(f"{counts.get('members', 0)} 人", st_cell),
-                Paragraph(
-                    f"{counts.get('completed_tasks', 0)} / {counts.get('tasks', 0)}", st_cell
-                ),
-                Paragraph(f"{counts.get('evidence', 0)} 条", st_cell),
-                Paragraph(f"{counts.get('risks', 0)} 项", st_cell),
-            ],
+            [Paragraph(f"<b>{h}</b>", st_cell_head) for h in kpi_heads],
+            [Paragraph(v, st_cell) for v in kpi_vals],
         ]
         kpi_table = Table(kpi_data, colWidths=[usable_w / 4] * 4)
         kpi_table.setStyle(
@@ -3423,7 +4392,7 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
             if btype == "heading":
                 story.append(Paragraph(f"<b>{_md_inline_to_rl_markup(block['text'])}</b>", st_h2))
             elif btype == "image":
-                alt_text = _sanitize_text(block.get("alt") or "项目插图")
+                alt_text = _sanitize_text(block.get("alt") or default_fig_alt)
                 png_bytes = _resolve_chart_png_for_export(data, str(block.get("src") or ""))
                 if png_bytes:
                     draw_w, draw_h = _fit_pdf_image_size(png_bytes, usable_w, max_h=270.0)
@@ -3436,7 +4405,12 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
                         figure_group.append(Spacer(1, 8))
                     story.append(KeepTogether(figure_group))
                 elif alt_text:
-                    story.append(Paragraph(f"<i>[插图：{xml_escape(alt_text)}]</i>", st_caption))
+                    fig_ph = (
+                        f"[Figure: {xml_escape(alt_text)}]"
+                        if is_en
+                        else f"[插图：{xml_escape(alt_text)}]"
+                    )
+                    story.append(Paragraph(f"<i>{fig_ph}</i>", st_caption))
             elif btype == "table":
                 head = block["head"]
                 rows = block["rows"]
@@ -3493,14 +4467,21 @@ def render_document(data: dict, file_format: str) -> tuple[bytes, str]:
             else:
                 story.append(Paragraph(_md_inline_to_rl_markup(block["text"]), st_body))
 
-    story.append(Paragraph("— 报告正文结束 · GroupProof 证据驱动协作平台生成 —", st_footer_end))
+    story.append(Paragraph(end_footer, st_footer_end))
 
     def _draw_footer(canvas_obj, doc_obj) -> None:
         canvas_obj.saveState()
         canvas_obj.setFont("STSong-Light", 8.5)
         canvas_obj.setFillColor(colors.HexColor("#64748B"))
+        page_label = (
+            f"Page {doc_obj.page}"
+            if is_en
+            else f"第 {doc_obj.page} 頁"
+            if is_hant
+            else f"第 {doc_obj.page} 页"
+        )
         canvas_obj.drawRightString(
-            page_w - margin, 22, f"GroupProof · {project_name[:30]} · 第 {doc_obj.page} 页"
+            page_w - margin, 22, f"GroupProof · {project_name[:30]} · {page_label}"
         )
         canvas_obj.restoreState()
 
@@ -3633,8 +4614,12 @@ def download_markdown(
     if version.status not in {"generated", "finalized"}:
         raise ApiError(409, "REPORT_NOT_READY", "Wait for report preview to finish.")
     content, mime = render_document(version.data_snapshot, "md")
-    project_name = str((version.data_snapshot or {}).get("project_name") or "GroupProof")
-    disposition = _content_disposition(project_name, version.version_no, "md")
+    snap = version.data_snapshot or {}
+    project_name = str(snap.get("project_name") or "GroupProof")
+    snap_locale = (
+        (snap.get("meta") or {}).get("locale") if isinstance(snap.get("meta"), dict) else None
+    )
+    disposition = _content_disposition(project_name, version.version_no, "md", locale=snap_locale)
     return Response(
         content=content,
         media_type=mime,
@@ -3764,8 +4749,12 @@ def download_export(
     )
     session.commit()
     snapshot = session.get(ReportSnapshot, artifact.snapshot_id)
-    project_name = str(
-        ((snapshot.data_snapshot or {}) if snapshot else {}).get("project_name") or "GroupProof"
+    snap_data = (snapshot.data_snapshot or {}) if snapshot else {}
+    project_name = str(snap_data.get("project_name") or "GroupProof")
+    snap_locale = (
+        (snap_data.get("meta") or {}).get("locale")
+        if isinstance(snap_data.get("meta"), dict)
+        else None
     )
     version_no = snapshot.version_no if snapshot else None
     mime = (
@@ -3778,7 +4767,7 @@ def download_export(
         media_type=mime,
         headers={
             "Content-Disposition": _content_disposition(
-                project_name, version_no, artifact.file_format
+                project_name, version_no, artifact.file_format, locale=snap_locale
             )
         },
     )

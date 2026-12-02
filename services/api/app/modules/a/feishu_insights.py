@@ -489,6 +489,7 @@ def run_auto_analysis(
     project_id: UUID,
     actor_id: UUID,
     *,
+    locale: str | None = None,
     session_factory=None,
     provider: ai.AIProvider | None = None,
 ) -> bool:
@@ -510,7 +511,7 @@ def run_auto_analysis(
         if actor is None:
             return False
         res = analyze_collaboration_insights(
-            session, actor, project_id, force=False, provider=provider
+            session, actor, project_id, force=False, locale=locale, provider=provider
         )
         session.commit()
         return res.get("status") == "ready"

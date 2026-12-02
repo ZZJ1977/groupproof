@@ -45,7 +45,7 @@ from app.db.models import (
     User,
 )
 from app.modules.a import permissions
-from app.modules.a.ai import AIUsageContext, TaskSuggestionInput, suggest_tasks
+from app.modules.a.ai import AIUsageContext, TaskSuggestionInput, normalize_locale, suggest_tasks
 from app.modules.a.ai.provider import AIProvider
 from app.modules.a.ai.schemas import RequirementBrief, TaskBrief
 from app.modules.a.audit import record_audit
@@ -1221,7 +1221,13 @@ def list_suggestions(
 
 
 def generate_suggestions(
-    session: Session, user: User, project_id: UUID, provider: AIProvider | None, request=None
+    session: Session,
+    user: User,
+    project_id: UUID,
+    provider: AIProvider | None,
+    request=None,
+    *,
+    locale: str | None = None,
 ) -> SuggestionBatchDTO:
     # Read and ask the AI without holding the project lock; C writers keep going.
     permissions.require_project_member(session, user, project_id)
@@ -1234,6 +1240,7 @@ def generate_suggestions(
     facts = _facts(session, project_id)
     payload = TaskSuggestionInput(
         project_id=project_id,
+        locale=normalize_locale(locale),
         requirements=[
             RequirementBrief(id=r.id, title=r.title, description=r.description or "")
             for r in requirements[:300]

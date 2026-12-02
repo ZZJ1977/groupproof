@@ -11,6 +11,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+SupportedLocale = Literal["zh-Hans", "zh-Hant", "en"]
+
+
+def normalize_locale(raw: str | None) -> SupportedLocale:
+    """Normalize client locale hints to a supported locale, defaulting to zh-Hans."""
+    token = (raw or "").strip().lower().replace("_", "-")
+    if token == "en" or token.startswith("en-"):
+        return "en"
+    if token in {"zh-hant", "zh-tw", "zh-hk", "zh-mo"} or token.startswith("zh-hant-"):
+        return "zh-Hant"
+    return "zh-Hans"
+
 
 class AIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -38,6 +50,7 @@ class SourceDocument(AIModel):
 
 class RequirementExtractionInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     documents: list[SourceDocument] = Field(min_length=1, max_length=20)
 
 
@@ -90,6 +103,7 @@ class TaskBrief(AIModel):
 
 class TaskSuggestionInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     requirements: list[RequirementBrief] = Field(min_length=1, max_length=300)
     tasks: list[TaskBrief] = Field(default_factory=list, max_length=500)
 
@@ -122,6 +136,7 @@ class EvidenceBrief(AIModel):
 
 class EvidenceMatchInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     criterion: CriterionBrief
     evidence: list[EvidenceBrief] = Field(max_length=50)
 
@@ -155,6 +170,7 @@ class RiskRecord(AIModel):
 
 class RiskExplanationInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     tasks: list[TaskProgressBrief] = Field(max_length=500)
     risks: list[RiskRecord] = Field(max_length=100)
 
@@ -181,6 +197,7 @@ class CodeFile(AIModel):
 
 class ImplementationAnalysisInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     requirements: list[ImplRequirement] = Field(min_length=1, max_length=50)
     files: list[CodeFile] = Field(max_length=60)
 
@@ -218,6 +235,7 @@ class ActivitySummaryInput(AIModel):
     """平台无关的来源输入；不把项目业务名词硬编码进提示词。"""
 
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     platform: str = Field(min_length=1, max_length=40)
     record_kind: str = Field(min_length=1, max_length=40)
     source_revision: str = Field(min_length=1, max_length=255)
@@ -266,6 +284,7 @@ class BlueprintMaterialDoc(AIModel):
 
 class ProjectBlueprintInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     project_name: str = Field(min_length=1, max_length=200)
     start_date: str | None = Field(default=None, max_length=32)
     end_date: str | None = Field(default=None, max_length=32)
@@ -402,6 +421,7 @@ class CodeDiscoveryMemberBrief(AIModel):
 
 class CodeTaskDiscoveryInput(AIModel):
     project_id: UUID
+    locale: SupportedLocale = "zh-Hans"
     project_name: str = Field(min_length=1, max_length=200)
     modules: list[CodeDiscoveryModuleBrief] = Field(default_factory=list, max_length=40)
     existing_tasks: list[CodeDiscoveryExistingTaskBrief] = Field(

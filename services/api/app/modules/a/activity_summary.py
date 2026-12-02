@@ -33,6 +33,21 @@ MAX_AUTO_SUMMARY_PER_SYNC = 20
 _FAILED_RETRY_COOLDOWN_MINUTES = 10
 
 
+def source_type_for_locale(locale: str | None) -> str:
+    """Isolate cached GitHub commit summaries per locale without DB migrations."""
+    loc = ai.normalize_locale(locale)
+    return "github" if loc == "zh-Hans" else f"github:{loc}"
+
+
+def _unsupported_context(locale: str | None) -> list[str]:
+    loc = ai.normalize_locale(locale)
+    if loc == "en":
+        return ["AI summary is currently supported only for available GitHub commits."]
+    if loc == "zh-Hant":
+        return ["首期僅對仍可讀取的 GitHub commit 生成摘要"]
+    return ["首期只对仍可读取的 GitHub commit 生成摘要"]
+
+
 def _hydrate_commit_detail(session: Session, row: GithubActivity) -> None:
     """若该提交入库时未拉取文件差异，在 AI 分析前按需补拉一次（只读、失败不阻断）。"""
     if row.kind != "commit" or row.deleted:
@@ -90,14 +105,17 @@ def _files(row: GithubActivity) -> list[ai.ActivityFileChange]:
     return files
 
 
-def build_input(row: GithubActivity) -> ai.ActivitySummaryInput:
+def build_input(row: GithubActivity, *, locale: str | None = None) -> ai.ActivitySummaryInput:
     """Map a source row to the generic prompt contract, without project-specific prose."""
+    loc = ai.normalize_locale(locale)
+    unknown_author = "Unknown author" if loc == "en" else "未知作者"
     return ai.ActivitySummaryInput(
         project_id=row.project_id,
+        locale=loc,
         platform="github",
         record_kind=row.kind,
         source_revision=row.revision,
-        actor_name=row.author_name or row.author_login or "未知作者",
+        actor_name=row.author_name or row.author_login or unknown_author,
         actor_login=row.author_login,
         occurred_at=(
             row.occurred_at if row.occurred_at.tzinfo else row.occurred_at.replace(tzinfo=UTC)
@@ -113,9 +131,11 @@ def build_input(row: GithubActivity) -> ai.ActivitySummaryInput:
 
 
 def input_hash(payload: ai.ActivitySummaryInput) -> str:
-    encoded = json.dumps(
-        payload.model_dump(mode="json"), ensure_ascii=False, sort_keys=True
-    ).encode()
+    dumped = payload.model_dump(mode="json")
+    # Preserve exact input_hash for legacy zh-Hans cached summaries in production DB.
+    if dumped.get("locale") == "zh-Hans":
+        dumped.pop("locale", None)
+    encoded = json.dumps(dumped, ensure_ascii=False, sort_keys=True).encode()
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -181,16 +201,20 @@ def _source(session: Session, actor: User, project_id: UUID, source_id: UUID) ->
     return row
 
 
-def _status_for_row(session: Session, row: GithubActivity) -> dict[str, Any]:
-    payload = build_input(row)
+def _status_for_row(
+    session: Session, row: GithubActivity, *, locale: str | None = None
+) -> dict[str, Any]:
+    loc = ai.normalize_locale(locale)
+    src_type = source_type_for_locale(loc)
+    payload = build_input(row, locale=loc)
     data = _base(row.id, payload, status="not_generated")
     if row.kind != "commit" or row.deleted:
         data["status"] = "unsupported"
-        data["insufficient_context"] = ["首期只对仍可读取的 GitHub commit 生成摘要"]
+        data["insufficient_context"] = _unsupported_context(loc)
         return data
     cached = session.scalar(
         select(ActivitySummary).where(
-            ActivitySummary.source_type == "github",
+            ActivitySummary.source_type == src_type,
             ActivitySummary.source_id == row.id,
             ActivitySummary.source_revision == payload.source_revision,
             ActivitySummary.prompt_version == PROMPT_VERSION,
@@ -200,12 +224,24 @@ def _status_for_row(session: Session, row: GithubActivity) -> dict[str, Any]:
     return _apply_row(data, cached)
 
 
-def get_summary(session: Session, actor: User, project_id: UUID, source_id: UUID) -> dict[str, Any]:
-    return _status_for_row(session, _source(session, actor, project_id, source_id))
+def get_summary(
+    session: Session,
+    actor: User,
+    project_id: UUID,
+    source_id: UUID,
+    *,
+    locale: str | None = None,
+) -> dict[str, Any]:
+    return _status_for_row(session, _source(session, actor, project_id, source_id), locale=locale)
 
 
 def list_summaries(
-    session: Session, actor: User, project_id: UUID, source_ids: list[UUID]
+    session: Session,
+    actor: User,
+    project_id: UUID,
+    source_ids: list[UUID],
+    *,
+    locale: str | None = None,
 ) -> list[dict[str, Any]]:
     permissions.require_project_member(session, actor, project_id, write=False)
     if len(source_ids) > 100:
@@ -219,7 +255,7 @@ def list_summaries(
     missing = set(source_ids) - set(by_id)
     if missing:
         raise ApiError(404, "ACTIVITY_NOT_FOUND", "部分活动记录不存在。")
-    return [_status_for_row(session, by_id[source_id]) for source_id in source_ids]
+    return [_status_for_row(session, by_id[source_id], locale=locale) for source_id in source_ids]
 
 
 def generate_summary(
@@ -228,20 +264,23 @@ def generate_summary(
     project_id: UUID,
     source_id: UUID,
     *,
+    locale: str | None = None,
     provider: ai.AIProvider | None = None,
 ) -> dict[str, Any]:
+    loc = ai.normalize_locale(locale)
+    src_type = source_type_for_locale(loc)
     row = _source(session, actor, project_id, source_id)
     _hydrate_commit_detail(session, row)
-    payload = build_input(row)
+    payload = build_input(row, locale=loc)
     data = _base(row.id, payload, status="not_generated")
     if row.kind != "commit" or row.deleted:
         data["status"] = "unsupported"
-        data["insufficient_context"] = ["首期只对仍可读取的 GitHub commit 生成摘要"]
+        data["insufficient_context"] = _unsupported_context(loc)
         return data
     digest = data["input_hash"]
     cached = session.scalar(
         select(ActivitySummary).where(
-            ActivitySummary.source_type == "github",
+            ActivitySummary.source_type == src_type,
             ActivitySummary.source_id == row.id,
             ActivitySummary.source_revision == payload.source_revision,
             ActivitySummary.prompt_version == PROMPT_VERSION,
@@ -254,7 +293,7 @@ def generate_summary(
         cached = ActivitySummary(
             id=uuid4(),
             project_id=project_id,
-            source_type="github",
+            source_type=src_type,
             source_id=row.id,
             source_revision=payload.source_revision,
             prompt_version=PROMPT_VERSION,
@@ -310,9 +349,12 @@ def generate_summary_isolated(
     project_id: UUID,
     source_id: UUID,
     *,
+    locale: str | None = None,
     provider: ai.AIProvider | None = None,
 ) -> dict[str, Any]:
     """在外部 GitHub/OpenRouter HTTP 调用期间绝不占用数据库连接池连接。"""
+    loc = ai.normalize_locale(locale)
+    src_type = source_type_for_locale(loc)
     # 第 1 阶段（短事务）：校验权限、检查已有 ready 缓存、读取是否需要补拉 GitHub 文件差异
     with session_factory() as session:
         actor = session.get(User, actor_id)
@@ -320,9 +362,9 @@ def generate_summary_isolated(
             raise ApiError(401, "AUTH_REQUIRED", "用户会话无效。")
         row = _source(session, actor, project_id, source_id)
         if row.kind != "commit" or row.deleted:
-            payload = build_input(row)
+            payload = build_input(row, locale=loc)
             data = _base(row.id, payload, status="unsupported")
-            data["insufficient_context"] = ["首期只对仍可读取的 GitHub commit 生成摘要"]
+            data["insufficient_context"] = _unsupported_context(loc)
             return data
         need_hydrate = not (
             isinstance(row.detail, dict) and row.detail.get("files_fetched") is True
@@ -333,11 +375,11 @@ def generate_summary_isolated(
             if link is not None:
                 hydrate_info = (link.owner, link.repo, row.external_id, link.installation_id)
         else:
-            payload = build_input(row)
+            payload = build_input(row, locale=loc)
             data = _base(row.id, payload, status="not_generated")
             cached = session.scalar(
                 select(ActivitySummary).where(
-                    ActivitySummary.source_type == "github",
+                    ActivitySummary.source_type == src_type,
                     ActivitySummary.source_id == row.id,
                     ActivitySummary.source_revision == payload.source_revision,
                     ActivitySummary.prompt_version == PROMPT_VERSION,
@@ -381,12 +423,12 @@ def generate_summary_isolated(
             merged.update(stats)
             row.detail = merged
             session.flush()
-        payload = build_input(row)
+        payload = build_input(row, locale=loc)
         data = _base(row.id, payload, status="not_generated")
         digest = data["input_hash"]
         cached = session.scalar(
             select(ActivitySummary).where(
-                ActivitySummary.source_type == "github",
+                ActivitySummary.source_type == src_type,
                 ActivitySummary.source_id == row.id,
                 ActivitySummary.source_revision == payload.source_revision,
                 ActivitySummary.prompt_version == PROMPT_VERSION,
@@ -400,7 +442,7 @@ def generate_summary_isolated(
             cached = ActivitySummary(
                 id=uuid4(),
                 project_id=project_id,
-                source_type="github",
+                source_type=src_type,
                 source_id=row.id,
                 source_revision=payload.source_revision,
                 prompt_version=PROMPT_VERSION,
@@ -458,10 +500,16 @@ def generate_summary_isolated(
 
 
 def recent_unanalyzed_commit_ids(
-    session: Session, project_id: UUID, *, limit: int = MAX_AUTO_SUMMARY_PER_SYNC
+    session: Session,
+    project_id: UUID,
+    *,
+    limit: int = MAX_AUTO_SUMMARY_PER_SYNC,
+    locale: str | None = None,
 ) -> list[UUID]:
     """返回尚未生成当前版本 ready 摘要的提交 ID（优先已关联证据的提交，再补最新提交）。"""
     from app.modules.c.models import Evidence, EvidenceSourceSnapshot
+
+    src_type = source_type_for_locale(locale)
 
     source_id_expr = EvidenceSourceSnapshot.content_json["source_id"].as_string()
     linked_raw = session.scalars(
@@ -525,7 +573,7 @@ def recent_unanalyzed_commit_ids(
     existing = session.scalars(
         select(ActivitySummary).where(
             ActivitySummary.project_id == project_id,
-            ActivitySummary.source_type == "github",
+            ActivitySummary.source_type == src_type,
             ActivitySummary.prompt_version == PROMPT_VERSION,
             ActivitySummary.source_id.in_([row.id for row in rows]),
         )
@@ -552,6 +600,7 @@ def run_auto_summaries(
     actor_id: UUID,
     commit_ids: list[UUID],
     *,
+    locale: str | None = None,
     session_factory=None,
     provider: ai.AIProvider | None = None,
     refresh_code_progress: bool = False,
@@ -577,6 +626,7 @@ def run_auto_summaries(
                 actor_id,
                 project_id,
                 source_id,
+                locale=locale,
                 provider=provider,
             )
             return result.get("status") == "ready"
@@ -604,6 +654,7 @@ def run_auto_summaries(
                 actor=actor,
                 require_member_auth=False,
                 recalculate=False,
+                locale=locale,
             )
             session.commit()
         except Exception as exc:  # noqa: BLE001 - 刷新候选证据描述失败不阻断摘要结果

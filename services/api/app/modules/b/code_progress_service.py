@@ -37,7 +37,7 @@ from app.db.models import (
     TaskMilestone,
     User,
 )
-from app.modules.a import github_activity, permissions
+from app.modules.a import activity_summary, ai, github_activity, permissions
 from app.modules.a.audit import record_audit
 from app.modules.a.models import ActivitySummary, GithubActivity
 from app.modules.b.common import lock_project_for_write, now
@@ -61,6 +61,26 @@ _ASCII_TOKEN_RE = re.compile(r"[a-z][a-z0-9_]{2,}", re.IGNORECASE)
 _MERGE_COMMIT_RE = re.compile(r"^merge\s+(?:branch|remote-tracking)\b", re.IGNORECASE)
 _PR_MERGE_RE = re.compile(r"^merge\s+pull\s+request\b", re.IGNORECASE)
 _AUTO_EVIDENCE_REASON = "代码同步按改动文件与交付标准自动关联为候选证据，待人工确认采纳。"
+_AUTO_EVIDENCE_REASON_EN = (
+    "Auto-linked as candidate evidence from GitHub code sync based on changed files and "
+    "delivery criteria; pending manual confirmation."
+)
+_AUTO_EVIDENCE_REASON_HANT = "程式碼同步依異動檔案與交付標準自動關聯為候選證據，待人工確認採納。"
+_AUTO_EVIDENCE_REASONS = (
+    _AUTO_EVIDENCE_REASON,
+    _AUTO_EVIDENCE_REASON_EN,
+    _AUTO_EVIDENCE_REASON_HANT,
+)
+
+
+def _auto_evidence_reason(locale: str | None) -> str:
+    loc = ai.normalize_locale(locale)
+    if loc == "en":
+        return _AUTO_EVIDENCE_REASON_EN
+    if loc == "zh-Hant":
+        return _AUTO_EVIDENCE_REASON_HANT
+    return _AUTO_EVIDENCE_REASON
+
 
 _STOP_ASCII = {
     "api",
@@ -511,17 +531,29 @@ def _extract_profile(text: str) -> tuple[set[str], set[str], set[str]]:
     return subcodes, concept_markers, ascii_tokens | _cjk_bigrams(lowered)
 
 
-def _load_ai_summaries(session: Session, project_id: UUID) -> dict[UUID, dict]:
+def _load_ai_summaries(
+    session: Session, project_id: UUID, *, locale: str | None = None
+) -> dict[UUID, dict]:
+    loc = ai.normalize_locale(locale)
+    preferred_source_type = activity_summary.source_type_for_locale(loc)
+    source_types = (
+        (preferred_source_type, "github") if preferred_source_type != "github" else ("github",)
+    )
     rows = session.scalars(
         select(ActivitySummary)
         .where(
             ActivitySummary.project_id == project_id,
-            ActivitySummary.source_type == "github",
+            ActivitySummary.source_type.in_(source_types),
             ActivitySummary.status.in_(("ready", "succeeded")),
         )
         .order_by(ActivitySummary.generated_at.desc(), ActivitySummary.created_at.desc())
     ).all()
     out: dict[UUID, dict] = {}
+    # Prefer locale-matched summaries first, then fall back to default "github" summaries.
+    for row in rows:
+        if row.source_type == preferred_source_type and row.source_id not in out:
+            if isinstance(row.result_json, dict):
+                out[row.source_id] = row.result_json
     for row in rows:
         if row.source_id not in out and isinstance(row.result_json, dict):
             out[row.source_id] = row.result_json
@@ -605,6 +637,8 @@ def _match_commits_to_tasks_and_criteria(
     meta_by_task: dict[UUID, BTaskMeta],
     modules_by_id: dict[UUID, str],
     criteria_by_task: dict[UUID, list[AcceptanceCriterion]],
+    *,
+    locale: str | None = None,
 ) -> tuple[dict[UUID, TaskMatchStat], dict[UUID, dict], int, int]:
     """严格基于代码文件、提交信息与 AI 摘要将提交精准匹配至任务及具体交付标准。"""
     stats_by_task: dict[UUID, TaskMatchStat] = {t.id: TaskMatchStat() for t in tasks}
@@ -625,7 +659,7 @@ def _match_commits_to_tasks_and_criteria(
     if not commits:
         return stats_by_task, {}, 0, 0
 
-    ai_summaries = _load_ai_summaries(session, project_id)
+    ai_summaries = _load_ai_summaries(session, project_id, locale=locale)
     explicit_links = {
         row.source_id: row.task_id
         for row in session.scalars(
@@ -765,10 +799,15 @@ def _create_candidate_evidences(
     fallback_actor_id: UUID | None,
     *,
     recalculate: bool = False,
+    locale: str | None = None,
 ) -> int:
     """把各交付标准命中的代表性 GitHub 提交幂等写入 C 模块真实候选证据表。"""
     if fallback_actor_id is None:
         return 0
+    loc = ai.normalize_locale(locale)
+    is_en = loc == "en"
+    is_hant = loc == "zh-Hant"
+    ev_reason = _auto_evidence_reason(loc)
 
     if recalculate:
         # 仅清理旧版自动同步写入且尚未人工采纳的 candidate 证据，绝不触碰 formal / 人工提交证据
@@ -781,7 +820,7 @@ def _create_candidate_evidences(
                     Evidence.source_type == "github",
                     Evidence.status == "candidate",
                     EvidenceDecision.decision == "submitted",
-                    EvidenceDecision.reason == _AUTO_EVIDENCE_REASON,
+                    EvidenceDecision.reason.in_(_AUTO_EVIDENCE_REASONS),
                 )
             )
         )
@@ -951,28 +990,80 @@ def _create_candidate_evidences(
             ai_headline, ai_impl, ai_impact, ai_ver = _extract_ai_summary_fields(
                 ai_summaries.get(act.id)
             )
-            ev_title = f"[{short_sha}] {ai_headline or act.title or 'GitHub 代码提交'}"[:240]
+            default_commit_label = (
+                "GitHub Commit" if is_en else "GitHub 程式碼提交" if is_hant else "GitHub 代码提交"
+            )
+            ev_title = f"[{short_sha}] {ai_headline or act.title or default_commit_label}"[:240]
             desc_lines: list[str] = []
-            if ai_impl:
-                desc_lines.append(f"实现内容：{ai_impl}")
-                if ai_impact:
-                    desc_lines.append(f"影响范围：{ai_impact}")
-                if ai_ver:
-                    desc_lines.append(f"验证说明：{'；'.join(ai_ver[:2])}")
-            elif act.summary and act.summary.strip() != (act.title or "").strip():
-                desc_lines.append(f"实现内容：{act.summary.strip()}")
+            if is_en:
+                if ai_impl:
+                    desc_lines.append(f"Implementation: {ai_impl}")
+                    if ai_impact:
+                        desc_lines.append(f"Impact: {ai_impact}")
+                    if ai_ver:
+                        desc_lines.append(f"Verification: {'; '.join(ai_ver[:2])}")
+                elif act.summary and act.summary.strip() != (act.title or "").strip():
+                    desc_lines.append(f"Implementation: {act.summary.strip()}")
+                else:
+                    desc_lines.append(f"Implementation: {act.title or default_commit_label}")
+                if file_paths:
+                    preview = ", ".join(file_paths[:8])
+                    suffix = f" (+{len(file_paths) - 8} more)" if len(file_paths) > 8 else ""
+                    desc_lines.append(f"Changed files: {preview}{suffix}")
+                author_label = act.author_name or act.author_login or "Project Member"
+                orig_title = (act.title or "").strip()
+                if ai_headline and orig_title:
+                    desc_lines.append(
+                        f"Original commit: {orig_title} · Author: {author_label} ({short_sha})"
+                    )
+                else:
+                    desc_lines.append(f"Author: {author_label} · Commit: {short_sha}")
+            elif is_hant:
+                if ai_impl:
+                    desc_lines.append(f"實作內容：{ai_impl}")
+                    if ai_impact:
+                        desc_lines.append(f"影響範圍：{ai_impact}")
+                    if ai_ver:
+                        desc_lines.append(f"驗證說明：{'；'.join(ai_ver[:2])}")
+                elif act.summary and act.summary.strip() != (act.title or "").strip():
+                    desc_lines.append(f"實作內容：{act.summary.strip()}")
+                else:
+                    desc_lines.append(f"實作內容：{act.title or default_commit_label}")
+                if file_paths:
+                    preview = "、".join(file_paths[:8])
+                    suffix = f" 等 {len(file_paths)} 個檔案" if len(file_paths) > 8 else ""
+                    desc_lines.append(f"異動檔案：{preview}{suffix}")
+                author_label = act.author_name or act.author_login or "專案成員"
+                orig_title = (act.title or "").strip()
+                if ai_headline and orig_title:
+                    desc_lines.append(
+                        f"原提交：{orig_title} · 提交人：{author_label}（{short_sha}）"
+                    )
+                else:
+                    desc_lines.append(f"提交人：{author_label} · 提交編號：{short_sha}")
             else:
-                desc_lines.append(f"实现内容：{act.title or 'GitHub 代码提交'}")
-            if file_paths:
-                preview = "、".join(file_paths[:8])
-                suffix = f" 等 {len(file_paths)} 个文件" if len(file_paths) > 8 else ""
-                desc_lines.append(f"改动文件：{preview}{suffix}")
-            author_label = act.author_name or act.author_login or "项目成员"
-            orig_title = (act.title or "").strip()
-            if ai_headline and orig_title:
-                desc_lines.append(f"原提交：{orig_title} · 提交人：{author_label}（{short_sha}）")
-            else:
-                desc_lines.append(f"提交人：{author_label} · 提交编号：{short_sha}")
+                if ai_impl:
+                    desc_lines.append(f"实现内容：{ai_impl}")
+                    if ai_impact:
+                        desc_lines.append(f"影响范围：{ai_impact}")
+                    if ai_ver:
+                        desc_lines.append(f"验证说明：{'；'.join(ai_ver[:2])}")
+                elif act.summary and act.summary.strip() != (act.title or "").strip():
+                    desc_lines.append(f"实现内容：{act.summary.strip()}")
+                else:
+                    desc_lines.append(f"实现内容：{act.title or default_commit_label}")
+                if file_paths:
+                    preview = "、".join(file_paths[:8])
+                    suffix = f" 等 {len(file_paths)} 个文件" if len(file_paths) > 8 else ""
+                    desc_lines.append(f"改动文件：{preview}{suffix}")
+                author_label = act.author_name or act.author_login or "项目成员"
+                orig_title = (act.title or "").strip()
+                if ai_headline and orig_title:
+                    desc_lines.append(
+                        f"原提交：{orig_title} · 提交人：{author_label}（{short_sha}）"
+                    )
+                else:
+                    desc_lines.append(f"提交人：{author_label} · 提交编号：{short_sha}")
             ev_desc = "\n".join(desc_lines)
 
             # 自动归集的代码候选证据归属给本任务负责人，确保每位负责人都能确认自己任务上的全部标准
@@ -991,7 +1082,15 @@ def _create_candidate_evidences(
                 if ev_status == "candidate":
                     ev_row = session.get(Evidence, ev_id)
                     if ev_row is not None:
-                        if ai_impl or not (ev_row.description or "").startswith("实现内容："):
+                        existing_desc = ev_row.description or ""
+                        locale_prefix = (
+                            "Implementation:"
+                            if is_en
+                            else "實作內容："
+                            if is_hant
+                            else "实现内容："
+                        )
+                        if ai_impl or not existing_desc.startswith(locale_prefix):
                             ev_row.title = ev_title
                             ev_row.description = ev_desc
                         if author_id is not None and ev_row.author_id != author_id:
@@ -1053,7 +1152,7 @@ def _create_candidate_evidences(
                     actor_id=author_id,
                     decision="submitted",
                     resulting_status="candidate",
-                    reason=_AUTO_EVIDENCE_REASON,
+                    reason=ev_reason,
                 )
             )
             existing_by_key[key] = (ev_id, "candidate")
@@ -1201,9 +1300,11 @@ def sync_task_code_progress(
     actor: User | None = None,
     require_member_auth: bool = False,
     recalculate: bool = False,
+    locale: str | None = None,
     request=None,
 ) -> CodeProgressSyncDTO:
     """按代码内容关联交付标准、写入真实候选证据，并按标准覆盖度更新任务与里程碑进度。"""
+    loc = ai.normalize_locale(locale)
     if require_member_auth:
         if actor is None:
             raise ApiError(401, "UNAUTHORIZED", "请先登录。")
@@ -1263,7 +1364,7 @@ def sync_task_code_progress(
         )
 
     stats_by_task, ai_summaries, scanned, matched_commits = _match_commits_to_tasks_and_criteria(
-        session, project_id, tasks, meta_by_task, modules_by_id, criteria_by_task
+        session, project_id, tasks, meta_by_task, modules_by_id, criteria_by_task, locale=loc
     )
 
     evidences_created = _create_candidate_evidences(
@@ -1276,6 +1377,7 @@ def sync_task_code_progress(
         assignees_by_task,
         fallback_actor_id,
         recalculate=recalculate,
+        locale=loc,
     )
 
     crit_metrics = task_criteria_metrics(session, project_id, tasks)
@@ -1325,12 +1427,31 @@ def sync_task_code_progress(
                 or task.created_by
             )
             if ev_actor is not None:
-                reason = (
-                    f"依据代码证据覆盖 {cm.criteria_evidenced}/{cm.criteria_total} 条交付标准"
-                    f"（已人工确认 {cm.criteria_confirmed} 条，待人工确认后正式完成）"
-                    if cm.criteria_evidenced > 0
-                    else "重新按代码与交付标准核对：暂无匹配的代码证据，重置为未开始"
-                )
+                if loc == "en":
+                    reason = (
+                        f"Code evidence covers {cm.criteria_evidenced}/{cm.criteria_total} "
+                        f"delivery criteria ({cm.criteria_confirmed} manually confirmed; "
+                        "awaiting manual confirmation to complete)"
+                        if cm.criteria_evidenced > 0
+                        else (
+                            "Re-checked against code and criteria: "
+                            "no matching code evidence found; reset to not started"
+                        )
+                    )
+                elif loc == "zh-Hant":
+                    reason = (
+                        f"依據程式碼證據覆蓋 {cm.criteria_evidenced}/{cm.criteria_total} 條交付標準"
+                        f"（已人工確認 {cm.criteria_confirmed} 條，待人工確認後正式完成）"
+                        if cm.criteria_evidenced > 0
+                        else "重新依程式碼與交付標準核對：暫無符合的程式碼證據，重設為未開始"
+                    )
+                else:
+                    reason = (
+                        f"依据代码证据覆盖 {cm.criteria_evidenced}/{cm.criteria_total} 条交付标准"
+                        f"（已人工确认 {cm.criteria_confirmed} 条，待人工确认后正式完成）"
+                        if cm.criteria_evidenced > 0
+                        else "重新按代码与交付标准核对：暂无匹配的代码证据，重置为未开始"
+                    )
                 session.add(
                     ProgressEvent(
                         id=uuid4(),

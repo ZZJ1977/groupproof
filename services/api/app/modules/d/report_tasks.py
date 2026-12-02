@@ -35,7 +35,7 @@ celery_app.conf.update(
 
 
 @celery_app.task(name="app.modules.d.report_tasks.generate_preview")
-def generate_preview(snapshot_id: str, appendix: bool) -> None:
+def generate_preview(snapshot_id: str, appendix: bool, locale: str = "zh-Hans") -> None:
     try:
         with SessionLocal() as session:
             snapshot = session.scalar(
@@ -58,6 +58,7 @@ def generate_preview(snapshot_id: str, appendix: bool) -> None:
                 actor_id=creator_id,
                 use_ai=True,
                 version_no=snapshot.version_no,
+                locale=locale,
             )
             snapshot.data_snapshot = data
             contribution_id = data["contribution_snapshot_id"]

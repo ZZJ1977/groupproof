@@ -37,7 +37,7 @@ from app.db.models import (
     User,
 )
 from app.modules.a import permissions
-from app.modules.a.ai import AIUsageContext, extract_requirements
+from app.modules.a.ai import AIUsageContext, extract_requirements, normalize_locale
 from app.modules.a.ai.provider import AIProvider
 from app.modules.a.ai.schemas import (
     DocumentSegment,
@@ -368,8 +368,15 @@ def analysis(session: Session, user: User, project_id: UUID, run_id: UUID) -> An
     return _run_dto(run)
 
 
-def run_analysis(bind: Engine | Connection, run_id: UUID, provider: AIProvider | None = None):
+def run_analysis(
+    bind: Engine | Connection,
+    run_id: UUID,
+    provider: AIProvider | None = None,
+    *,
+    locale: str | None = None,
+):
     """Run one analysis to the end in its own session (called after the response)."""
+    loc = normalize_locale(locale)
     with Session(bind) as session:
         run = session.get(BAnalysisRun, run_id)
         if run is None or run.status != "processing":
@@ -385,6 +392,7 @@ def run_analysis(bind: Engine | Connection, run_id: UUID, provider: AIProvider |
             ]
             payload = RequirementExtractionInput(
                 project_id=run.project_id,
+                locale=loc,
                 documents=[
                     SourceDocument(
                         source_id=m.id, title=m.title, segments=segments_of(m.text_content)
