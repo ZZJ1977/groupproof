@@ -6,6 +6,7 @@ import { BApiError } from "@/student/api/b-client";
 import { bProjectsApi } from "@/student/api/b-projects";
 import { bRequirementsApi } from "@/student/api/b-requirements";
 import { input, label } from "@/shared/lib/b-ui";
+import { getUiLocale } from "@/shared/i18n/tr";
 import { useUiText } from "@/shared/i18n/use-ui-text";
 
 export type InitialMaterialsValue = {
@@ -77,7 +78,10 @@ export async function runPostCreateMaterialsFlow(
 
   onStage?.("generating");
   try {
-    await bRequirementsApi.generateBlueprint(projectId, { include_milestones: value.includeMilestones });
+    await bRequirementsApi.generateBlueprint(projectId, {
+      include_milestones: value.includeMilestones,
+      locale: getUiLocale(),
+    });
     return { hadMaterials: true, initCode: "ai_done" };
   } catch (error) {
     if (error instanceof BApiError && (error.status === 503 || error.code === "AI_UNAVAILABLE")) {

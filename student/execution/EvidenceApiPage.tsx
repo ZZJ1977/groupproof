@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { useLocale } from "next-intl";
 import { CheckCircle2, ChevronDown, ChevronRight, ExternalLink, FileCode2, GitCommitHorizontal, Plus, Sparkles } from "lucide-react";
 import { EmptyState, Feedback, PageHeader, Panel, StatusBadge } from "@/shared/components/common";
 import { useWorkspace } from "@/shared/lib/workspace";
@@ -231,6 +232,7 @@ export function EvidenceApiPage({ projectId }: { projectId: string }) {
 }
 
 function EvidencePage({ userId, projectId }: { userId: string; projectId: string }) {
+  const locale = useLocale();
   const { query, updateQuery } = useUrlQuery();
   const status = query.get("status"), source = query.get("source");
   const filters: EvidenceQuery = {
@@ -314,7 +316,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
         file_created: number;
         feishu_created: number;
         total_created: number;
-      }>(`/api/v1/projects/${encodeURIComponent(projectId)}/evidence/auto-collect`, { method: "POST" });
+      }>(`/api/v1/projects/${encodeURIComponent(projectId)}/evidence/auto-collect?locale=${encodeURIComponent(locale)}`, { method: "POST" });
       await refresh();
       if (result.total_created > 0 || result.github_healed > 0) {
         const parts: string[] = [];
@@ -331,7 +333,7 @@ function EvidencePage({ userId, projectId }: { userId: string; projectId: string
         if (result.github_healed > 0) {
           parts.push(tr("已自动恢复 {0} 条误标来源变化的 GitHub 证据", { 0: result.github_healed }));
         }
-        setNotice(parts.join("；") + "。");
+        setNotice(parts.join(locale === "en" ? "; " : "；") + (locale === "en" ? "." : "。"));
       } else {
         setNotice(tr("当前 GitHub、项目文件与飞书协作结论均已归集完毕，暂无新增候选证据。"));
       }

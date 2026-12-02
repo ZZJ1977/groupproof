@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocale } from "next-intl";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -1365,11 +1366,12 @@ function SuggestionsSection({
   onNotice: (n: Notice) => void;
   onChanged: () => Promise<unknown>;
 }) {
+  const locale = useLocale();
   const tr = useUiText();
   const errorText = useBErrorMessage();
   const fail = (error: unknown) => onNotice({ tone: "error", text: errorText(error) });
   const generate = useMutation({
-    mutationFn: () => bPlanningApi.generate(projectId),
+    mutationFn: () => bPlanningApi.generate(projectId, locale),
     onSuccess: async (batch) => {
       onNotice({
         tone: "info",

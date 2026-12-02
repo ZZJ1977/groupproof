@@ -128,7 +128,10 @@ export function listCodeDiscoveries(projectId: string) {
   });
 }
 
-export function scanCodeDiscoveries(projectId: string, body: { max_commits?: number } = {}) {
+export function scanCodeDiscoveries(
+  projectId: string,
+  body: { max_commits?: number; locale?: string } = {},
+) {
   return bRequest<CodeDiscoveryScanResponse>({
     method: "POST",
     path: basePath(projectId),
@@ -139,7 +142,7 @@ export function scanCodeDiscoveries(projectId: string, body: { max_commits?: num
 export function adoptCodeDiscovery(
   projectId: string,
   suggestionId: string,
-  body: CodeDiscoveryAdoptInput = {},
+  body: CodeDiscoveryAdoptInput & { locale?: string } = {},
 ) {
   return bRequest<CodeDiscoveryActionResponse>({
     method: "POST",
@@ -151,7 +154,7 @@ export function adoptCodeDiscovery(
 export function approveCodeDiscovery(
   projectId: string,
   suggestionId: string,
-  body: { reason?: string } = {},
+  body: { reason?: string; locale?: string } = {},
 ) {
   return bRequest<CodeDiscoveryActionResponse>({
     method: "POST",
