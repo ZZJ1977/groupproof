@@ -379,6 +379,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/a/projects/{project_id}/github/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Github Config */
+        get: operations["get_github_config_api_v1_a_projects__project_id__github_config_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/a/projects/{project_id}/github/repos": {
         parameters: {
             query?: never;
@@ -9195,6 +9212,15 @@ export interface components {
             /** Total Pull Requests */
             total_pull_requests: number;
         };
+        /** GithubConfigDTO */
+        GithubConfigDTO: {
+            /** App Slug */
+            app_slug: string | null;
+            /** Configured */
+            configured: boolean;
+            /** Install Url */
+            install_url: string | null;
+        };
         /** GithubContributorStatDTO */
         GithubContributorStatDTO: {
             /** Additions */
@@ -10833,6 +10859,11 @@ export interface components {
         /** SuccessResponse[GithubActivityStatsDTO] */
         SuccessResponse_GithubActivityStatsDTO_: {
             data: components["schemas"]["GithubActivityStatsDTO"];
+            meta: components["schemas"]["ResponseMeta"];
+        };
+        /** SuccessResponse[GithubConfigDTO] */
+        SuccessResponse_GithubConfigDTO_: {
+            data: components["schemas"]["GithubConfigDTO"];
             meta: components["schemas"]["ResponseMeta"];
         };
         /** SuccessResponse[GithubLoginDTO] */
@@ -12645,6 +12676,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SuccessResponse_ImplementationAnalysisResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_github_config_api_v1_a_projects__project_id__github_config_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Demo-User-Id"?: string | null;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuccessResponse_GithubConfigDTO_"];
                 };
             };
             /** @description Validation Error */

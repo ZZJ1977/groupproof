@@ -17,7 +17,7 @@ type Envelope<T> = {
   error?: { code?: string; message?: string; details?: { install_url?: string } };
 };
 
-function githubInstallLink(value: string | undefined) {
+export function githubInstallLink(value: string | undefined) {
   try {
     const url = new URL(value ?? "");
     if (url.origin === "https://github.com" && !url.username && !url.password && /^\/apps\/[\w-]+\/installations\/new$/.test(url.pathname)) {

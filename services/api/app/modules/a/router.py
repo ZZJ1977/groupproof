@@ -460,6 +460,12 @@ class GithubRepoDTO(BaseModel):
     last_synced_at: datetime | None
 
 
+class GithubConfigDTO(BaseModel):
+    configured: bool
+    app_slug: str | None
+    install_url: str | None
+
+
 class GithubSyncDTO(BaseModel):
     repos: int
     files: int
@@ -504,6 +510,24 @@ def bind_github_repo(
             client.close()
     session.commit()
     return success(_repo_dto(link), request)
+
+
+@router.get(
+    "/api/v1/a/projects/{project_id}/github/config",
+    response_model=SuccessResponse[GithubConfigDTO],
+    dependencies=[Depends(_private)],
+)
+def get_github_config(project_id: UUID, request: Request, session: Database, user: CurrentUser):
+    permissions.require_project_read(session, user, project_id)
+    cfg = github.github_public_config()
+    return success(
+        GithubConfigDTO(
+            configured=cfg.configured,
+            app_slug=cfg.app_slug,
+            install_url=cfg.install_url,
+        ),
+        request,
+    )
 
 
 @router.get(

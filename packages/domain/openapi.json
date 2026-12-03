@@ -8693,6 +8693,43 @@
         "title": "GithubActivityStatsDTO",
         "type": "object"
       },
+      "GithubConfigDTO": {
+        "properties": {
+          "app_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Slug"
+          },
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "install_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Url"
+          }
+        },
+        "required": [
+          "configured",
+          "app_slug",
+          "install_url"
+        ],
+        "title": "GithubConfigDTO",
+        "type": "object"
+      },
       "GithubContributorStatDTO": {
         "properties": {
           "additions": {
@@ -13229,6 +13266,22 @@
           "meta"
         ],
         "title": "SuccessResponse[GithubActivityStatsDTO]",
+        "type": "object"
+      },
+      "SuccessResponse_GithubConfigDTO_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/GithubConfigDTO"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ResponseMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "SuccessResponse[GithubConfigDTO]",
         "type": "object"
       },
       "SuccessResponse_GithubLoginDTO_": {
@@ -17843,6 +17896,66 @@
           }
         },
         "summary": "Analyze Github Code",
+        "tags": [
+          "a"
+        ]
+      }
+    },
+    "/api/v1/a/projects/{project_id}/github/config": {
+      "get": {
+        "operationId": "get_github_config_api_v1_a_projects__project_id__github_config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Demo-User-Id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Demo-User-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse_GithubConfigDTO_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Github Config",
         "tags": [
           "a"
         ]

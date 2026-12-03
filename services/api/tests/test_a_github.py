@@ -50,7 +50,32 @@ def test_repo_url_forms_are_accepted_and_bad_ones_rejected():
 def test_settings_missing_means_not_connected(monkeypatch):
     monkeypatch.delenv("GITHUB_APP_ID", raising=False)
     monkeypatch.delenv("GITHUB_APP_PRIVATE_KEY", raising=False)
+    monkeypatch.delenv("GITHUB_APP_SLUG", raising=False)
     assert github.github_settings() is None
+    assert github.github_public_config() == github.GithubPublicConfig(
+        configured=False, app_slug=None, install_url=None
+    )
+
+
+def test_public_config_validates_slug_and_builds_install_url(monkeypatch, private_pem):
+    monkeypatch.setenv("GITHUB_APP_ID", APP_ID)
+    monkeypatch.setenv("GITHUB_APP_PRIVATE_KEY", private_pem)
+    monkeypatch.setenv("GITHUB_APP_SLUG", "  groupproof-staging  ")
+    assert github.github_public_config() == github.GithubPublicConfig(
+        configured=True,
+        app_slug="groupproof-staging",
+        install_url="https://github.com/apps/groupproof-staging/installations/new",
+    )
+
+    monkeypatch.setenv("GITHUB_APP_SLUG", "")
+    assert github.github_public_config() == github.GithubPublicConfig(
+        configured=True, app_slug=None, install_url=None
+    )
+
+    monkeypatch.setenv("GITHUB_APP_SLUG", "bad/slug?x=1")
+    assert github.github_public_config() == github.GithubPublicConfig(
+        configured=True, app_slug=None, install_url=None
+    )
 
 
 def test_app_jwt_is_rs256_signed_with_app_id(private_pem):
