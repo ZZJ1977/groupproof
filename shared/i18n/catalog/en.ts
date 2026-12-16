@@ -6130,6 +6130,10 @@ const catalog: Record<string, string> = {
  "双端隐私隔离：仅展示聚合指标，不含原始群聊内容": "Dual-End Privacy Isolation: Aggregated metrics only — raw team chats hidden",
  "{0} 项结论": "{0} insight(s)",
  "仅聚合分类统计 · 隐藏原始聊天": "Category aggregates only · Raw chats hidden",
- "AI 协作提及": "AI Insight Mentions"
+ "AI 协作提及": "AI Insight Mentions",
+ "页面加载遇到异常": "Page load error",
+ "可能是网络波动、版本刚更新或浏览器网页自动翻译引起，点击下方按钮即可恢复。": "This may be caused by a network blip, a recent deployment, or browser auto-translate. Click below to recover.",
+ "重试当前页面": "Retry this page",
+ "刷新页面": "Reload page"
 };
 export default catalog;

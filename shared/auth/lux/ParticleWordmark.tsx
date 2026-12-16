@@ -64,7 +64,12 @@ function buildTargets(
   ctx.textBaseline = "alphabetic";
   ctx.fillText(word, width / 2, baselineY);
 
-  const data = ctx.getImageData(0, 0, width, height).data;
+  let data: Uint8ClampedArray;
+  try {
+    data = ctx.getImageData(0, 0, width, height).data;
+  } catch {
+    return { pts: [], step: width < 480 ? 3 : 4 };
+  }
   const sample = (step: number) => {
     const out: Array<[number, number]> = [];
     for (let y = 0; y < height; y += step) {
@@ -344,15 +349,18 @@ export function ParticleWordmark({ className }: { className?: string }) {
     initialized = true;
     run();
 
-    const ro = new ResizeObserver(() => {
-      const nextW = Math.max(1, Math.round(root.clientWidth));
-      const nextH = Math.max(1, Math.round(root.clientHeight));
-      if (initialized && nextW === W && nextH === H) return;
-      syncCanvasSize();
-      assign(false);
-      run();
-    });
-    ro.observe(root);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => {
+        const nextW = Math.max(1, Math.round(root.clientWidth));
+        const nextH = Math.max(1, Math.round(root.clientHeight));
+        if (initialized && nextW === W && nextH === H) return;
+        syncCanvasSize();
+        assign(false);
+        run();
+      });
+      ro.observe(root);
+    }
 
     let io: IntersectionObserver | null = null;
     if ("IntersectionObserver" in window) {
@@ -368,17 +376,25 @@ export function ParticleWordmark({ className }: { className?: string }) {
     cv.addEventListener("pointerleave", onPointerLeave);
     cv.addEventListener("pointercancel", onPointerLeave);
     cv.addEventListener("click", onClick);
-    rmQuery.addEventListener("change", onRmChange);
+    if (typeof rmQuery.addEventListener === "function") {
+      rmQuery.addEventListener("change", onRmChange);
+    } else if (typeof rmQuery.addListener === "function") {
+      rmQuery.addListener(onRmChange);
+    }
 
     return () => {
       stopRaf();
-      ro.disconnect();
+      ro?.disconnect();
       io?.disconnect();
       cv.removeEventListener("pointermove", onPointerMove);
       cv.removeEventListener("pointerleave", onPointerLeave);
       cv.removeEventListener("pointercancel", onPointerLeave);
       cv.removeEventListener("click", onClick);
-      rmQuery.removeEventListener("change", onRmChange);
+      if (typeof rmQuery.removeEventListener === "function") {
+        rmQuery.removeEventListener("change", onRmChange);
+      } else if (typeof rmQuery.removeListener === "function") {
+        rmQuery.removeListener(onRmChange);
+      }
     };
   }, []);
 

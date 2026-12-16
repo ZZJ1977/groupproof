@@ -361,10 +361,10 @@ export function ProjectOverviewApiPage({ projectId }: { projectId: string }) {
     <div className="space-y-2.5">
       {/* ROW 1: Single tight Header + Inline 4-Col KPI Divider Strip */}
       <section className="rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg font-semibold tracking-tight text-slate-900">{project.name}</h1>
+              <h1 className="break-words text-lg font-semibold tracking-tight text-slate-900">{project.name}</h1>
               <span className="rounded-full border border-slate-200 bg-slate-100/80 px-2 py-0.5 text-xs font-medium text-slate-600">
                 {headerBadgeText}
               </span>
@@ -398,7 +398,7 @@ export function ProjectOverviewApiPage({ projectId }: { projectId: string }) {
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
             {!project.course_id && isLeader && project.lifecycle === "active" && (
               <AttachCourseControl
                 projectId={projectId}

@@ -17,6 +17,41 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
+const DOM_GUARD_INSTALLED = "__gpDomTranslateGuardInstalled__";
+
+/**
+ * 防御浏览器自动翻译（如 iOS Chrome Google Translate）或第三方扩展改写文本节点后，
+ * 导致 React 19 调用 removeChild / insertBefore 抛出 NotFoundError 白屏。
+ */
+function installTranslateDomGuard() {
+  if (typeof window === "undefined" || typeof Node === "undefined") return;
+  const proto = Node.prototype as Node & { [DOM_GUARD_INSTALLED]?: boolean };
+  if (proto[DOM_GUARD_INSTALLED]) return;
+  proto[DOM_GUARD_INSTALLED] = true;
+
+  const originalRemoveChild = Node.prototype.removeChild;
+  Node.prototype.removeChild = function <T extends Node>(child: T): T {
+    if (child && child.parentNode !== this) {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("[GroupProof] Ignored mismatched removeChild (likely caused by browser auto-translate).");
+      }
+      return child;
+    }
+    return originalRemoveChild.call(this, child) as T;
+  };
+
+  const originalInsertBefore = Node.prototype.insertBefore;
+  Node.prototype.insertBefore = function <T extends Node>(newNode: T, referenceNode: Node | null): T {
+    if (referenceNode && referenceNode.parentNode !== this) {
+      if (typeof console !== "undefined" && console.warn) {
+        console.warn("[GroupProof] Ignored mismatched insertBefore (likely caused by browser auto-translate).");
+      }
+      return newNode;
+    }
+    return originalInsertBefore.call(this, newNode, referenceNode) as T;
+  };
+}
+
 /**
  * 公共 Provider：i18n / Query / 会话上下文；不读取业务工作区。
  * 语言切换：写入 gp_locale Cookie（服务端写入），已登录时同步账户偏好；保留当前 URL、步骤与未保存输入。
@@ -40,8 +75,13 @@ export function AppProviders({
   setFormatLocale(resolvedLocale);
   setUiLocale(resolvedLocale);
   useEffect(() => {
+    installTranslateDomGuard();
+  }, []);
+  useEffect(() => {
     if (typeof document !== "undefined") {
       document.documentElement.lang = resolvedLocale;
+      document.documentElement.setAttribute("translate", "no");
+      document.documentElement.classList.add("notranslate");
     }
   }, [resolvedLocale]);
   const [queryClient] = useState(

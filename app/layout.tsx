@@ -7,6 +7,9 @@ import "@/shared/styles/lux-tokens.css";
 export const metadata: Metadata = {
   title: "GroupProof",
   description: "以证据为核心的小组项目协作平台",
+  other: {
+    google: "notranslate",
+  },
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -15,7 +18,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const messages = await getMessages();
   const timeZone = await getTimeZone();
   return (
-    <html lang={locale}>
+    <html lang={locale} translate="no" className="notranslate">
       <body>
         <AppProviders locale={locale} messages={messages} timeZone={timeZone ?? "Asia/Macau"}>
           {children}
